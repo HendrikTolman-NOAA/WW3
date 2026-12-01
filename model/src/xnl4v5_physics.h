@@ -8,17 +8,18 @@
  * (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 translations of the physics functions of the
  * Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90 and serv_xnl4v5.f90),
- * used by WAVEWATCH III (WW3) for the NL2 source term, and their C-compatible
- * interfaces called from the corresponding Fortran functions in
- * mod_xnl4v5.f90. The Xnl library is kept as a separate library (namespace
- * xnl4v5, CMake target xnl4v5_lib). Implementations are in
- * xnl4v5_physics.cpp. The xnl4v5 routines use descriptive variable names. The
- * extern "C" wrappers keep the Xnl Fortran names for easy cross-referencing
- * with mod_xnl4v5.f90.
+ * used by WAVEWATCH III (WW3) for the NL2 source term. The Xnl library is
+ * kept as a separate library (namespace xnl4v5, CMake target xnl4v5_lib).
+ * Implementations are in xnl4v5_physics.cpp. The xnl4v5 routines use
+ * descriptive variable names; the Xnl Fortran names are given in the
+ * documentation for cross-referencing with the WW3 code. The C-compatible
+ * interfaces of the second stage, called from the Fortran functions of the
+ * same names, were removed with these Fortran functions, since the only
+ * callers are now in C++ (xnl4v5_grid.cpp).
  *
  * This is the second stage of the translation of the Xnl library. The
  * functions are used in the computation of the interaction grid (loci of
- * resonant wavenumbers), which itself remains in Fortran for now:
+ * resonant wavenumbers, xnl4v5_grid.cpp):
  * - Dispersion relation (X_DISPER) and wavenumber (Z_WNUMB) and group
  *   velocity (Z_CMPCG) from the radian frequency, also used by the kernel.
  * - Locus functions, whose zeros define the locus of k2 for given k1 and k3:
@@ -305,114 +306,5 @@ struct LocusParameters {
                                    float gravity) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_disper (X_DISPER).
- * @param k Wavenumber.
- * @param d Water depth.
- * @param iq_disp Dispersion type.
- * @param q_grav Acceleration of gravity.
- * @return The radian frequency.
- */
-float x_disper_cpp(float k, float d, int iq_disp, float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_cosk (X_COSK).
- * @param k Wavenumber along the symmetry axis.
- * @param q Difference of radian frequencies.
- * @param pmag Magnitude of k1 - k3.
- * @param iq_disp Dispersion type.
- * @param q_depth Water depth.
- * @param q_grav Acceleration of gravity.
- * @return The cosine of the polar angle.
- */
-float x_cosk_cpp(float k, float q, float pmag, int iq_disp, float q_depth,
-                 float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_flocus (X_FLOCUS).
- * @param kxx x-component of k2.
- * @param kyy y-component of k2.
- * @param q Difference of radian frequencies.
- * @param px x-component of k1 - k3.
- * @param py y-component of k1 - k3.
- * @param sqrtg sqrt(g) of module m_constants.
- * @param iq_disp Dispersion type.
- * @param q_depth Water depth.
- * @param q_grav Acceleration of gravity.
- * @return The locus function.
- */
-float x_flocus_cpp(float kxx, float kyy, float q, float px, float py,
-                   float sqrtg, int iq_disp, float q_depth,
-                   float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_locus1 (X_LOCUS1).
- * @param k2 Magnitude of k2.
- * @param q Difference of radian frequencies.
- * @param pmag Magnitude of k1 - k3.
- * @param sqrtg sqrt(g) of module m_constants.
- * @param iq_disp Dispersion type.
- * @param q_depth Water depth.
- * @param q_grav Acceleration of gravity.
- * @return The locus function.
- */
-float x_locus1_cpp(float k2, float q, float pmag, float sqrtg, int iq_disp,
-                   float q_depth, float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_locus2 (X_LOCUS2).
- * @param lambda Distance from the midpoint, in units of |p|.
- * @param q Difference of radian frequencies.
- * @param px x-component of k1 - k3.
- * @param py y-component of k1 - k3.
- * @param kmidx x-component of the locus midpoint.
- * @param kmidy y-component of the locus midpoint.
- * @param sqrtg sqrt(g) of module m_constants.
- * @param iq_disp Dispersion type.
- * @param q_depth Water depth.
- * @param q_grav Acceleration of gravity.
- * @return The locus function.
- */
-float x_locus2_cpp(float lambda, float q, float px, float py, float kmidx,
-                   float kmidy, float sqrtg, int iq_disp, float q_depth,
-                   float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_jacobian (X_JACOBIAN).
- * @param x2 x-component of k2.
- * @param y2 y-component of k2.
- * @param x4 x-component of k4.
- * @param y4 y-component of k4.
- * @param q_depth Water depth.
- * @param q_grav Acceleration of gravity.
- * @return The Jacobian term.
- */
-float x_jacobian_cpp(float x2, float y2, float x4, float y4, float q_depth,
-                     float q_grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_x_cple (X_CPLE).
- * @param k1x x-component of k1.
- * @param k1y y-component of k1.
- * @param k2x x-component of k2.
- * @param k2y y-component of k2.
- * @param k3x x-component of k3.
- * @param k3y y-component of k3.
- * @param k4x x-component of k4.
- * @param k4y y-component of k4.
- * @param iq_cple Type of coupling coefficient.
- * @param depth Water depth.
- * @param grav Acceleration of gravity.
- * @return The coupling coefficient.
- */
-float x_cple_cpp(float k1x, float k1y, float k2x, float k2y, float k3x,
-                 float k3y, float k4x, float k4y, int iq_cple, float depth,
-                 float grav) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_PHYSICS_H

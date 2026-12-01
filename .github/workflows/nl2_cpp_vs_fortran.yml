@@ -4,13 +4,15 @@ name: nl2_cpp_vs_fortran
 #
 # For each regression test using NL2, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (Q_XNL4V4 calls the C++ routine)
-#   work_<sw>_ftn  : same code, but with mod_xnl4v5.f90 restored to the all-Fortran version
+#   work_<sw>_ftn  : same code, but with mod_xnl4v5.f90 and serv_xnl4v5.f90 restored to the
+#                    all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'model/src/mod_xnl4v5.f90'
+      - 'model/src/serv_xnl4v5.f90'
       - 'model/src/xnl4v5_kernel.cpp'
       - 'model/src/xnl4v5_kernel.h'
       - 'model/src/xnl4v5_physics.cpp'
@@ -22,6 +24,7 @@ on:
   push:
     paths:
       - 'model/src/mod_xnl4v5.f90'
+      - 'model/src/serv_xnl4v5.f90'
       - 'model/src/xnl4v5_kernel.cpp'
       - 'model/src/xnl4v5_kernel.h'
       - 'model/src/xnl4v5_physics.cpp'
@@ -135,6 +138,9 @@ jobs:
           cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
           cd ${GITHUB_WORKSPACE}/ww3_ftn
           git show ${FORTRAN_REF}:model/src/mod_xnl4v5.f90 > model/src/mod_xnl4v5.f90
+          # serv_xnl4v5.f90 too: Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG were
+          # removed after their translation to C++
+          git show ${FORTRAN_REF}:model/src/serv_xnl4v5.f90 > model/src/serv_xnl4v5.f90
           if grep -qi "_cpp" model/src/mod_xnl4v5.f90; then
             echo "Reference mod_xnl4v5.f90 still calls C++ routines"; exit 1
           fi

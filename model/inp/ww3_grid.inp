@@ -131,6 +131,9 @@ $                                    integration space is established.
 $                                    Used for IQTYPE = 3 only
 $                         Namelist ANL2
 $                           DEPTHS : Array with depths for NDEPTH = 3
+$                                    (possible bug: the depths given
+$                                    are presently not used, see
+$                                    w3gridmd.F90)
 $   Gen. Multiple DIA   : Namelist SNL3
 $                           NQDEF  : Number of quadruplets.
 $                           MSC    : Scaling constant 'm'.

@@ -117,6 +117,7 @@ MODULE W3GRIDMD
   !/    11-Jan-2024 : New namelist parameters for IC4     ( version 7.15 )
   !/    03-May-2024 : New CAPCHNK parameters for SIN4     ( version 7.15 )
   !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+  !/    01-Dec-2026 : Possible bug in reading ANL2 documented ( version X.XX )
   !/
   !/    Copyright 2009-2013 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -186,6 +187,13 @@ MODULE W3GRIDMD
   !  6. Error messages :
   !
   !  7. Remarks :
+  !
+  !      Possible bug (NL2, documented 01-Dec-2026, not tested): the depths
+  !      DEPTHS of namelist ANL2 are copied to DPTHNL only if reading the
+  !      namelist fails (IF (J.NE.0) in READNL). After a successful read,
+  !      the depths given by the user are discarded, and the default depths
+  !      (geometric from 640 m to 10 m) are used. The test is probably
+  !      inverted. To be addressed in WAVEWATCH IV.
   !
   !      Physical grid :
   !     -----------------
@@ -7400,6 +7408,9 @@ CONTAINS
                 END IF
                 DEPTHS(1:NDEPTH) = DPTHNL
                 READ (NDS,NML=ANL2,IOSTAT=J)
+                ! Possible bug: the depths read are only used if the read
+                ! fails (J.NE.0), so that user depths are discarded after a
+                ! successful read (test probably inverted, see Remarks)
                 IF (J.NE.0) DPTHNL = DEPTHS(1:NDEPTH)
 #endif
 #ifdef W3_NL3

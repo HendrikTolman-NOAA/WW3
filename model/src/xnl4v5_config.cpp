@@ -120,7 +120,9 @@ struct RealKey {
 };
 
 /// Real keys of Q_SETCONFIG. Possible bug: DEPTH and SECTOR are overwritten
-/// before use.
+/// before use. The depths that overwrite DEPTH come from WW3, where the
+/// depths of namelist ANL2 are discarded (possible bug in w3gridmd.F90, see
+/// xnl4v5_config.h).
 constexpr std::array kRealKeys{
     RealKey{.key = "DEPTH", .member = &XnlConfig::q_depth},
     RealKey{.key = "DSTEP", .member = &XnlConfig::q_dstep},
@@ -421,7 +423,10 @@ bool apply_default_settings(const int iquad, XnlConfig &config) noexcept {
  *
  * Kept as in the WW3 code (please review): unknown keys are ignored without
  * a message. This now also holds for the removed keys INTEG, INTERP, T13,
- * TRANSF and XDIA.
+ * TRANSF and XDIA. The key DEPTH has no effect, since XNL_INIT overwrites
+ * the depth with the depths from WW3; these are always the WW3 defaults,
+ * because WW3 discards the depths of namelist ANL2 (possible bug in
+ * w3gridmd.F90, see xnl4v5_config.h).
  * @param key The key in upper case, trailing blanks are ignored.
  * @param value The value as read.
  * @param[in,out] config The settings.

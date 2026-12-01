@@ -33,7 +33,11 @@ module m_xnldata
 !                 16/06/2003  Switch IQ_SYM introduced
 !                 04/09/2003  Version string set in subroutine q_version
 !                 09/09/2003  Parameter id_facmax introduced
+!                 01/12/2026  BIND(C) types and interface for the C++
+!                             computation of the grid (xnl4v5_grid.cpp)
+!                             work arrays of the loci removed
 !------------------------------------------------------------------------------------
+use, intrinsic :: iso_c_binding, only: c_int, c_float
 implicit none
 !
 character(len=60) q_version    !< version string
@@ -270,49 +274,8 @@ real, allocatable :: quad_w3k4(:,:,:)    !< weight 3 of k4
 real, allocatable :: quad_w4k4(:,:,:)    !< weight 4 of k4
 real, allocatable :: quad_zz  (:,:,:)    !< compound product of cple*ds*sym/jac
 !
-!  characteristic of computed locus
-!
-real, allocatable :: x2_loc(:)   !< k2x coordinates around locus
-real, allocatable :: y2_loc(:)   !< k2y coordinates around locus
-real, allocatable :: z_loc(:)    !< data value around locus
-real, allocatable :: s_loc(:)    !< coordinate along locus
-real, allocatable :: x4_loc(:)   !< k4x coordinates around locus
-real, allocatable :: y4_loc(:)   !< k4y coordinates around locus
-real, allocatable :: ds_loc(:)   !< step size around locus
-real, allocatable :: jac_loc(:)  !< jacobian term around locus
-real, allocatable :: cple_loc(:) !< coupling coefficient around locus
-real, allocatable :: sym_loc(:)  !< factor for symmetry between k3 and k4
-!
-real, allocatable :: k_pol(:)  !< wave numbers during polar generation of locus
-real, allocatable :: c_pol(:)  !< cosines during polar generation of locus
-real, allocatable :: a_pol(:)  !< angles of polar locus
-!
-!  characteristics of modified locus, result
-!
-real, allocatable :: x2_mod(:)   !< k2x coordinates along locus
-real, allocatable :: y2_mod(:)   !< k2y coordinates along locus
-real, allocatable :: x4_mod(:)   !< k4x coordinates along locus
-real, allocatable :: y4_mod(:)   !< k4y coordinates along locus
-real, allocatable :: z_mod(:)    !< data value around locus
-real, allocatable :: s_mod(:)    !< coordinate along locus
-real, allocatable :: ds_mod(:)   !< step size around locus
-real, allocatable :: jac_mod(:)  !< jacobian term around locus
-real, allocatable :: cple_mod(:) !< coupling coefficient around locus
-real, allocatable :: sym_mod(:)  !< factor for symmetry between k3 and k4
-!
-real, allocatable :: k2m_mod(:) !< k2 magnitude around locus
-real, allocatable :: k2a_mod(:) !< k2 angle around locus
-real, allocatable :: k4m_mod(:) !< k4 magnitude around locus
-real, allocatable :: k4a_mod(:) !< k4 angle around locus
-!
-!   result of subroutine Q_weight
-!
-real, allocatable :: wk_k2(:)   !< position of k2 and k4 wave number
-real, allocatable :: wk_k4(:)   !< w.r.t. discrete k-grid
-real, allocatable :: wa_k2(:)   !< position of k2 and k4 wave number
-real, allocatable :: wa_k4(:)   !< w.r.t. discrete a-grid
-real, allocatable :: wt_k2(:)   !< weight factor in tail,
-real, allocatable :: wt_k4(:)   !< wt==1 for wave numbers inside k-grid
+!  The work arrays of the loci (X2_LOC ... WT_K4) are kept in C++
+!  (xnl4v5_grid.cpp) since the computation of the grid was moved to C++
 !
 real, allocatable :: dt13(:)    !< increment along locus
 !
@@ -449,6 +412,44 @@ interface
 &     k4y, depth, grav
     integer(c_int), value, intent(in) :: iq_cple
   end function x_cple_cpp
+end interface
+!
+!  Settings and result of the C++ computation of the interaction grid
+!  (xnl4v5_grid.cpp, structures XnlGridSettings and XnlGridStatus in
+!  xnl4v5_grid.h), used in Q_MAKEGRID
+!
+type, bind(c) :: xnl_grid_settings
+  integer(c_int) :: nkq, naq, iaref, iag1, iag2, iq_geom, iq_disp, iq_cple, &
+&   iq_locus, iq_mod, iq_lump, iq_gauleg, iq_compact, iq_sym, nlocus0,       &
+&   mlocus, mkq, maq, klocus, iq_err
+  real(c_float) :: q_depth, q_grav, sqrtg, pi, dera, rade, eps_q, wk_max,    &
+&   qk_tail, q_ang1, q_deltad, q_kfac, kqmin, q_sk_max
+end type xnl_grid_settings
+!
+type, bind(c) :: xnl_grid_status
+  integer(c_int) :: error        ! 0 success, otherwise xnl4v5::GridError
+  integer(c_int) :: intp(7)      ! errors of the calls of Z_INTP1 (Q_MODIFY)
+  integer(c_int) :: nztot1       ! number of stored points on the loci
+  integer(c_int) :: nztot2       ! total number of points on the loci
+  integer(c_int) :: nlocus       ! number of points on the last locus
+end type xnl_grid_status
+!
+interface
+  subroutine q_makegrid_cpp(settings, q_k, q_ad, quad_nloc, quad_ik2,       &
+&   quad_ia2, quad_ik4, quad_ia4, quad_w1k2, quad_w2k2, quad_w3k2,          &
+&   quad_w4k2, quad_w1k4, quad_w2k4, quad_w3k4, quad_w4k4, quad_zz, status) &
+&   bind(c, name="q_makegrid_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_settings, xnl_grid_status
+    type(xnl_grid_settings), intent(in) :: settings
+    real(c_float), intent(in) :: q_k(*), q_ad(*)
+    integer(c_int), intent(out) :: quad_nloc(*), quad_ik2(*), quad_ia2(*),  &
+&     quad_ik4(*), quad_ia4(*)
+    real(c_float), intent(out) :: quad_w1k2(*), quad_w2k2(*), quad_w3k2(*), &
+&     quad_w4k2(*), quad_w1k4(*), quad_w2k4(*), quad_w3k4(*), quad_w4k4(*), &
+&     quad_zz(*)
+    type(xnl_grid_status), intent(out) :: status
+  end subroutine q_makegrid_cpp
 end interface
 !
 !
@@ -1056,6 +1057,7 @@ implicit none
 !                 Parameter KLOCUS introduced for actual maximum size of locus
 !     16/06/2003  Loci information included, moved from Q_XNL4V4
 !     08/08/2003  Value of MLOCUS modified, now 1.3*NLOCUS0, was 1.2
+!     01/12/2026  Work arrays of the loci removed, kept in C++ (xnl4v5_grid.cpp)
 !
 !  1. Purpose:
 !
@@ -1125,42 +1127,7 @@ if (allocated (quad_w3k4)) deallocate (quad_w3k4) ;  allocate (quad_w3k4(mkq,maq
 if (allocated (quad_w4k4)) deallocate (quad_w4k4) ;  allocate (quad_w4k4(mkq,maq,klocus))
 if (allocated (quad_zz))   deallocate (quad_zz)   ;  allocate (quad_zz(mkq,maq,klocus))
 !
-if (allocated(x2_loc))   deallocate(x2_loc)     ;  allocate (x2_loc(mlocus))
-if (allocated(y2_loc))   deallocate(y2_loc)     ;  allocate (y2_loc(mlocus))
-if (allocated(x4_loc))   deallocate(x4_loc)     ;  allocate (x4_loc(mlocus))
-if (allocated(y4_loc))   deallocate(y4_loc)     ;  allocate (y4_loc(mlocus))
-if (allocated(z_loc))    deallocate(z_loc)      ;  allocate (z_loc(mlocus))
-if (allocated(s_loc))    deallocate(s_loc)      ;  allocate (s_loc(mlocus))
-if (allocated(ds_loc))   deallocate(ds_loc)     ;  allocate (ds_loc(mlocus))
-if (allocated(jac_loc))  deallocate(jac_loc)    ;  allocate (jac_loc(mlocus))
-if (allocated(cple_loc)) deallocate(cple_loc)   ;  allocate (cple_loc(mlocus))
-if (allocated(a_pol))    deallocate(a_pol)      ;  allocate (a_pol(mlocus))
-if (allocated(c_pol))    deallocate(c_pol)      ;  allocate (c_pol(mlocus))
-if (allocated(k_pol))    deallocate(k_pol)      ;  allocate (k_pol(mlocus))
-if (allocated(sym_loc))  deallocate (sym_loc)   ;  allocate (sym_loc(mlocus))
-!
-if (allocated(x2_mod))   deallocate (x2_mod)    ;  allocate (x2_mod(mlocus))
-if (allocated(y2_mod))   deallocate (y2_mod)    ;  allocate (y2_mod(mlocus))
-if (allocated(x4_mod))   deallocate (x4_mod)    ;  allocate (x4_mod(mlocus))
-if (allocated(y4_mod))   deallocate (y4_mod)    ;  allocate (y4_mod(mlocus))
-if (allocated(z_mod))    deallocate (z_mod)     ;  allocate (z_mod(mlocus))
-if (allocated(s_mod))    deallocate (s_mod)     ;  allocate (s_mod(mlocus))
-if (allocated(ds_mod))   deallocate (ds_mod)    ;  allocate (ds_mod(mlocus))
-if (allocated(jac_mod))  deallocate (jac_mod)   ;  allocate (jac_mod(mlocus))
-if (allocated(cple_mod)) deallocate (cple_mod)  ;  allocate (cple_mod(mlocus))
-if (allocated(sym_mod))  deallocate (sym_mod)   ;  allocate (sym_mod(mlocus))
-!
-if (allocated(k2m_mod)) deallocate (k2m_mod)   ;  allocate (k2m_mod(mlocus))
-if (allocated(k2a_mod)) deallocate (k2a_mod)   ;  allocate (k2a_mod(mlocus))
-if (allocated(k4m_mod)) deallocate (k4m_mod)   ;  allocate (k4m_mod(mlocus))
-if (allocated(k4a_mod)) deallocate (k4a_mod)   ;  allocate (k4a_mod(mlocus))
-!
-if (allocated(wk_k2)) deallocate(wk_k2)   ;     allocate (wk_k2(mlocus))
-if (allocated(wa_k2)) deallocate(wa_k2)   ;     allocate (wa_k2(mlocus))
-if (allocated(wt_k2)) deallocate(wt_k2)   ;     allocate (wt_k2(mlocus))
-if (allocated(wk_k4)) deallocate(wk_k4)   ;     allocate (wk_k4(mlocus))
-if (allocated(wa_k4)) deallocate(wa_k4)   ;     allocate (wa_k4(mlocus))
-if (allocated(wt_k4)) deallocate(wt_k4)   ;     allocate (wt_k4(mlocus))
+!  the work arrays of the loci are kept in C++ (xnl4v5_grid.cpp)
 !
 !if (allocated(t_wk2))  deallocate (t_wk2) ;     allocate (t_wk2(mlocus))
 !if (allocated(t_wa2))  deallocate (t_wa2) ;     allocate (t_wa2(mlocus))
@@ -1647,281 +1614,6 @@ sum_w = w1 + w2 - (w3 + w4)
 return
 end subroutine q_chkres
 
-!------------------------------------------------------------------------------
-!>
-!> @brief Compute locus function used for the determination of the
-!>  resonnance condition.
-!>
-!> @details See ALKYON, 1999.
-!>
-!> @param[out] ka     Lowest wave number magnitude of k2-locus.
-!> @param[out] kb     Highest wave number magnitude of k2-locus.
-!> @param[out] km     Wave number magnitude at mid point.
-!> @param[out] kw     Half width of locus.
-!> @param[out] loclen Estimated length of locus.
-!>
-!> @author Gerbrant van Vledder  @date 8-Aug-2003
-!>
-
-subroutine q_cmplocus(ka,kb,km,kw,loclen)
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 8 August 2003
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-! do not use m_xnldata
-use m_constants
-use serv_xnl4v5
-implicit none
-!-------------------------------------------------------------------------------
-!  0. Update history
-!
-!     Date        Description
-!
-!     18/11/1999  Initial version
-!     08/12/1999  Tracing of locus updated and Q_TRACE included
-!     22/12/1999  Option Q_POLAR included
-!     05/01/2000  LOCLEN added in interface
-!     09/08/2002  Upgrade to release 4.0
-!     10/09/2002  g added to interface with X_CPLE
-!                 test output modified
-!     12/06/2003  Call to Z_POYAREA added to check POLAR2
-!     08/08/2003  Check on areas only for loci with k3m/k1m < 100
-!                 Otherwise machine accuracy plays a role
-!     04/07/2025  Remove labelled statements
-!
-!  1. Purpose:
-!
-!     Compute locus function used for the determination of the
-!     resonnance condition
-!
-!  2. Method
-!
-!     See ALKYON, 1999
-!
-!  3. Parameter list:
-!
-!Type   I/O          Name          Description
-!----------!----------------------------------------------------------------------------
-real, intent(out) :: ka,kb       ! lowest and highest wave number magnitude of k2-locus
-real, intent(out) :: km          ! wave number magnitude at mid point
-real, intent(out) :: kw          ! half width of locus
-real, intent(out) :: loclen      ! estimated length of locus
-!
-!  4. Error messages
-!
-!  5. Called by:
-!
-!    Q_MAKEGRID
-!
-!  6. Subroutines used
-!
-!     z_zero1
-!
-!
-!
-!  7. Remarks
-!
-!  8. Structure
-!
-!  9. Switches
-!
-! 10. Source code
-!-------------------------------------------------------------------------------
-!     Local variables
-!-------------------------------------------------------------------------------
-real k1m          ! magnitude of wave number k1
-real k3m          ! magnitude of wave number k3
-real pcos,psin    ! cosine and sine of normalize angle of P
-real klen         ! total length of line locus for case w1=w3
-!
-real kx_beg       ! x-component at start point
-real ky_beg       ! y-component at start point
-real kx_end       ! x-component at end point
-real ky_end       ! y-component at end point
-!
-real dsp,dsm      ! distances in plus and minus direction
-real sum          ! total length of locus
-!
-real w1,w3        ! radian frequencies of wave numbers k1 and k3
-real eps          ! local accuracy for determination of roots
-real area1        ! area of locus as computed
-real area2        ! area of locus as based on LOCPOS and ellipse
-real ratio        ! maximum ratio between area1 and area2
-!
-integer ierr      ! local error level
-integer iloc,jloc ! counters along locus
-integer itest     ! local test level for test output to unit luqtst
-integer ip1       ! index +1
-integer im1       ! index -1
-integer jj        ! counter
-!------------------------------------------------------------------------------
-!  function declarations
-!
-!!real x_disper                 ! dispersion relation
-!!real x_cple                   ! coupling coefficient
-!!real x_jacobian               ! Jacobian term
-!------------------------------------------------------------------------------
-call q_stack('+q_cmplocus')
-!
-!  set initial values
-!
-eps     = 10.*epsilon(1.)     ! set accuracy 10 times machine accuracy
-itest   = iq_test             ! assign test level from overall setting
-!! itest   = 1                ! (re)set local test level
-!
-! compute characteristics of configuration
-!
-px   = k1x - k3x
-py   = k1y - k3y
-pmag = sqrt(px**2 + py**2)
-xang = atan2(-px,py)
-pang = atan2(py,px)
-k1m  = sqrt(k1x**2 + k1y**2)
-k3m  = sqrt(k3x**2 + k3y**2)
-w1   = x_disper(k1m,q_depth)
-w3   = x_disper(k3m,q_depth)
-q    = w1-w3
-!
-!  compute cosine and sine of direction of P-vector
-!  reverse direction for the case q<0
-!
-if(q < 0) then
-  sang = pang+pi
-  pcos = cos(pang+pi)
-  psin = sin(pang+pi)
-else
-  sang = pang
-  pcos = cos(pang)
-  psin = sin(pang)
-end if
-!
-!
-!  first solution along locus: k2 = k3
-!
-!  check for special case if q = 0
-!
-if (abs(q) < eps_q) then
-!
-  call q_loc_w1w3(k1x,k1y,k3x,k3y,nlocus0,x2_loc,y2_loc,x4_loc,y4_loc,s_loc)
-  nlocus1 = nlocus0
-  ds_loc  = s_loc(2)-s_loc(1)
-  klen    = s_loc(nlocus0)
-  ka      = 0.
-  kb      = 0.
-  km      = 0.
-  kw      = 0.
-  sang    = xang
-!
-else
-!------------------------------------------------------------------------------
-!  compute characteristics of locus, such as its position in
-!  wave number space
-!------------------------------------------------------------------------------
-!
-  call q_locpos(ka,kb,km,kw,loclen)
-  if(iq_err/=0) then
-    call q_stack('-q_cmplocus')
-    return
-  end if
-!
-!  compute position of start and end point for tracing
-!  the locus
-!
-  kx_beg = ka*pcos
-  ky_beg = ka*psin
-  kx_end = kb*pcos
-  ky_end = kb*psin
-!
-!  compute position of locus using polar method
-!  see Van Vledder (2000)
-!
-!%  call q_polar(ka,kb,kx_beg,ky_beg,kx_end,ky_end,loclen,ierr)
-  call q_polar2(ka,kb,kx_beg,ky_beg,kx_end,ky_end,loclen,ierr)
-!
-! check area of locus by a simple test  (added 12 June 2003)
-!
-  call z_polyarea(x2_loc,y2_loc,nlocus1,area1)
-  area2 = pi*(kb-ka)*0.5*kw
-  ratio = max(area1/area2,area2/area1)
-!
-!
-  if(ratio>1.5 .and. k3m/k1m < 100.) then
-    call q_error('e','LOCUS','Severe problem in POLAR2')
-    write(luq_err,'(a)') 'Q_CMPLOCUS: ratio > 1.5'
-!
-    call q_stack('-q_cmplocus')
-    return
-  end if
-!
-!  01/10/2001
-!  compute position of k4 locus by a simple translation
-!
-  do iloc=1,nlocus1
-    x4_loc(iloc) = x2_loc(iloc) + px
-    y4_loc(iloc) = y2_loc(iloc) + py
-  end do
-!
-end if
-!
-if (iq_test >=2) write(luq_tst,'(1x,a,4f12.5,i4)')&
-&   'Q_CMPLOCUS: k1x/y k3x/y nlocus:',k1x,k1y,k3x,k3y,nlocus1
-!----------------------------------------------------------------------------------
-! compute characteristics around locus
-!----------------------------------------------------------------------------------
-!
-s_loc(1) = 0.
-sum      = 0
-!
-do iloc=1,nlocus1
-!
-!  compute step sizes
-!
-  if (abs(q) < eps_q) then
-!
-!  for this case the sum of ds_loc is unequal to s_loc(nlocus1)
-!
-    sum = s_loc(nlocus1)
-  else
-!
-!   compute indices of previous and next index on locus
-!
-    ip1 = iloc+1
-    if (ip1 > nlocus1) ip1 = 1
-    im1 = iloc-1
-    if (im1 < 1) im1 = nlocus1
-!
-    dsp = sqrt((x2_loc(iloc)-x2_loc(ip1))**2 + (y2_loc(iloc)-y2_loc(ip1))**2)
-    dsm = sqrt((x2_loc(iloc)-x2_loc(im1))**2 + (y2_loc(iloc)-y2_loc(im1))**2)
-    if(iloc < nlocus1) s_loc(iloc + 1) = s_loc(iloc) + dsp
-    ds_loc(iloc) = 0.5*(dsp + dsm)
-    sum = sum+ds_loc(iloc)
-  end if
-!
-!  compute gradient/Jacobian terms along locus
-!
-   jac_loc(iloc) = x_jacobian(x2_loc(iloc),y2_loc(iloc),x4_loc(iloc),y4_loc(iloc))
-!
-!  compute coupling coefficients along locus
-!
-  k2x = x2_loc(iloc)
-  k2y = y2_loc(iloc)
-  k4x = x4_loc(iloc)
-  k4y = y4_loc(iloc)
-!
-  cple_loc(iloc) = x_cple(k1x,k1y,k2x,k2y,k3x,k3y,k4x,k4y,iq_cple,q_depth,q_grav)
-!
-end do
-!
-!
-call q_stack('-q_cmplocus')
-!
-return
-end subroutine
 !------------------------------------------------------------------------------
 
 !>
@@ -3015,366 +2707,14 @@ call q_stack('-q_init')
 !
 return
 end subroutine
-!------------------------------------------------------------------------------
-!>
-!> @brief Compute characteristics of locus used to optimize its acutal computation.
-!>
-!> @param[out] ka     Minimum k along symmetry axis.
-!> @param[out] kb     Maximum k along symmetry axis.
-!> @param[out] km     Wave number at midpoint.
-!> @param[out] kw     Half width of locus at midpoint.
-!> @param[out] loclen Estimated length of locus.
-!>
-!> @author  Gerbrant van Vledder  @date 14-Oct-2002
-!>
-
-subroutine q_locpos(ka,kb,km,kw,loclen)
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 14 Oct. 2002
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-! do not use m_xnldata
-use m_constants
-use serv_xnl4v5, only: z_root2
-!
-implicit none
-!
-!  0. Update history
-!
-!     Version Date        Description
-!
-!     03/12/1999  Initial version
-!     09/08/2002  Upgrade to release 4.0
-!     29/08/2002  Error handling z_root2 relaxed and some write statements modified
-!     07/10/2002  Initialisation of QSQ replaced
-!     04/07/2025  Remove labelled statements
-!
-!  1. Purpose:
-!
-!     Compute characteristics of locus used to optimize its acutal computation
-!
-!  2. Method
-!
-!  3. Parameter list:
-!
-!Type    I/O          Name     Description
-!-----------------------------------------------------------------
-real, intent (out) :: ka     ! minimum k along symmetry axis
-real, intent (out) :: kb     ! maximum k along symmetry axis
-real, intent (out) :: km     ! wave number at midpoint
-real, intent (out) :: kw     ! half width of locus at midpoint
-real, intent (out) :: loclen ! estimated length of locus
-!
-!  4. Error messages
-!
-!  5. Called by:
-!
-!     Q_CMPLOCUS
-!
-!  6. Subroutines used
-!
-!     z_zero2   Root finding method
-!     x_locus1  Function of locus geometry, along symmetry axis
-!     x_locus2  Function of locus geometry, perpendicular to symmetry axis
-!     x_flocus  Locus function
-!
-!  7. Remarks
-!
-!  8. Structure
-!
-!  9. Switches
-!
-!     /S  enable subroutine tracing
-!     /T  enable test output
-!
-! 10. Source code
-!------------------------------------------------------------------------------
-!     Local variables
-!
-real kp           ! wave number at peak
-real kpx,kpy      ! wave number at peak maximum
-real zp           ! value of locus function at maximum
-real za,zb        ! (test) value of locus function at kmin & kmax
-real zz1,zz2      ! intermediate function values in interation process
-real kk1,kk2      ! start values for finding root of locus equation
-real kk1x,kk1y    ! wave number components at one side of root
-real kk2x,kk2y    ! wave number components at other side of root
-real beta1,beta2  ! parameters specifying cross component
-real betaw        ! parameter specifying iterated cross component
-real kwx,kwy      ! wave number at side of locus
-real zw           ! function value at (kwx,kwy)
-real a1,a2,b1,b2  ! constants in polynomial approximation of elliptic function
-real aa,bb,mm,mm1 ! semi-major exis of ellips and derived parameters
-!
-real eps         ! local machine accuracy for determination of roots
-real bacc        ! accuracy for determination of beta
-real kacc        ! accuracy for determination of wave number roots
-real qs          ! (w1-w3)/sqrt(g)
-real qsq         ! gs^2
-!
-! Function declaration
-!
-!real z_root2     ! root finding using Ridders method
-!
-integer ierr     ! local error indicator, used in function Z-ZERO1
-integer itest    ! local test level for test output
-integer lutest   ! unit for test output in service routines
-integer iter     ! local iteration number
-integer maxiter  ! maximum number of iteration for determining starting points
-!
-!  function declarations
-!!real, external :: x_locus2    ! locus function perpendicular to symmetry axis
-!!real x_flocus                 ! 2-d locus function
-!---------------------------------------------------------------------------------
-!  assign test options
-!
-itest  = iq_test              ! assign test level
-lutest = 0                    ! assign default, no test output in service routines
-!
-itest  = 0                    ! reset local test level
-if(itest > 0) lutest=luq_tst   ! assign unit for test output
-!
-call q_stack('+q_locpos')
-!
-!  set initial values
-!
-eps     = epsilon(1.)         ! determine machine accurcy
-maxiter = 20                  ! maximum number of iterations
-!
-! compute location of maximum, located at k_2 = P
-!
-kpx  = -px
-kpy  = -py
-kp   = sqrt(kpx**2 + kpy**2)
-zp   = x_locus1(kp)
-!
-! find location of points A and B on locus
-! for deep water, explicit relations are available
-!
-if(iq_disp==1) then
-  qs = q/sqrtg
-  qsq  = qs*qs
-  if(qs < 0) then
-    ka = 0.5*(-qs+sqrt(2.0*pmag-qsq))
-    ka = ka**2
-    kb = (pmag+qsq)/(2.*qs)
-    kb = kb**2
-    za = x_locus1(ka)
-    zb = x_locus1(kb)
-  else
-    ka = 0.5*(-qs+sqrt(2.0*pmag-qsq))
-    ka = -ka**2
-    kb = (pmag-qsq)/(2.*qs)
-    kb = kb**2
-    za = x_locus1(ka)
-    zb = x_locus1(kb)
-  end if
-!
-!
-!  find location of points A and B on locus
-!  for water of finite depth, an iteration process is applied to
-!  determine the zero-crossings of the locus function
-!
-else
-!
-  if(q<0) then
-!
-!   set two start points to locate position of wave number ka
-!
-    kk1 = 0.
-    kk2 = kp
-!
-!   search root by Ridder's method
-!
-    kacc = 10.*max(kk1,kk2)*eps
-    ka = z_root2(x_locus1,kk1,kk2,kacc,lutest,ierr)
-!
-!
-!
-!   determine start points to locate position of wave number kb
-!
-    kk1 = kp
-    kk2 = kp
-    zz1 = zp
-    zz2 = zp
-    iter = 0
-!
-!  ensure that two points are found on either side of zero-crossing
-!
-    do while (zz1*zz2 >= 0 .and. iter < maxiter)
-      iter = iter + 1
-      kk2 = kk2*2
-      zz2 = x_locus1(kk2)
-    end do
-!
-    if(iter>=maxiter) then
-      call q_error('e','Start kb','Too many iterations needed')
-      call q_stack('-q_locpos')
-      return
-    end if
-!
-!   search root by Ridders method
-!
-    kacc = 10.*max(kk1,kk2)*eps
-    kb = z_root2(x_locus1,kk1,kk2,kacc,lutest,ierr)
-!
-!==================================================================
-!   find positions for ka and kb for the case q > 0
-!
-  else
-!
-!   set two start points to locate position of wave number ka
-!
-    kk1  = 0.
-    kk2  = -kp
-    zz1  = x_locus1(kk1)
-    zz2  = x_locus1(kk2)
-    iter = 0
-!
-!  ensure that two points are found on either side of zero-crossing
-!
-    do while (zz1*zz2 >= 0 .and. iter < maxiter)
-      iter = iter + 1
-      kk2 = kk2*2
-      zz2 = x_locus1(kk2)
-    end do
-!
-    if(iter>=maxiter) then
-      call q_error('e','Start ka','Too many iterations needed')
-      call q_stack('-q_locpos')
-      return
-    end if
-!
-!   search root by Ridder's method
-!
-    kacc = 10.*max(abs(kk1),abs(kk2))*eps
-    ka = z_root2(x_locus1,kk1,kk2,kacc,lutest,ierr)
-!
-!   determine start points to locate position of wave number kb
-!
-    kk1  = 0
-    kk2  = kp
-    zz1  = x_locus1(kk1)
-    zz2  = x_locus1(kk2)
-    iter = 0
-!
-!  ensure that two points are found on either side of zero-crossing
-!
-    do while (zz1*zz2 >= 0 .and. iter < maxiter)
-      iter = iter + 1
-      kk2 = kk2*2
-      zz2 = x_locus1(kk2)
-    end do
-!
-    if(iter>=maxiter) then
-      call q_error('e','Start kb','Too many iterations needed')
-      call q_stack('-q_locpos')
-      return
-    end if
-!
-!   search root by Ridders method
-!
-    kacc = 10.*max(kk1,kk2)*eps
-    kb = z_root2(x_locus1,kk1,kk2,kacc,luq_tst,ierr)
-!
-!   find positions for ka and kb for the case q > 0
-!
-  end if
-!
-  za = x_locus1(ka)
-  zb = x_locus1(kb)
-!
-end if
-!
-! compute position of mid point
-!
-kmid = 0.5*(ka+kb)
-km   = kmid
-!
-if(q < 0) then
-  kmidx = kmid*cos(pang+pi)
-  kmidy = kmid*sin(pang+pi)
-else
-  kmidx = kmid*cos(pang)
-  kmidy = kmid*sin(pang)
-end if
-!
-!
-! compute width of locus near mid point of locus
-!
-! set starting values for determination of crossing point
-!
-beta1 = 0.
-kk1x  = kmidx
-kk1y  = kmidy
-beta2 = 0.5
-kk2x  = kmidx - beta2*py
-kk2y  = kmidy + beta2*px
-zz1   = x_flocus(kk1x,kk1y)
-zz2   = x_flocus(kk2x,kk2y)
-!
-!
-iter = 0
-do while (zz1*zz2 > 0 .and. iter < maxiter)
-  iter = iter + 1
-  kk2x = kmidx - beta2*py
-  kk2y = kmidy + beta2*px
-  zz1  = x_flocus(kk1x,kk1y)
-  zz2  = x_flocus(kk2x,kk2y)
-  beta2 = beta2*2
-end do
-!
-! call Ridders method to locate position of zero-crossing
-!
-!
-bacc = 10.*max(beta1,beta2)*eps
-betaw = z_root2(x_locus2,beta1,beta2,bacc,lutest,ierr)
-!
-!
-kwx = kmidx - betaw*py
-kwy = kmidy + betaw*px
-zw  = x_flocus(kwx,kwy)
-kw  = betaw*pmag
-!
-!
-! estimate circumference of locus, assuming it to be an ellips
-! estimate axis, this seems to be a rather good estimate
-!
-aa = 0.5*abs(ka-kb)
-bb = kw
-!
-if (aa > bb) then
-  mm = 1-(bb/aa)**2
-else
-  mm = 1-(aa/bb)**2
-end if
-!
-mm1 = 1.-mm
-a1 = 0.4630151;  a2 = 0.1077812;
-b1 = 0.2452727;  b2 = 0.0412496;
-!
-if (mm1==0) then
-  loclen = 4.*max(aa,bb)
-else
-  loclen = 4.*max(aa,bb)*((1. + a1*mm1 + a2*mm1**2) + (b1*mm1 + b2*mm1**2)*log(1/mm1))
-end if
-!
-call q_stack('-q_locpos')
-!
-return
-end subroutine
 !
 !------------------------------------------------------------------------------
 !>
 !> @brief Set-up grid for computation of loci.
 !>
 !> @details Generate data file with basic loci for computation of
-!>  nonlinear quadruplet interactions.
+!>  nonlinear quadruplet interactions. The loci are computed by the
+!>  C++ routine Q_MAKEGRID_CPP (xnl4v5_grid.cpp).
 !>
 !> @author  Gerbrant van Vledder  @date 10-Jun-2003
 !>
@@ -3391,7 +2731,7 @@ subroutine q_makegrid
 !
 ! do not use m_xnldata
 use m_constants
-use serv_xnl4v5
+implicit none
 !
 !  0. Update history
 !
@@ -3418,6 +2758,8 @@ use serv_xnl4v5
 !                 Value of LASTQUADFILE set
 !     10/06/2003  Output to GRD file always without compacting
 !     04/07/2025  Remove labelled statements
+!     01/12/2026  Computation of the grid moved to C++ (Q_MAKEGRID_CPP,
+!                 xnl4v5_grid.cpp), QUAD arrays initialized to zero
 !
 !  1. Purpose:
 !
@@ -3428,6 +2770,12 @@ use serv_xnl4v5
 !
 !  2. Method
 !
+!     The loci of all (k1,k3) combinations, and the indices, weights and
+!     factors of the QUAD arrays are computed by the C++ routine
+!     Q_MAKEGRID_CPP (former routines Q_CMPLOCUS, Q_LOCPOS, Q_POLAR2,
+!     Q_LOC_W1W3, Q_MODIFY, Q_SYMMETRY and Q_WEIGHT of this module, and
+!     Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG of serv_xnl4v5.f90).
+!     Errors are reported here as before by the former routines.
 !
 !  3. Parameter list:
 !
@@ -3442,13 +2790,20 @@ use serv_xnl4v5
 !  6. Subroutines used
 !
 !     Q_STACK
-!     Q_CPMLOCUS
-!     Q_MODIFY
-!     Q_WEIGHT
-!     Q_CHKRES
-!     Q_NEAREST
+!     Q_ERROR
+!     Q_MAKEGRID_CPP (C++, xnl4v5_grid.cpp, declared in xnl4v5_grid.h)
 !
 !  7. Remarks
+!
+!     All QUAD arrays are set to zero (QUAD_NLOC to -1) by Q_MAKEGRID_CPP
+!     before the computation, so that the entries that are not computed are
+!     defined in the BQF file. Test, screen and trace output inside the
+!     loops (IQ_TEST, IQ_SCREEN, IQ_TRACE) is no longer produced.
+!
+!     Kept as in the former Q_MODIFY (possible bug): for an interpolation
+!     error, the messages of Z_INTP1 are written to LUQ_ERR before Q_ERROR
+!     opens the error file. If the error file was not opened before, this
+!     write fails or goes to an unnamed file, depending on IUFIND.
 !
 !  8. Structure
 !
@@ -3458,239 +2813,101 @@ use serv_xnl4v5
 !------------------------------------------------------------------------------
 !     Local variables
 !
-integer iloc,jloc            ! counters
-integer iaq,ikq              ! counters
-integer iaq3,ikq1,ikq3,nkq1  ! counters
-integer jaq1,jaq3            ! counters
-integer amem,kmem            ! index of angle and wave number in grid
-real aa1,aa3,kk1,kk3         ! temporary wave number variables
-!
-integer nzloc                ! counter for non-zero contributions along locus
 integer nztot1,nztot2        ! total number of zero and non-zero points on locus
-integer ik2,ia2              ! index of wave number k2
-integer ik4,ia4              ! index of wave number k4
-!
-real wk,wa                   ! weights
-real w1k2,w2k2,w3k2,w4k2     ! interpolation weights
-real w1k4,w2k4,w3k4,w4k4     ! interpolation weights
-!
-real ka,kb       ! lower and higher wave number magnitude
-real km          ! wave number at mid point
-real kw          ! half width of locus
-!
-real tfac        ! combined tail factor
+integer i                    ! counter
 !
 logical lwrite   ! indicator if binary interaction grid has been written successfully
-real smax        ! maximum s-value
 logical failed   ! indicates if the calculation failed
 !
-real, allocatable :: xloc(:),yloc(:)
-real qq
+type(xnl_grid_settings) :: settings   ! settings of Q_MAKEGRID_CPP
+type(xnl_grid_status)   :: status     ! result of Q_MAKEGRID_CPP
+!
+character(len=7), parameter :: intp_name(7) = (/ 'x_loc  ', 'y_loc  ', &
+&  'x_loc  ', 'y_loc  ', 's_loc  ', 'jac_loc', 'cp_loc ' /)
 !-------------------------------------------------------------------------------
 call q_stack('+q_makegrid')
 !
 ! initializations
 !
 lwrite  = .false.
-nztot1  = 0
-nztot2  = 0
-!%
-quad_nloc = -1    ! number of points on all loci
-!%
-if(allocated(xloc)) deallocate(xloc) ; allocate (xloc(mlocus))
-if(allocated(yloc)) deallocate(yloc) ; allocate (yloc(mlocus))
 !
-!  write header to grid file
+!  settings of the computation of the interaction grid
 !
-!
-!  set range of do loops for computing interaction grid
-!
-if(iq_geom==0 .or. iq_disp/=1) then
-  nkq1 = nkq           ! loop over all k1 wave numbers, since no geometric scaling can be used
-else
-  nkq1 = 1             ! use only first wave number for k1, since geometric scaling can be used
-end if
-!
-jaq1 = 1               ! index of direction of k1 in grid matrix
+settings%nkq        = nkq
+settings%naq        = naq
+settings%iaref      = iaref
+settings%iag1       = iag1
+settings%iag2       = iag2
+settings%iq_geom    = iq_geom
+settings%iq_disp    = iq_disp
+settings%iq_cple    = iq_cple
+settings%iq_locus   = iq_locus
+settings%iq_mod     = iq_mod
+settings%iq_lump    = iq_lump
+settings%iq_gauleg  = iq_gauleg
+settings%iq_compact = iq_compact
+settings%iq_sym     = iq_sym
+settings%nlocus0    = nlocus0
+settings%mlocus     = mlocus
+settings%mkq        = size(quad_nloc,1)
+settings%maq        = size(quad_nloc,2)
+settings%klocus     = size(quad_zz,3)
+settings%iq_err     = iq_err
+settings%q_depth    = q_depth
+settings%q_grav     = q_grav
+settings%sqrtg      = sqrtg
+settings%pi         = pi
+settings%dera       = dera
+settings%rade       = rade
+settings%eps_q      = eps_q
+settings%wk_max     = wk_max
+settings%qk_tail    = qk_tail
+settings%q_ang1     = q_ang1
+settings%q_deltad   = q_deltad
+settings%q_kfac     = q_kfac
+settings%kqmin      = kqmin
+settings%q_sk_max   = q_sk(nkq)
 !-------------------------------------------------------------------------------------
-!  compute components of reference wave number,
-!  for setting up interaction grid
+!  compute the interaction grid for all combinations of k1 and k3
 !-------------------------------------------------------------------------------------
-failed = .false.
-do ikq1=1,nkq1
-  !
-  if(iq_screen==2) write(iscreen,*) 'k1-ring:',ikq1
-  !
-  aa1   = q_ad(iaref)
-  kk1   = q_k(ikq1)
-  krefx = kk1*cos(q_ad(iaref)*dera)
-  krefy = kk1*sin(q_ad(iaref)*dera)
-  !
-  k1x  = krefx
-  k1y  = krefy
-  !
-  do ikq3 = ikq1,nkq   !
-    if(iq_screen==2) write(iscreen,*) 'k1-k3 indices:',ikq1,ikq3
-    !
-    kk3 = q_k(ikq3)
-    !
-    !
-    do iaq3 = iag1,iag2
-      !
-      if(iaq3 == iag1 .and. ikq3 == ikq1) cycle
-      !
-      aa3 = q_ad(iaq3)
-      k3x = kk3*cos(aa3*dera)
-      k3y = kk3*sin(aa3*dera)
-      !------------------------------------------------------------------------------
-      !   compute locus for a specified combination of k1 and k3
-      !
-      !-----------------------------------------------------------------------------
-      ia_k1 = iaq1; ik_k1 = ikq1
-      ia_k3 = iaq3; ik_k3 = ikq3
-      call q_cmplocus(ka,kb,km,kw,crf1)
-      !
-      if(iq_err/=0) then
-        failed = .true.
-        exit
-      end if
-      !------------------------------------------------------------------------------
-      !     redistibute or filter data points along locus
-      !
-      call q_modify
-      if(iq_err > 0) then
-        failed = .true.
-        exit
-      end if
-      !------------------------------------------------------------------------------
-      !     compute weights for interpolation in computational grid
-      !
-      call q_weight
-      if(iq_err > 0) then
-        failed = .true.
-        exit
-      end if
-      !------------------------------------------------------------------------------
-      !    special storing mechanism for interactions per combination of k1 and k3
-      !
-      kmem  = (ikq3-ikq1+1) - (ikq1-2*nkq-2)*(ikq1-1)/2;
-      jaq3  = iaq3-iaref+1        ! ensure that data stored in matrix start at index (1,1)
-      amem  = jaq3                ! index of direction
-      !
-      !
-      !-------------------------------------------------------------------------------
-      !     Convert real indices to integer indexing and real weights
-      !
-      !    3-----------4 ja2p         w1 = (1-wk)*(1-wa)
-      !    |    .      |              w2 = wk*(1-wa)
-      !    |. . + . . .| wa2   A      w3 = (1-wk)*wa
-      !    |    .      |       |      w4 = wk*wa
-      !    |    .      |       wa
-      !    |    .      |       |
-      !    1-----------2 ja2   V
-      !   jk2  wk2  jk2p
-      !
-      !    <-wk->
-      !
-      !-------------------------------------------------------------------------------
-      nzloc = 0
-      !
-      do iloc = 1,nlocus
-        !
-        ik2  = floor(wk_k2(iloc))
-        ia2  = floor(wa_k2(iloc))
-        wk   = wk_k2(iloc)-real(ik2)
-        wa   = wa_k2(iloc)-real(ia2)
-        w1k2 = (1.-wk)*(1.-wa)
-        w2k2 = wk*(1.-wa)
-        w3k2 = (1.-wk)*wa
-        w4k2 = wk*wa
-        !
-        ik4  = floor(wk_k4(iloc))
-        ia4  = floor(wa_k4(iloc))
-        wk   = wk_k4(iloc)-real(ik4)
-        wa   = wa_k4(iloc)-real(ia4)
-        w1k4 = (1.-wk)*(1.-wa)
-        w2k4 = wk*(1.-wa)
-        w3k4 = (1.-wk)*wa
-        w4k4 = wk*wa
-        !
-        !  Take care of points that lie below lowest wave number
-        !  when no geometric scaling is applied, then modify weights
-        !  such that directional position is retained
-        !
-        if(iq_geom==0) then
-          if(ik2 ==0) then
-            ik2  = 1
-            w1k2 = w1k2 + w2k2
-            w2k2 = 0.
-            w3k2 = w3k2 + w4k2
-            w4k2 = 0.
-          end if
-          if(ik4 ==0) then
-            ik4  = 1
-            w1k4 = w1k4 + w2k4
-            w2k4 = 0.
-            w3k4 = w3k4 + w4k4
-            w4k4 = 0.
-          end if
-        end if
-        !
-        !  compute combined tail factor and product of coupling coefficient, step size,
-        !  symmetry factor, and tail factor divided by jacobian
-        !
-        tfac = wt_k2(iloc)*wt_k4(iloc)
-        quad_zz(kmem,amem,iloc)   = cple_mod(iloc)*ds_mod(iloc)*sym_mod(iloc)/jac_mod(iloc)*tfac
-        !
-        !----------------------------------------------------------------------------------------
-        !  compact data by elimating zero-contribution on locus
-        !----------------------------------------------------------------------------------------
-        !
-        if(iq_compact==1 .and. abs(quad_zz(kmem,amem,iloc)) > 1.e-15) then
-          nzloc = nzloc + 1
-          jloc  = nzloc
-          nztot1 = nztot1 + 1
-        else
-          jloc = iloc
-        end if
-        nztot2 = nztot2 + 1
-        !
-        !  shift data
-        !
-        quad_zz(kmem,amem,jloc)  = quad_zz(kmem,amem,iloc)
-        !
-        quad_ik2(kmem,amem,jloc) = ik2           ! lower wave number index of k2
-        quad_ia2(kmem,amem,jloc) = ia2           ! lower direction index of k2
-        quad_ik4(kmem,amem,jloc) = ik4           ! lower wave number index of k4
-        quad_ia4(kmem,amem,jloc) = ia4           ! lower direction index of k4
-        !
-        quad_w1k2(kmem,amem,jloc) = w1k2         ! weight 1 of k2
-        quad_w2k2(kmem,amem,jloc) = w2k2         ! weight 2 of k2
-        quad_w3k2(kmem,amem,jloc) = w3k2         ! weight 3 of k2
-        quad_w4k2(kmem,amem,jloc) = w4k2         ! weight 4 of k2
-        !
-        quad_w1k4(kmem,amem,jloc) = w1k4         ! weight 1 of k4
-        quad_w2k4(kmem,amem,jloc) = w2k4         ! weight 2 of k4
-        quad_w3k4(kmem,amem,jloc) = w3k4         ! weight 3 of k4
-        quad_w4k4(kmem,amem,jloc) = w4k4         ! weight 4 of k4
-        !
-        !
-      end do
-      !
-      if(iq_compact==1) then
-        quad_nloc(kmem,amem) = nzloc                ! store compacted number of points on locus
-      else
-        quad_nloc(kmem,amem) = nlocus               ! store number of points on locus
-        nzloc = nlocus
-      end if
-      !
-      !     write(luq_prt,'(a,4i5)') 'Q_MAKEGRID kmem amem nlocus:',kmem,amem,nlocus,nzloc
-      !
-    end do
-    if (failed) exit
+call q_makegrid_cpp(settings, q_k, q_ad, quad_nloc, quad_ik2, quad_ia2,     &
+&  quad_ik4, quad_ia4, quad_w1k2, quad_w2k2, quad_w3k2, quad_w4k2,          &
+&  quad_w1k4, quad_w2k4, quad_w3k4, quad_w4k4, quad_zz, status)
+!
+nlocus = status%nlocus
+nztot1 = status%nztot1
+nztot2 = status%nztot2
+failed = status%error /= 0
+!
+!  report errors as the former routines Q_CMPLOCUS, Q_LOCPOS and Q_MODIFY
+!
+select case(status%error)
+case(1,2)
+  call q_stack('+q_cmplocus')
+  call q_stack('+q_locpos')
+  if(status%error == 1) then
+    call q_error('e','Start kb','Too many iterations needed')
+  else
+    call q_error('e','Start ka','Too many iterations needed')
+  end if
+  call q_stack('-q_locpos')
+  call q_stack('-q_cmplocus')
+case(3)
+  call q_stack('+q_cmplocus')
+  call q_error('e','LOCUS','Severe problem in POLAR2')
+  write(luq_err,'(a)') 'Q_CMPLOCUS: ratio > 1.5'
+  call q_stack('-q_cmplocus')
+case(4)
+  call q_stack('+q_modify')
+  do i=1,7
+    if(status%intp(i) > 0) write(luq_err,*) 'Z_INTP1 '//trim(intp_name(i))//', ierr=',status%intp(i)
   end do
-  if (failed) exit
-end do
+  iq_err = iq_err + 1
+  call q_error('e','INTER','Problem in interpolation process')
+  call q_stack('-q_modify')
+case(6)
+  call q_error('e','MEMORY','Number of points on locus larger than KLOCUS')
+end select
 !
 if (.not. failed) then
   !------------------------------------------------------------------------------
@@ -3735,8 +2952,6 @@ if (.not. failed) then
   if(iq_screen >= 1 .and. iq_test>=1) write(iscreen,'(2a)') 'q_makegrid: LASTQUADFILE: ',lastquadfile
 end if
 !
-if(allocated(xloc)) deallocate(xloc,yloc)
-!
 ! check if BQF file has been written succesfully
 ! if not, deleted both the AQFILE and BQFILE
 !
@@ -3761,647 +2976,6 @@ if(iq_prt >=1) then
 end if
 !
 call q_stack('-q_makegrid')
-!
-return
-end subroutine
-!------------------------------------------------------------------------------
-!>
-!> @brief Modify points along the locus, such that they are evenly distributed
-!>  only when intended, i.e. when IQ_LOCUS==2.
-!>
-!> @details Compute new spacing along locus.
-!>  Redistribute points and coefficient at new spacing using linear interpolation.
-!>  Output DIA configuration when also lumping active.
-!>
-!>  If no redistribution is needed, then copy relevant data.
-!>
-!> @author  Gerbrant van Vledder  @date 11-Jun-2003
-!>
-
-subroutine q_modify
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 11 June 2003
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-! do not use m_xnldata
-use m_constants
-use serv_xnl4v5
-implicit none
-!--------------------------------------------------------------------------------
-!  0. Update history
-!
-!       9/04/1999  Initial version
-!      13/04/1999  New intermediate variables *_mod introduced
-!      11/10/1999  Check on error messages in interpolation added
-!      18/10/1999  Bug fixed in assigning new ds values to array DS_MOD
-!      27/10/1999  Checked added on allocated of SOLD
-!       8/12/1999  Test output added
-!      29/12/1999  Bug fixed in assigning DS_MOD for first and last point on locus
-!       1/10/2001  Components of k4-locus added
-!                  No interpolation and modification if q==0
-!       9/08/2002  Upgrade to version 4.0
-!      15/08/2002  Step sizing improved
-!       4/06/2003  Bug fixed in computing slen (length of locus)
-!                  Locus closed to enable interpolation to finer resolution
-!       6/06/2003  Activate output to XDIA configuration file
-!      10/06/2003  Conversion to new indexing and lumping debugged
-!      11/06/2003  Call to subroutine Q_SYMMETRY added
-!      04/07/2025  Remove labelled statements
-!
-!  1. Purpose:
-!
-!     Modify points along the locus, such that they are evenly distributed
-!     Only when intented, i.e. when IQ_LOCUS==2
-!
-!  2. Method
-!
-!     Compute new spacing along locus
-!     Redistribute points and coefficient at new spacing using linear interpolation
-!     Output DIA configuration when also lumping active
-!
-!     If no redistribution is needed, then copy relevant data
-!
-!  3. Parameter list:
-!
-!     Name    I/O  Type  Description
-!
-!  4. Error messages
-!
-!  5. Called by:
-!
-!     Q_CMPLOCUS
-!
-!  6. Subroutines used
-!
-!     Q_STACK
-!     Q_SYMMETRY
-!     Z_INTP1
-!
-!  7. Remarks
-!
-!  8. structure
-!
-!  9. Switches
-!
-! 10. Source code
-!------------------------------------------------------------------------------
-!     Local parameters
-!
-integer ierr,jerr    ! error indicators
-integer nold,nnew    ! old and new number of points on locus
-integer iold,inew    ! counter for loop along points
-integer iloc         ! counter for loop along locus
-integer jloc         ! counter for loop over lumped locus
-integer itest        ! local test level, by default equal to IQ_TEST
-!
-real k2a,k2m         ! angle (deg) and wave number magnitude of wave number k2
-real k4a,k4m         ! angle (deg) and wave number magnitude of wave number k4
-real w2,w4           ! radian frequencies of wave numbers
-!
-!
-real dk13,dk14       ! difference wave number
-real dsnew,slen      ! new step size and length of locus
-real zero            ! 0
-real q_eps           ! accuracy to distinguish special case, with q=0
-real diold           ! 'real' old number of indices between succeeding lumped bins
-real dinew           ! 'real' new number of indices between succeeding lumped bins
-!
-!!real x_disper        ! evaluate dispersion relation
-real, allocatable :: sold(:)     ! old coordinate along locus
-real, allocatable :: snew(:)     ! new coordinate along locus
-!--------------------------------------------------------------------------
-call q_stack('+q_modify')
-!
-!  initialisations
-!
-zero  = 0.
-q_eps = 1.e-5
-itest = iq_test
-!
-! itest = 1   ! set local test level for test purposes
-!
-if(itest>=1) then
-  write(luq_tst,'(a,i4)') 'Q_MODIFY: iq_mod   :',iq_mod
-  write(luq_tst,'(a,i4)') 'Q_MODIFY: iq_xdia  :',iq_xdia
-  write(luq_tst,'(a,i4)') 'Q_MODIFY: iq_lump  :',iq_lump
-  write(luq_tst,'(a,i4)') 'Q_MODIFY: iq_gauleg:',iq_gauleg
-end if
-!------------------------------------------------------------------------------
-!  do not modify data when IQ_MOD==0
-!------------------------------------------------------------------------------
-!
-if(iq_mod==0) then
-  nlocus   = nlocus1
-  x2_mod   = x2_loc
-  y2_mod   = y2_loc
-  x4_mod   = x4_loc
-  y4_mod   = y4_loc
-  s_mod    = s_loc
-  ds_mod   = ds_loc
-  jac_mod  = jac_loc
-  cple_mod = cple_loc
-  call q_symmetry(k1x,k1y,k3x,k3y,x4_mod,y4_mod,sym_mod,nlocus)
-else
-!------------------------------------------------------------------------------
-! Modify spacing along locus
-!------------------------------------------------------------------------------
-  nold = nlocus1
-!
-! close locus by adding one point, equal to first point
-! only for normal locus
-!
-  if(abs(q)>q_eps) nold  = nold+1
-!
-!------------------------------------------------------------------------------
-! Determine new number of points along locus
-!------------------------------------------------------------------------------
-!
-  if(iq_gauleg > 0) then
-    nnew = iq_gauleg
-  elseif(iq_lump > 0) then
-    nnew = iq_lump
-  else
-    nnew  = nlocus0
-  end if
-!
-!
-  allocate (sold(nold),snew(nnew))
-!------------------------------------------------------------------------------
-!  Compute circumference of locus, distinguish 2 case, open or closed
-!------------------------------------------------------------------------------
-!
-  if(abs(q)<q_eps) then
-    slen = s_loc(nold)
-    sold = s_loc
-  else
-    slen = 0
-    do iold=1,nold-1               ! loop length minus one, since locus is closed
-      sold(iold) = s_loc(iold)
-      slen = slen + ds_loc(iold)
-    end do
-!
-!------------------------------------------------------------------------------
-!  close locus by copying first value in last value
-!------------------------------------------------------------------------------
-!
-    sold(nold)     = slen
-    x2_loc(nold)   = x2_loc(1)
-    y2_loc(nold)   = y2_loc(1)
-    x4_loc(nold)   = x4_loc(1)
-    y4_loc(nold)   = y4_loc(1)
-    jac_loc(nold)  = jac_loc(1)
-    cple_loc(nold) = cple_loc(1)
-  end if
-!
-!------------------------------------------------------------------------------
-! compute new spacing along loci and coordinates along locus
-! Gauss-Legendre integration
-!------------------------------------------------------------------------------
-!
-  if(iq_gauleg > 0) then
-    if(iq_gauleg > nnew) stop 'Q_MODIFY: iq_gauleg > nlocus0'
-    nnew = iq_gauleg
-    call y_gauleg(zero,slen,snew,ds_mod,nnew)
-!
-  else
-    if(abs(q)>q_eps) then
-      dsnew  = slen/real(nnew)
-      do inew=1,nnew
-        snew(inew) = (inew-1.)*dsnew
-      end do
-    else
-      dsnew  = slen/real(nnew-1.)
-      do inew=1,nnew
-        snew(inew) = (inew-1)*dsnew
-      end do
-    end if
-    ds_mod = dsnew
-  end if
-!
-!
-  jerr = 0
-!------------------------------------------------------------------------------
-! Compute characteristics of locus for special case q=0
-!------------------------------------------------------------------------------
-!
-  if(abs(q)<1.e-5) then
-    call z_intp1(sold,x2_loc,snew,x2_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,y2_loc,snew,y2_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
- !
-    call z_intp1(sold,x4_loc,snew,x4_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,y4_loc,snew,y4_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,s_loc,snew,s_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call q_symmetry(k1x,k1y,k3x,k3y,x4_mod,y4_mod,sym_mod,nnew)
-!
-! ---  lumping along locus --------------------------------------------
-!
-    if(iq_lump>0) then
-      diold  = slen/real(nold)
-      dinew  = slen/real(nnew)
-      ds_mod = 0.
-      call q_symmetry(k1x,k1y,k3x,k3y,x4_loc,y4_loc,sym_loc,nold)
-!
-      do iloc=1,nlocus1
-        jloc = floor((iloc-1.)*diold/dinew)+1
-        ds_mod(jloc)   = ds_mod(jloc) + cple_loc(iloc)*ds_loc(iloc)/jac_loc(iloc)*sym_loc(iloc)
-        jac_mod(jloc)  = 1.
-        cple_mod(jloc) = 1.
-      end do
-!
-      sym_mod = 1          ! symmetry already taken account in lumping proces
-!
-! --- No lumping -------------------------------------------------------------
-!
-    else
-      call z_intp1(sold,jac_loc,snew,jac_mod,nold,nnew,ierr)
-      if(ierr > 0) write(luq_err,*) 'Z_INTP1 jac_loc, ierr=',ierr
-      jerr = jerr + ierr
-!
-      call z_intp1(sold,cple_loc,snew,cple_mod,nold,nnew,ierr)
-      if(ierr > 0) write(luq_err,*) 'Z_INTP1 cp_loc, ierr=',ierr
-      jerr = jerr + ierr
-    end if
-!------------------------------------------------------------------------------------------------
-!  compute characteristics for closed locus
-!------------------------------------------------------------------------------------------------
-  else
-    call z_intp1(sold,x2_loc,snew,x2_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,y2_loc,snew,y2_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 y_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,x4_loc,snew,x4_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 x_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,y4_loc,snew,y4_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 y_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-    call z_intp1(sold,s_loc,snew,s_mod,nold,nnew,ierr)
-    if(ierr > 0) write(luq_err,*) 'Z_INTP1 s_loc, ierr=',ierr
-    jerr = jerr + ierr
-!
-!
-    call q_symmetry(k1x,k1y,k3x,k3y,x4_mod,y4_mod,sym_mod,nnew)
-!
-!  ----- Lumping along locus -----------------------------------
-!
-    if(iq_lump>0) then
-      diold  = slen/real(nold-1)
-      dinew  = slen/real(nnew)
-      ds_mod = 0.
-      call q_symmetry(k1x,k1y,k3x,k3y,x4_loc,y4_loc,sym_loc,nold)
-!
-      do iloc=1,nold-1
-        jloc = floor((iloc-1.)*diold/dinew + 1.49999)
-        jloc = mod(jloc-1+nnew,nnew)+1
-        ds_mod(jloc)   = ds_mod(jloc) + cple_loc(iloc)*ds_loc(iloc)/jac_loc(iloc)*sym_loc(iloc)
-        jac_mod(jloc)  = 1.
-        cple_mod(jloc) = 1.
-      end do
-!
-      sym_mod = 1          ! symmetry already taken account in lumping proces
-!
-!------------  No lumping along locus  --------------------------------
-!
-    else
-      call z_intp1(sold,jac_loc,snew,jac_mod,nold,nnew,ierr)
-      if(ierr > 0) write(luq_err,*) 'Z_INTP1 jac_loc, ierr=',ierr
-      jerr = jerr + ierr
-!
-      call z_intp1(sold,cple_loc,snew,cple_mod,nold,nnew,ierr)
-      if(ierr > 0) write(luq_err,*) 'Z_INTP1 cp_loc, ierr=',ierr
-      jerr = jerr + ierr
-    end if
-!
-    if(jerr > 0) then
-      iq_err = iq_err + 1
-      call q_error('e','INTER','Problem in interpolation process')
-      if(allocated(sold)) deallocate(sold,snew)
-      call q_stack('-q_modify')
-      return
-    end if
-  end if
-!
-  nlocus = nnew
-!
-end if
-!
-!------------------------------------------------------------------------------
-!
-!
-!------------------------------------------------------------------------------
-!
-!!  compute symmetry factor for reducing computational load
-!!
-!!call q_symmetry(k1x,k1y,k3x,k3y,x4_mod,y4_mod,sym,nnew)
-!!
-do iloc=1,nlocus
-  k2x = x2_mod(iloc)
-  k2y = y2_mod(iloc)
-  k4x = x4_mod(iloc)
-  k4y = y4_mod(iloc)
-!
-  k2m = sqrt(k2x**2 + k2y**2)
-  k4m = sqrt(k4x**2 + k4y**2)
-  k2a = atan2(k2y,k2x)*rade
-  k4a = atan2(k4y,k4x)*rade
-!
-  k2m_mod(iloc) = k2m
-  k4m_mod(iloc) = k4m
-  k2a_mod(iloc) = k2a
-  k4a_mod(iloc) = k4a
-!
-!
-!
-end do
-!
-if(allocated(sold)) deallocate(sold,snew)
-!
-call q_stack('-q_modify')
-!
-return
-end subroutine
-!------------------------------------------------------------------------------
-!>
-!> @brief Compute position of locus for given k1-k3 vector.
-!>
-!> @details Explicit polar method, see Van Vledder 2000, Monterey paper.
-!>  Optionally using a fixed k-step, geometric k-step or adaptive stepping.
-!>
-!> @param[in]  kmin    Minimum wave number on locus.
-!> @param[in]  kmax    Maximum wave number on locus.
-!> @param[in]  kx_beg  X-coordinate of begin point.
-!> @param[in]  ky_beg  Y-coordinate of begin point.
-!> @param[in]  kx_end  X-coordinate of end point.
-!> @param[in]  ky_end  Y-coordinate of end point.
-!> @param[in]  loclen  Estimated length of locus.
-!> @param[out] ierr    Error condition.
-!>
-!> @author  Gerbrant van Vledder  @date 8-Aug-2003
-!>
-
-subroutine q_polar2(kmin,kmax,kx_beg,ky_beg,kx_end,ky_end,loclen,ierr)
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 8 Aug. 2003
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-! do not use m_xnldata
-use m_constants
-use serv_xnl4v5, only: z_wnumb
-!
-implicit none
-!
-!  0. Update history
-!
-!     Date        Description
-!
-!     03/12/1999  Initial version
-!     09/08/2002  Geometric spacing of k added
-!                 Upgrade to release 4.0
-!     13/08/2002  reorganisation of loops generating points on locus
-!     08/08/2003  Check included for maximum number of IPOL by using MPOL
-!                    MPOL=MLOCUS/2+1-1  (-1 added regarding IPOL=IPOL+1 in Q_MODIFY)
-!                 Check included on ARG=0 for IQ_LOCUS=2 and parameter dke added
-!     04/07/2025  Remove labelled statements
-!
-!  1. Purpose:
-!
-!     Compute position of locus for given k1-k3 vector
-!
-!  2. Method
-!
-!     Explicit polar method, see Van Vledder 2000, Monterey paper
-!     Optionally using a fixed k-step, geometric k-step or adaptive stepping
-!
-!  3. Parameters used:
-!
-!Type    I/O        Name             Description
-!------------------------------------------------------------------------------
-real, intent(in) :: kmin           ! minimum wave number on locus
-real, intent(in) :: kmax           ! maximum wave number on locus
-real, intent(in) :: kx_beg         ! x-coordinate of begin point
-real, intent(in) :: ky_beg         ! y-coordinate of begin point
-real, intent(in) :: kx_end         ! x-coordinate of end point
-real, intent(in) :: ky_end         ! y-coordinate of end point
-real, intent(in) :: loclen         ! estimated length of locus
-integer, intent (out)  :: ierr     ! error condition
-!
-!     Parameters with module
-!
-!     nlocus0   Preferred number of points on locus
-!     q         w1-w3, difference of radian frequencies
-!     pmag      |k1-k3| (vector form)
-!     pdir      direction of difference vector k1-k3
-!
-!  4. Error messages
-!
-!  5. Called by:
-!
-!     Q_CPMLOCUS
-!
-!  6. Subroutines used:
-!
-!     X_COSK
-!
-!  7. Remarks
-!
-!     The type of locus computation is controlled by the parameter IQ_LOCUS
-!     Set in Q_SETCFG
-!
-!  8. Structure
-!
-!  9. Switches
-!
-!     /S  enable subroutine tracing
-!     /T  enable test output
-!
-! 10. Source code
-!------------------------------------------------------------------------------
-!     Local variabels
-!
-integer ipol      ! counter
-integer jpol      ! counter
-integer iend      ! indicates end of locus computation
-integer ipass     ! counter for passes
-integer npol      ! number of points on locus
-integer npass     ! number of passes in iteration process
-integer mpol      ! maximum number of points on locus, related to MLOCUS
-!
-real kold         ! temporary wave number
-real knew         ! temporary wave number
-real cosold       ! 'old' cosine of angle
-real cosnew       ! 'new' cosine of angle
-real dkpol        ! step in wave number
-real dkold        ! 'old' step in wave number
-real ang1         ! 'old' angle
-real ang2         ! 'new' angle
-real kk1          ! 'old' wave number
-real kk2          ! 'new' wave number
-real kratio       ! ratio between succesive k-values when IQ_LOCUS=3
-real arg          ! argument
-real dk           ! step in wave number
-real dke          ! estimate of new dk
-real dsnew        ! new step size along locus
-real dsz          ! estimated step size along locus
-!
-integer itest    ! local test level
-integer lutest   ! unit number for test output in service routine
-!
-!  function declarations
-!!!real    z_wnumb  ! compute wave number, via module SERV_XNL4V4
-!!real    x_disper ! dispersion relation
-!
-!------------------------------------------------------------------------------
-! initialisations
-!------------------------------------------------------------------------------
-call q_stack('+q_polar2')
-!
-ierr = 0                      ! set error code to zero
-npol = (nlocus0+1)/2+1        ! first estimate of number k-values along symmetry axis
-mpol = mlocus/2               ! set maximum number of points along locus axis
-!
-!-------------------------------------------------------------------------------
-!
-select case(iq_locus)
-!------------------------------------------------------------------------------
-! CASE = 1: Linear spacing of wave numbers along symmetry axis
-!------------------------------------------------------------------------------
-  case(1)
-!
-  dk = (kmax-kmin)/real(npol-1)
-  do ipol=1,npol
-    k_pol(ipol) = kmin + (ipol-1)*dk
-    c_pol(ipol) = x_cosk(k_pol(ipol))
-  end do
-!------------------------------------------------------------------------------
-!  Case = 2: Variable k-stepping along symmetry axis,
-!            such that step along locus is more or less constant
-!------------------------------------------------------------------------------
-  case(2)
-!
-! set first point on locus
-!
-  ipol        = 1
-  k_pol(ipol) = kmin
-  c_pol(ipol) = -1.
-  kold        = kmin
-  cosold      = -1.
-!
-! compute initial step size of polar wave number
-!
-  dk0   = (kmax - kmin)/real(npol)      ! estimate of step size of equidistant radii
-  dsz   = loclen/real(nlocus0)          ! estimate of step size along locus
-  npass = 3                             ! set number of passes in iteration
-  dk0   = dk0/2                         ! reduce initial step
-  dk    = dk0
-  iend  = 0
-!
-!
-  do while (k_pol(ipol) < kmax .and. iend==0 .and. ipol < mpol)
-    do ipass=1,npass
-      knew  = min(kmax,k_pol(ipol)+dk)
-      dkold = knew - k_pol(ipol)
-      cosnew = x_cosk(knew)
-      ang1  = pang + acos(cosold)
-      ang2  = pang + acos(cosnew)
-      kk1   = kold
-      kk2   = knew
-      arg   = kk1**2 + kk2**2 -2.*kk1*kk2*cos(ang1-ang2)
-      dsnew = sqrt(abs(arg))
-      if(dsnew>0) dke   = dk*dsz/dsnew
-      dk    = dke
-    end do
-!----------------------------------------------------------------------------------------------
-!  assign new estimate and check value of IPOL
-!----------------------------------------------------------------------------------------------
-    ipol        = ipol + 1
-    k_pol(ipol) = k_pol(ipol-1) + dkold
-    c_pol(ipol) = cosnew
-    kold        = knew
-    cosold      = cosnew
-    if (abs(dkold) < 0.0005*(kmax-kmin)) iend=1
-  end do
-!
-! fill last bin with coordinates of end point
-!
-  if(k_pol(ipol) < kmax .and. ipol <  mpol) then
-    ipol = ipol + 1
-    c_pol(ipol) = -1.
-    k_pol(ipol) = kmax
-  end if
-!
-!  update the number of k-points on symmetry axis
-!
-  npol = ipol
-!
-!-------------------------------------------------------------------------------
-!  Case 3: Geometric spacing of wave numbers along symmetry axis
-!-------------------------------------------------------------------------------
-  case(3)
-  kratio = (kmax/kmin)**(1./(npol-1.))
-  do ipol=1,npol
-    k_pol(ipol) = kmin*kratio**(ipol-1.)
-    c_pol(ipol) = x_cosk(k_pol(ipol))
-  end do
-!
-end select
-!
-!------------------------------------------------------------------------------
-!
-!  compute actual number of points on locus
-!  this will always be an even number
-!  mirror image the second half of the locus
-!
-nlocus1 = 2*npol-2
-!
-a_pol(1) = pang + acos(c_pol(1))
-c_pol(1) = cos(a_pol(1))
-!
-do ipol=2,npol
-  jpol = 2*npol-ipol
-  a_pol(ipol) = pang + acos(c_pol(ipol))
-  a_pol(jpol) = pang - acos(c_pol(ipol))
-  c_pol(jpol) = cos(a_pol(jpol))
-  k_pol(jpol) = k_pol(ipol)
-end do
-!
-! compute x- and y-position along locus
-!
-do ipol=1,nlocus1
-  x2_loc(ipol) = k_pol(ipol)*cos(a_pol(ipol))
-  y2_loc(ipol) = k_pol(ipol)*sin(a_pol(ipol))
-end do
-!
-call q_stack('-q_polar2')
 !
 return
 end subroutine
@@ -5257,464 +3831,6 @@ if (iq_prt > 0) then
 end if
 !
 call q_stack('-q_summary')
-!
-return
-end subroutine
-!------------------------------------------------------------------------------
-!>
-!> @brief Compute symmetry factor to reduce integration.
-!>
-!> @details Compute distance between k1 and k3, and between k4 and k1.
-!>
-!> @param[in] k1x     X-component  of wave number k1.
-!> @param[in] k1y     Y-component  of wave number k1.
-!> @param[in] k3x     X-component  of wave number k3.
-!> @param[in] k3y     Y-component  of wave number k3.
-!> @param[in] k4x     X-components of wave number k4.
-!> @param[in] k4y     Y-components of wave number k4.
-!> @param[out] symfac Symmetry factor.
-!> @param[in] nloc    Number of points in array with wave number.
-!>
-!> @author  Gerbrant van Vledder  @date 16-Jun-2003
-!>
-
-subroutine q_symmetry(k1x,k1y,k3x,k3y,k4x,k4y,symfac,nloc)
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 16 June 2003
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-implicit none
-!--------------------------------------------------------------------------------
-!  0. Update history
-!
-!     10/06/2003  Initial version
-!     16/06/2003  Switch iq_sym added
-!
-!  1. Purpose:
-!
-!     Compute symmetry factor to reduce integration
-!
-!  2. Method
-!
-!     Compute distance between k1 and k3, and between k4 and k1
-!
-!  3. Parameter list:
-!
-! Type   i/o             Name           Description
-!----------------------------------------------------------------------------------
-integer, intent(in)   :: nloc         ! number of points in array with wave number
-real, intent(in)      :: k1x          ! x-component  of wave number k1
-real, intent(in)      :: k1y          ! y-component  of wave number k1
-real, intent(in)      :: k3x          ! x-component  of wave number k3
-real, intent(in)      :: k3y          ! y-component  of wave number k3
-real, intent(in)      :: k4x(nloc)    ! x-components of wave number k4
-real, intent(in)      :: k4y(nloc)    ! y-components of wave number k4
-real, intent(out)     :: symfac(nloc) ! symmetry factor
-!----------------------------------------------------------------------------------
-!  4. Error messages
-!
-!  5. Called by:
-!
-!     Q_MODIFY
-!
-!  6. Subroutines used
-!
-!     Q_STACK
-!
-!  7. Remarks
-!
-!  8. structure
-!
-!  9. Switches
-!
-! 10. Source code
-!------------------------------------------------------------------------------
-integer iloc      ! counter
-real dk13         ! distance between k1 and k3
-real dk14         ! distance between k1 and k4
-!------------------------------------------------------------------------------
-!
-call q_stack('+q_symmetry')
-!
-!
-! evaluate criterion |k3-k1| < |k4-k1|
-! if true then symfac=1
-!
-symfac = 1.
-if(iq_sym==1) then
-  dk13 = (k1x-k3x)**2 + (k1y-k3y)**2
-  do iloc=1,nloc
-    dk14 = (k1x-k4x(iloc))**2 + (k1y-k4y(iloc))**2
-    if (dk13 >= dk14) symfac(iloc) = 0.
-  end do
-end if
-!
-call q_stack('-q_symmetry')
-!
-return
-end subroutine
-!------------------------------------------------------------------------------
-!>
-!> @brief Compute interpolation weights of locus.
-!>
-!> @details Compute position of wave number in wave number grid.
-!>  Usable for linear interpolation.
-!>
-!> @author  Gerbrant van Vledder  @date 20-Aug-2002
-!>
-
-subroutine q_weight
-!------------------------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 20 Aug. 2002
-!   +---+ |   |  Release: 4.0
-!         +---+
-!
-! do not use m_xnldata
-implicit none
-!
-!  0. Update history
-!
-!     13/04/1999  Initial version
-!     27/10/1999  Weight computed in the case that k2m < k(1)
-!     01/11/1999  Use of Q_XK and Q_SK added to compute weights if k > kmax
-!     26/11/1999  Bug fixed when checking conversion
-!      8/12/1999  Use of SK_MAX introduced to handle very large loci
-!     09/08/2002  Modification of weights
-!     13/08/2002  storage of log-spacing replace by linear spacing
-!     20/08/2002  Bug fixed when geometric scaling is assumed
-!     04/07/2025  Remove labelled statements
-!
-!  1. Purpose:
-!
-!     Compute interpolation weights of locus
-!
-!  2. Method
-!
-!     Compute position of wave number in wave number grid
-!     Usable for linear interpolation
-!
-!  3. Parameter list:
-!
-!     Name    I/O  Type  Description
-!
-!  4. Error messages
-!
-!  5. Called by:
-!
-!     Q_MAKEGRID
-!
-!  6. Subroutines used
-!
-!  7. Remarks
-!
-!     The tail factors wt_k2 and wt_k4 are valid for the decay of the action density spectrum
-!     N(kx,ky). With p (qk_tail) the power p of the tail of the N(k) spectrum, and q the power
-!     of the tail of the N(kx,ky) spectrum, we have q=p-1
-!
-!     Since N(k) = k N(kx,ky) with k the Jacobian
-!     it follows that the tail functions are given by
-!
-!     k^p = k k^q   =>   k^p = k^(q+1) => p=q+1  => q=p-1
-!
-!  8. Structure
-!
-!     Initialisations
-!     do for all points on locus
-!       compute directional index for k2 and k4
-!       if geometric scaling then
-!         compute wave number index directly
-!         convert log-scaling to linear scaling
-!       else
-!         search position of wave number in k-array
-!         if k < kmin then
-!           k-index = 1 and factor is 0
-!         elsif k < kmax then
-!           compute k-index for k2 and k4
-!         else
-!           compute tail factor
-!         end if
-!       end if
-!     end do
-!
-!
-!  9. Switches
-!
-!     /T  enable test output
-!
-! 10. Source code:
-!------------------------------------------------------------------------------
-!     Local variables
-!
-integer iloc      ! counter along locus loop
-integer jpos      ! index for interpolation and tracking of position in wave numebr array
-integer itest     ! local test level
-real k2a,k2m      ! angle (radians) and magnitude of wave number k2
-real k4a,k4m      ! angle (radians) and magnitude of wave number k2
-real dk           ! difference between two wave numbers
-real xtest        ! test value for checking computation of weights, by inversion test
-real ff,gg        ! variables in transformation of log-spacing to linear spacing
-!
-! functions used
-!
-!!real x_kfunc      ! function to invert computation of wieghts
-!------------------------------------------------------------------------------
-call q_stack('+q_weight')
-!
-! initialisations
-!
-itest = iq_test        ! set local test level
-itest = itest
-!------------------------------------------------------------------------------
-do iloc=1,nlocus
-  k2m = k2m_mod(iloc)
-  k2a = k2a_mod(iloc)
-  k4m = k4m_mod(iloc)
-  k4a = k4a_mod(iloc)
-!
-  wt_k2(iloc) = 0.
-  wt_k4(iloc) = 0.
-!
-! compute directional weights
-!
-  wa_k2(iloc) = (k2a-q_ang1)/q_deltad+1
-  wa_k4(iloc) = (k4a-q_ang1)/q_deltad+1
-!------------------------------------------------------------------------------
-!  compute position of k2 in wave number grid
-!  and compute weight function
-!-----------------------------------------------------------------------------
-  if(iq_disp==1.and. iq_geom==1) then    ! deep water is assumed and loci have geometric scaling
-!
-    wk_k2(iloc) = 1.+alog(k2m/kqmin)/alog(q_kfac)
-    wt_k2(iloc) = 1.
-    wk_k4(iloc) = 1.+alog(k4m/kqmin)/alog(q_kfac)
-    wt_k4(iloc) = 1.
-!
-!  Replace log-spacing by linear spacing
-!
-    ff = wk_k2(iloc)
-    gg = floor(ff)
-    wk_k2(iloc) = gg+(q_kfac**(ff-gg)-1.)/(q_kfac-1.)
-!
-!!/T    if(iq_test>=3) write(luq_tst,'(a,4f10.5)') 'Q_WEIGHT: wlog gg wlin2:', &
-!!/T &  ff,gg,wk_k2(iloc),abs(wk_k2(iloc)-ff)/abs(ff)*100.
-!
-    ff = wk_k4(iloc)
-    gg = floor(ff)
-    wk_k4(iloc) = gg+(q_kfac**(ff-gg)-1.)/(q_kfac-1.)
-!
-!!/T    if(iq_test>=3) write(luq_tst,'(a,4f10.5)') 'Q_WEIGHT: wlog gg wlin4:', &
-!!/T    ff,gg,wk_k4(iloc),abs(wk_k4(iloc)-ff)/abs(ff)*100.
-!
-!  for finite depth a search is carried out to compute
-!  the position of the interacting wave number in the
-!  non-geometric k-grid
-!
-  else
-    jpos = 1
-    do while (k2m > q_k(jpos))
-      jpos = jpos + 1
-      if(jpos > nkq) exit
-    end do
-!
-    if(k2m <= q_k(1)) then
-      wk_k2(iloc) = k2m/q_k(1)
-      wt_k2(iloc) = 0.
-    elseif(k2m < q_k(nkq) .and. k2m > q_k(1)) then
-      dk          = q_k(jpos)-q_k(jpos-1)
-      wk_k2(iloc) = real(jpos-1) + (k2m-q_k(jpos-1))/dk
-      wt_k2(iloc) = 1.
-    elseif(k2m >= q_k(nkq)) then
-      wk_k2(iloc) = min(wk_max,real(nkq) + (k2m-q_k(nkq))/q_sk(nkq))
-      wt_k2(iloc) = (k2m/q_k(nkq))**(qk_tail-1.)
-!
-! minus 1 to account for Jacobian from kx,ky to polar k-grid
-!
-    end if
-!
-!  compute position of k4 in wave number grid
-!  and compute weight function
-!
-    jpos = 1
-    do while (k4m > q_k(jpos))
-      jpos = jpos + 1
-      if(jpos > nkq) exit
-    end do
-!
-    if(k4m <= q_k(1)) then
-      wk_k4(iloc) = k4m/q_k(1)
-      wt_k4(iloc) = 0.
-    elseif(k4m < q_k(nkq) .and. k4m > q_k(1)) then
-      dk   = q_k(jpos)-q_k(jpos-1)
-      wk_k4(iloc) = real(jpos-1) + (k4m-q_k(jpos-1))/dk
-      wt_k4(iloc) = 1.
-    elseif(k4m >= q_k(nkq)) then
-      wk_k4(iloc) = min(wk_max,real(nkq) + (k4m-q_k(nkq))/q_sk(nkq))
-      wt_k4(iloc) = (k4m/q_k(nkq))**(qk_tail-1.)
-    end if
-!
-  end if
-!
-!
-end do
-!
-call q_stack('-q_weight')
-!
-return
-end subroutine
-!-----------------------------------------------------------------
-!>
-!> @brief Compute locus for the special case w1=w3.
-!>
-!> @details For this case, the k2-locus consists of a straight line.
-!>
-!> @param[inout] k1x   X-component of wave number k1.
-!> @param[inout] k1y   Y-component of wave number k1.
-!> @param[inout] k3x   X-component of wave number k3.
-!> @param[inout] k3y   Y-component of wave number k3.
-!> @param[inout] npts  Number of points.
-!> @param[inout] k2x   X-component of wave number k2.
-!> @param[inout] k2y   Y-component of wave number k2.
-!> @param[inout] k4x   X-component of wave number k4.
-!> @param[inout] k4y   Y-component of wave number k4.
-!> @param[inout] s     Distance along locus.
-!>
-!> @author  Gerbrant van Vledder  @date 11-Jun-2003 
-!>
-
-subroutine q_loc_w1w3(k1x,k1y,k3x,k3y,npts,k2x,k2y,k4x,k4y,s)
-!-----------------------------------------------------------------
-!
-!   +-------+    ALKYON Hydraulic Consultancy & Research
-!   |       |    Gerbrant van Vledder
-!   |   +---+
-!   |   | +---+  Last update: 11 June 2003
-!   +---+ |   |  Release: 5.0
-!         +---+
-!
-!
-implicit none
-!
-!  0. Update history
-!
-!     15/04/2002  Initial version
-!     20/08/2002  Direction of k1 may be non-zero
-!     27/08/2002  Singular solution crosses origin
-!     11/06/2003  Length of locus fixed to 3
-!
-!  1. Purpose:
-!
-!     Compute locus for the special case w1=w3
-!
-!  2. Method
-!
-!     For this case, the k2-locus consists of a straight line
-!
-!  3. Parameter used:
-!
-integer, intent(in) :: npts      ! Number of points
-real, intent(in)    :: k1x       ! x-component of wave number k1
-real, intent(in)    :: k1y       ! y-component of wave number k1
-real, intent(in)    :: k3x       ! x-component of wave number k3
-real, intent(in)    :: k3y       ! y-component of wave number k3
-!
-real, intent(out)   :: k2x(npts) ! x-component of wave number k2
-real, intent(out)   :: k2y(npts) ! y-component of wave number k2
-real, intent(out)   :: k4x(npts) ! x-component of wave number k4
-real, intent(out)   :: k4y(npts) ! y-component of wave number k4
-real, intent(out)   :: s(npts)   ! distance along locus
-!
-!  4. Error messages
-!
-!  5. Caled by:
-!
-!     Q_CMPLOCUS
-!
-!  6. Subroutines used
-!
-!  7. Remarks
-!
-!     Routine based on modified version of routine SHLOCX of Resio and Tracy
-!     On 15/4/2002 a bug fixed in computation of THR when angle of k3 is larger than 90°
-!
-!     In addition, the assumption that k1y=0 and thus dir1=0 is removed
-!     In bug fix of 20/8/2002 this restriction is removed.
-!
-!  8. Structure
-!
-!     Compute angle of symmetry axis
-!     Compute distance between 2 lines of solution
-!     compute wave numbers along locus
-!     rotate angles
-!
-!  9. Switches
-!
-! 10. Source code
-!------------------------------------------------------------------------------
-!     Local variables
-!
-integer ipt   ! counter of points along locus
-!
-real dirs     ! angle of symmetry axis
-real dir1     ! direction of wave number k1
-real dir3     ! direction of wave number k3
-real dk0      ! step size along locus
-real xk0      ! x-component
-real yk0      ! y-component
-real w2       ! radian frequency
-real xx2,yy2  ! values along k2-locus
-real xx4,yy4  ! values along k4-locus
-real k1m      ! magnitude of wave number k1
-!------------------------------------------------------------------------------
-!
-!    dirs is the angle of rotation from the x-axis to the "bisecting" angle
-!
-dir1 = atan2(k1y,k1x)
-dir3 = atan2(k3y,k3x)
-dirs = 0.5*(180-abs(180-abs(dir3-dir1)))
-k1m  = sqrt(k1x**2 + k1y**2)
-!
-!     k1x is the total length of the wavenumber vector
-!     xk0 is the length of this vector in the rotated coordinate system
-!
-xk0 = k1m * cos(dirs)
-yk0 = k1m * sin(dirs)
-!
-! Specify step size for solution of singular case
-!
-!! dk0 = 0.11    ! Removed on 11/6/2003, this value is used in original WRT code
-!! dk0 = kqmax/real(npts-1.)             this value depends on actual grid
-dk0 = 3./real(npts-1.)                 !  this is test value
-!
-!  modify rotation angle
-!
-dirs = dirs + dir1
-!
-!  generate sequence of parallel lines
-!  rotate lines over modified angle DIRS
-!
-do ipt=1,npts
-!  w2       = real(ipt-1.)*dk0         ! removed on Aug. 27 2002
-!
-  w2       = 2.*real(ipt-npts/2)*dk0   ! create line on both sides of origin
-  xx2      = w2*xk0
-  yy2      = yk0
-  k2x(ipt) = xx2*cos(dirs) - yy2*sin(dirs)
-  k2y(ipt) = yy2*cos(dirs) + xx2*sin(dirs)
-  xx4      = xx2
-  yy4      = -yy2
-  k4x(ipt) = xx4*cos(dirs) - yy4*sin(dirs)
-  k4y(ipt) = yy4*cos(dirs) + xx4*sin(dirs)
-  s(ipt)   = real(ipt-1)*dk0*xk0
-end do
 !
 return
 end subroutine

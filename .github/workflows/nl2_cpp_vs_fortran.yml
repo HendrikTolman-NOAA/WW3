@@ -4,26 +4,33 @@ name: nl2_cpp_vs_fortran
 #
 # For each regression test using NL2, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (Q_XNL4V4 calls the C++ routine)
-#   work_<sw>_ftn  : same code, but with mod_xnl4v5.f90 restored to the all-Fortran version
+#   work_<sw>_ftn  : same code, but with mod_xnl4v5.f90 and serv_xnl4v5.f90 restored to the
+#                    all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'model/src/mod_xnl4v5.f90'
+      - 'model/src/serv_xnl4v5.f90'
       - 'model/src/xnl4v5_kernel.cpp'
       - 'model/src/xnl4v5_kernel.h'
       - 'model/src/xnl4v5_physics.cpp'
       - 'model/src/xnl4v5_physics.h'
+      - 'model/src/xnl4v5_grid.cpp'
+      - 'model/src/xnl4v5_grid.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
   push:
     paths:
       - 'model/src/mod_xnl4v5.f90'
+      - 'model/src/serv_xnl4v5.f90'
       - 'model/src/xnl4v5_kernel.cpp'
       - 'model/src/xnl4v5_kernel.h'
       - 'model/src/xnl4v5_physics.cpp'
       - 'model/src/xnl4v5_physics.h'
+      - 'model/src/xnl4v5_grid.cpp'
+      - 'model/src/xnl4v5_grid.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
 
@@ -100,9 +107,10 @@ jobs:
           # WW3 default). WRT1 and WRT3 are local variants created in the
           # create-nl2-test-variants step: IQTYPE 1 (deep water), and IQTYPE 3
           # (finite depth) at 15 m depth. A run with deliberately perturbed C++
-          # NL2 code (T13 times 1.01 in the kernel, or the coupling coefficient
-          # times 1.01 in the physics functions) changed out_grd.ww3,
-          # out_pnt.ww3 and tab49.ww3 in each test.
+          # NL2 code (T13 times 1.01 in the kernel, the coupling coefficient
+          # times 1.01 in the physics functions, or the locus factor Z times
+          # 1.01 in the grid computation) changed out_grd.ww3, out_pnt.ww3
+          # and tab49.ww3 in each test.
           # name : work directory suffix, switch : -s option, input : -i option.
           - { test: ww3_ts1, name: ST4_WRT, switch: ST4_WRT }
           - { test: ww3_ts1, name: WRT1, switch: ST4_WRT, input: input_WRT1 }
@@ -130,6 +138,9 @@ jobs:
           cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
           cd ${GITHUB_WORKSPACE}/ww3_ftn
           git show ${FORTRAN_REF}:model/src/mod_xnl4v5.f90 > model/src/mod_xnl4v5.f90
+          # serv_xnl4v5.f90 too: Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG were
+          # removed after their translation to C++
+          git show ${FORTRAN_REF}:model/src/serv_xnl4v5.f90 > model/src/serv_xnl4v5.f90
           if grep -qi "_cpp" model/src/mod_xnl4v5.f90; then
             echo "Reference mod_xnl4v5.f90 still calls C++ routines"; exit 1
           fi
@@ -188,10 +199,11 @@ jobs:
           ./bin/test.comp $tst work_${sw} work_${sw}_ftn | tee comp_all.txt
           # Build products (build/, exe/) always differ between the two builds
           # (different source paths and mod_xnl4v5.f90), so only model output is checked.
-          # The interaction grid files (*.bqf) are excluded: the QUAD arrays are
-          # allocated without initialization and only filled up to QUAD_NLOC
-          # points per locus, so the unused slots hold leftover memory that
-          # differs between builds. These slots are never read.
+          # The interaction grid files (*.bqf) are excluded: in the Fortran
+          # reference, the QUAD arrays are allocated without initialization and
+          # only filled up to QUAD_NLOC points per locus, so the unused slots
+          # hold leftover memory that differs between builds (the C++ code sets
+          # them to zero). These slots are never read.
           grep -vE "(^|Warning: )(build|exe)/|\.bqf " comp_all.txt > comp.txt || true
           nsame=$(grep -c " is identical" comp.txt || true)
           ndiff=$(grep -c " is different" comp.txt || true)

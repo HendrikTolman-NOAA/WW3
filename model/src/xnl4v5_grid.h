@@ -33,7 +33,10 @@
  * 0 to 3, IQ_MOD, IQ_LUMP, IQ_GAULEG, IQ_COMPACT, IQ_SYM, IQ_GEOM, IQ_DISP
  * and IQ_CPLE). The setup of the grid (Q_INIT), the selection, reading and
  * writing of the BQF files (Q_CTRGRID, Q_MAKEGRID), logging and error
- * reporting remain in Fortran.
+ * reporting remain in Fortran. The Fortran versions of the translated
+ * routines, including Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG of
+ * serv_xnl4v5.f90, are removed from the WW3 code. Their possible bugs are
+ * documented here and in xnl4v5_grid.cpp.
  *
  * Changes from the Fortran code:
  * - Before the computation, all QUAD arrays are set to zero (QUAD_NLOC to
@@ -75,6 +78,13 @@
  *   and therefore q <= 0.
  * - When the root of Z_ROOT2 is not bracketed, the Fortran result is
  *   undefined. The C++ code returns zero.
+ * - Z_INTP1 assumes increasing x-values in its interpolation, although it
+ *   accepts decreasing data, and its error codes are ambiguous (2 for two
+ *   conditions) and partly documented wrongly. Q_MODIFY only passes
+ *   increasing data and tests for a non-zero error.
+ * - Z_POLYAREA has no IMPLICIT NONE and sets undeclared variables (CRF, XZ,
+ *   YZ) for fewer than 2 points; the center of gravity is computed but not
+ *   returned.
  * - In the adaptive stepping of Q_POLAR2 (IQ_LOCUS = 2), the new step DKE
  *   is undefined in the Fortran code if the first estimate of the step
  *   along the locus has zero length. The C++ code keeps the step. With

@@ -650,6 +650,18 @@ int intp1_monotonic(const std::span<const float> x1,
  * @details Translation of Z_INTP1 of serv_xnl4v5.f90. Points outside the
  * range of the input data get the nearest input value. The messages
  * written to the screen for non-monotonic data are not reproduced.
+ *
+ * Kept as in the WW3 code (please review):
+ * - The interpolation assumes increasing x-values. For decreasing x1 (which
+ *   passes the checks), the Fortran code returns y1(1) for x2 inside the
+ *   range of x1 instead of the interpolated values, and extrapolates before
+ *   it takes y1(n1) above the range. Q_MODIFY always passes increasing
+ *   coordinates along the locus, so this does not occur in the Xnl library.
+ * - Error 2 is used both for x1 not monotonically decreasing and for no
+ *   variation in x1. The Fortran documentation also describes error 20 as
+ *   "x1-data not monotonic decreasing" (the code uses it for x2), and lists
+ *   errors 11 and 22, which the code cannot return. The callers only test
+ *   for a non-zero error.
  * @param x1 x-values of the input data (size n1).
  * @param y1 y-values of the input data (size n1).
  * @param x2 x-values of the output data (size n2).
@@ -673,6 +685,7 @@ int z_intp1(const std::span<const float> x1, const std::span<const float> y1,
     std::ranges::fill(y2, y1[0]);
     return 0;
   }
+  // Possible bug: error 2 also means x1 not monotonically decreasing
 
   const float xmin1 = fortran_minval(x1);
   const float xmax1 = fortran_maxval(x1);
@@ -694,6 +707,7 @@ int z_intp1(const std::span<const float> x1, const std::span<const float> y1,
     return monotonic;
   }
 
+  // Possible bug: the search assumes increasing x1, wrong for decreasing x1
   // i1 is the 1-based index of the Fortran code
   std::size_t i1 = 1;
   float s1 = x1[0];
@@ -723,6 +737,12 @@ int z_intp1(const std::span<const float> x1, const std::span<const float> y1,
  * @details Translation of Z_POLYAREA of serv_xnl4v5.f90. The center of
  * gravity, which is computed but not returned by the Fortran code, is
  * omitted.
+ *
+ * Kept as in the WW3 code (please review): Z_POLYAREA has no IMPLICIT NONE.
+ * For fewer than 2 points, it sets the variables CRF, XZ and YZ, which are
+ * not declared and therefore implicit local variables, apparently intended
+ * as outputs (circumference and center of gravity). The center of gravity
+ * (SUMX, SUMY) is accumulated but never returned. Only the area is used.
  * @param x x-coordinates of the polygon.
  * @param y y-coordinates of the polygon.
  * @return The area (positive for a counter-clockwise polygon), zero for
@@ -740,6 +760,8 @@ float z_polyarea(const std::span<const float> x,
                  const std::span<const float> y) noexcept {
   const std::size_t npol = x.size();
   if (npol <= 1U) {
+    // Possible bug: the Fortran code also sets undeclared (implicit local)
+    // variables CRF, XZ and YZ here
     return 0.0F;
   }
   const float xmean = 0.5F * (fortran_minval(x) + fortran_maxval(x));

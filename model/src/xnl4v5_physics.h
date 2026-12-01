@@ -38,10 +38,12 @@
  * symmetry axis. They are passed in a LocusParameters structure.
  *
  * Kept as in the WW3 code (please review):
- * - The deep water locus functions (X_FLOCUS, X_LOCUS1, X_LOCUS2 with
- *   IQ_DISP = 1) use sqrt(g) of module m_constants (g = 9.81), while the
- *   dispersion relation X_DISPER uses the gravity of the Xnl library (9.806
- *   in WW3). XC_HH uses g = 9.81 internally.
+ * - Possible bug: two different values of g are used. The deep water locus
+ *   functions (X_FLOCUS, X_LOCUS1, X_LOCUS2 with IQ_DISP = 1) use sqrt(g) of
+ *   module m_constants (g = 9.81), while the deep water branch of X_COSK and
+ *   the dispersion relation X_DISPER (also used by the finite depth locus
+ *   functions) use the gravity of the Xnl library (9.806 in WW3). XC_HH uses
+ *   g = 9.81 internally, while XC_WEBB uses the gravity passed to it.
  * - X_CPLE returns an undefined value for IQ_CPLE = 3 and 4 in the Fortran
  *   code (no coefficient for these values, while Q_CHKCONFIG accepts 3). The
  *   C++ code returns zero.
@@ -74,7 +76,7 @@
  * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH) and serv_xnl4v5.f90 (Z_WNUMB,
  * Z_CMPCG), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 
 #ifndef XNL4V5_PHYSICS_H
@@ -113,7 +115,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_z_wnumb(float radian_frequency, float depth,
                                     float gravity) noexcept;
@@ -129,7 +131,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_z_cmpcg(float radian_frequency, float depth,
                                     float gravity) noexcept;
@@ -146,7 +148,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_disper(float wavenumber, float depth,
                                      int dispersion, float gravity) noexcept;
@@ -161,7 +163,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_cosk(float wavenumber,
                                    const LocusParameters &locus) noexcept;
@@ -177,7 +179,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_flocus(float kx, float ky,
                                      const LocusParameters &locus) noexcept;
@@ -192,7 +194,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_locus1(float wavenumber,
                                      const LocusParameters &locus) noexcept;
@@ -207,7 +209,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_locus2(float lambda,
                                      const LocusParameters &locus) noexcept;
@@ -226,7 +228,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_jacobian(float k2x, float k2y, float k4x,
                                        float k4y, float depth,
@@ -249,7 +251,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_xc_webb(float k1x, float k1y, float k2x, float k2y,
                                     float k3x, float k3y, float k4x, float k4y,
@@ -271,7 +273,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_xc_hh(float w1x, float w1y, float w2x, float w2y,
                                   float w3x, float w3y, float depth) noexcept;
@@ -295,7 +297,7 @@ struct LocusParameters {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 [[nodiscard]] float compute_x_cple(float k1x, float k1y, float k2x, float k2y,
                                    float k3x, float k3y, float k4x, float k4y,

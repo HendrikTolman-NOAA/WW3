@@ -56,7 +56,7 @@
  * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH) and serv_xnl4v5.f90 (Z_WNUMB,
  * Z_CMPCG), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 
 // Local
@@ -86,7 +86,8 @@ constexpr float kHyperbolicLimit = 20.0F;
 /// Argument used by TANZ and COSZ above kHyperbolicLimit (XC_HH).
 constexpr float kHyperbolicCap = 25.0F;
 
-/// Acceleration of gravity used inside XC_HH.
+/// Acceleration of gravity used inside XC_HH (9.81, while the Xnl library uses
+/// 9.806 in WW3; possible bug, see compute_xc_hh).
 constexpr float kGravityHh = 9.81F;
 
 /// Constant pi / 4 of XC_HH (DATA statement).
@@ -111,7 +112,7 @@ constexpr float kInvalidLocus = -1.0F;
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl TANZ by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float tanz(const float value) noexcept {
   return std::tanh(value > kHyperbolicLimit ? kHyperbolicCap : value);
@@ -127,7 +128,7 @@ float tanz(const float value) noexcept {
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl COSZ by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float cosz(const float value) noexcept {
   return std::cosh(value > kHyperbolicLimit ? kHyperbolicCap : value);
@@ -178,7 +179,7 @@ struct HhInput {
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XC_HH by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 HhTerm hh_term(const HhInput &in, const float depth,
                const bool add_epsilon) noexcept {
@@ -267,7 +268,7 @@ HhTerm hh_term(const HhInput &in, const float depth,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl Z_WNUMB by G. Ph. van Vledder.
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_z_wnumb(const float radian_frequency, const float depth,
                       const float gravity) noexcept {
@@ -304,7 +305,7 @@ float compute_z_wnumb(const float radian_frequency, const float depth,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl Z_CMPCG by G. Ph. van Vledder.
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_z_cmpcg(const float radian_frequency, const float depth,
                       const float gravity) noexcept {
@@ -334,7 +335,7 @@ float compute_z_cmpcg(const float radian_frequency, const float depth,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_DISPER by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_disper(const float wavenumber, const float depth,
                        const int dispersion, const float gravity) noexcept {
@@ -356,6 +357,11 @@ float compute_x_disper(const float wavenumber, const float depth,
  * Finite depth: (k_z^2 - k^2 - |p|^2) / (2 k |p|), with k_z the wavenumber
  * of the radian frequency q + sigma(k). Limited to [-1, 1]. The power x**4
  * gives the same result as gfortran at all optimization levels, (x^2)^2.
+ *
+ * Possible bug in the WW3 code, reproduced here: the deep water branch uses
+ * the gravity of the Xnl library (Q_GRAV, 9.806 in WW3), while the deep water
+ * branches of the other locus functions (X_FLOCUS, X_LOCUS1, X_LOCUS2) use
+ * sqrt(g) of module m_constants (g = 9.81). To be reviewed before use in WW4.
  * @param wavenumber Wavenumber k along the symmetry axis of the locus.
  * @param locus Parameters of the locus.
  * @return The cosine.
@@ -364,7 +370,7 @@ float compute_x_disper(const float wavenumber, const float depth,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_COSK by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_cosk(const float wavenumber,
                      const LocusParameters &locus) noexcept {
@@ -372,6 +378,7 @@ float compute_x_cosk(const float wavenumber,
   const float pmag = locus.difference_magnitude;
   float value = 0.0F;
   if (locus.dispersion == 1) {
+    // Q_GRAV (9.806 in WW3), not SQRTG, possible bug (see @details)
     const float qq = locus.frequency_difference / std::sqrt(locus.gravity);
     const float base = qq + std::sqrt(k);
     const float base_sq = base * base;
@@ -396,6 +403,11 @@ float compute_x_cosk(const float wavenumber,
  * stored in double precision and the sum is computed in double precision,
  * as in the Fortran code. Deep water uses sigma = sqrt(g) (|k|^2)^(1/4) via
  * powf(|k|^2, 0.25), as gfortran does.
+ *
+ * Possible bug in the WW3 code, reproduced here: the deep water branch uses
+ * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
+ * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
+ * WW3). To be reviewed before use in WW4.
  * @param kx x-component of the wavenumber k2.
  * @param ky y-component of the wavenumber k2.
  * @param locus Parameters of the locus.
@@ -405,7 +417,7 @@ float compute_x_cosk(const float wavenumber,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_FLOCUS by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_flocus(const float kx, const float ky,
                        const LocusParameters &locus) noexcept {
@@ -416,6 +428,7 @@ float compute_x_flocus(const float kx, const float ky,
   double w2 = 0.0;
   double w4 = 0.0;
   if (locus.dispersion == 1) {
+    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = static_cast<double>(locus.sqrt_gravity *
                              std::pow((kx * kx) + (ky * ky), 0.25F));
     w4 = static_cast<double>(locus.sqrt_gravity *
@@ -438,6 +451,11 @@ float compute_x_flocus(const float kx, const float ky,
 /**
  * @brief Locus function along the symmetry axis (X_LOCUS1).
  * @details z = q + sigma(k2) - sigma(|k2 - |p||).
+ *
+ * Possible bug in the WW3 code, reproduced here: the deep water branch uses
+ * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
+ * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
+ * WW3). To be reviewed before use in WW4.
  * @param wavenumber Magnitude of the wavenumber k2 on the symmetry axis.
  * @param locus Parameters of the locus.
  * @return The locus function, or -1 for an invalid dispersion type.
@@ -446,7 +464,7 @@ float compute_x_flocus(const float kx, const float ky,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_LOCUS1 by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_locus1(const float wavenumber,
                        const LocusParameters &locus) noexcept {
@@ -455,6 +473,7 @@ float compute_x_locus1(const float wavenumber,
   float w2 = 0.0F;
   float w4 = 0.0F;
   if (locus.dispersion == 1) {
+    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = locus.sqrt_gravity * std::sqrt(k2);
     w4 = locus.sqrt_gravity * std::sqrt(k4);
   } else if (locus.dispersion == 2) {
@@ -471,6 +490,11 @@ float compute_x_locus1(const float wavenumber,
  * @brief Locus function perpendicular to the symmetry axis (X_LOCUS2).
  * @details k2 = k_mid + lambda (-p_y, p_x), k4 = k2 + p, and
  * z = q + sigma(k2) - sigma(k4).
+ *
+ * Possible bug in the WW3 code, reproduced here: the deep water branch uses
+ * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
+ * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
+ * WW3). To be reviewed before use in WW4.
  * @param lambda Distance from the midpoint, in units of |p|.
  * @param locus Parameters of the locus.
  * @return The locus function, or -1 for an invalid dispersion type.
@@ -479,7 +503,7 @@ float compute_x_locus1(const float wavenumber,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_LOCUS2 by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_locus2(const float lambda,
                        const LocusParameters &locus) noexcept {
@@ -492,6 +516,7 @@ float compute_x_locus2(const float lambda,
   float w2 = 0.0F;
   float w4 = 0.0F;
   if (locus.dispersion == 1) {
+    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = locus.sqrt_gravity * std::sqrt(kk2m);
     w4 = locus.sqrt_gravity * std::sqrt(kk4m);
   } else if (locus.dispersion == 2) {
@@ -521,7 +546,7 @@ float compute_x_locus2(const float lambda,
  * @author Code Heritage: Translated from Xnl X_JACOBIAN by G. Ph. van
  * Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_jacobian(const float k2x, const float k2y, const float k4x,
                          const float k4y, const float depth,
@@ -568,7 +593,7 @@ float compute_x_jacobian(const float k2x, const float k2y, const float k4x,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XC_WEBB by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_xc_webb(const float k1x, const float k1y, const float k2x,
                       const float k2y, const float k3x, const float k3y,
@@ -638,8 +663,10 @@ float compute_xc_webb(const float k1x, const float k1y, const float k2x,
  * @details Sum of three partial coefficients for cyclic permutations of the
  * three wavenumbers with signs (+, +, -), (+, -, +) and (-, +, +) (hh_term),
  * squared and scaled with the frequencies of the last permutation, as in the
- * Fortran code. XC_HH uses g = 9.81 internally. The fourth wavenumber of the
- * Fortran argument list is not used and is omitted.
+ * Fortran code. XC_HH uses g = 9.81 internally, while the other functions use
+ * the gravity of the Xnl library (9.806 in WW3), a possible bug in the WW3 code
+ * that is reproduced here (to be reviewed before use in WW4). The fourth
+ * wavenumber of the Fortran argument list is not used and is omitted.
  * @param w1x x-component of the first wavenumber.
  * @param w1y y-component of the first wavenumber.
  * @param w2x x-component of the second wavenumber.
@@ -653,7 +680,7 @@ float compute_xc_webb(const float k1x, const float k1y, const float k2x,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XC_HH by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_xc_hh(const float w1x, const float w1y, const float w2x,
                     const float w2y, const float w3x, const float w3y,
@@ -733,7 +760,7 @@ float compute_xc_hh(const float w1x, const float w1y, const float w2x,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_CPLE by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float compute_x_cple(const float k1x, const float k1y, const float k2x,
                      const float k2y, const float k3x, const float k3y,
@@ -767,7 +794,7 @@ extern "C" {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_disper_cpp(const float k, const float d, const int iq_disp,
                    const float q_grav) noexcept {
@@ -788,7 +815,7 @@ float x_disper_cpp(const float k, const float d, const int iq_disp,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_cosk_cpp(const float k, const float q, const float pmag,
                  const int iq_disp, const float q_depth,
@@ -825,7 +852,7 @@ float x_cosk_cpp(const float k, const float q, const float pmag,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_flocus_cpp(const float kxx, const float kyy, const float q,
                    const float px, const float py, const float sqrtg,
@@ -861,7 +888,7 @@ float x_flocus_cpp(const float kxx, const float kyy, const float q,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_locus1_cpp(const float k2, const float q, const float pmag,
                    const float sqrtg, const int iq_disp, const float q_depth,
@@ -899,7 +926,7 @@ float x_locus1_cpp(const float k2, const float q, const float pmag,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_locus2_cpp(const float lambda, const float q, const float px,
                    const float py, const float kmidx, const float kmidy,
@@ -934,7 +961,7 @@ float x_locus2_cpp(const float lambda, const float q, const float px,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_jacobian_cpp(const float x2, const float y2, const float x4,
                      const float y4, const float q_depth,
@@ -961,7 +988,7 @@ float x_jacobian_cpp(const float x2, const float y2, const float x4,
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-01
  */
 float x_cple_cpp(const float k1x, const float k1y, const float k2x,
                  const float k2y, const float k3x, const float k3y,

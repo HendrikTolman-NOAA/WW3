@@ -1707,7 +1707,7 @@ implicit none
 !                 Bug fixed in setting of s_depth  when iq_disp==1
 !     04/07/2025  Remove labelled statements
 !     01/12/2026  Possible bugs in the check of an existing BQF file documented
-!                 (see Remarks)
+!                 (see Remarks), including the crash after a READBQF warning
 !
 !  1. Purpose:
 !
@@ -1759,6 +1759,12 @@ integer, intent(out) :: igrid
 !     - The radian frequencies are compared with an absolute tolerance of
 !       0.01 rad/s, so that grids with nearly equal frequencies are not
 !       distinguished.
+!     - Possible bug (tested 01/12/2026): if the header of an existing BQF
+!       file cannot be read (READBQF warning), the file is deleted with
+!       Z_FILEIO, which sets LUQ_BQF to -1 (IUFIND = 1), and the file is
+!       then closed again with CLOSE(LUQ_BQF). This crashes the program
+!       (segmentation fault with gfortran), so that a corrupt BQF file is
+!       not regenerated as intended. Also in the original Fortran code.
 !     - Q_MAKEGRID writes IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
 !       is read here as IZ_CPLE. The values are not used (IQ_GEOM, IQ_DISP
 !       and IQ_CPLE are checked through the header).
@@ -2002,6 +2008,8 @@ if(luq_bqf > 0 .and. iuerr ==0) then
   end if
 !
   if(lq_grid) then
+    ! possible bug: LUQ_BQF is -1 after the deletion of a corrupt file
+    ! (READBQF), and this CLOSE crashes (see Remarks)
     close(luq_bqf)
     if(iq_log >= 1) write(luq_log,'(a)') 'Q_CTRGRID: Existing BQF-file invalid, it will be closed'
   end if

@@ -21,6 +21,8 @@ on:
       - 'model/src/xnl4v5_grid.h'
       - 'model/src/xnl4v5_main.cpp'
       - 'model/src/xnl4v5_main.h'
+      - 'model/src/xnl4v5_config.cpp'
+      - 'model/src/xnl4v5_config.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
   push:
@@ -35,6 +37,8 @@ on:
       - 'model/src/xnl4v5_grid.h'
       - 'model/src/xnl4v5_main.cpp'
       - 'model/src/xnl4v5_main.h'
+      - 'model/src/xnl4v5_config.cpp'
+      - 'model/src/xnl4v5_config.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
 

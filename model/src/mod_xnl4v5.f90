@@ -48,8 +48,13 @@ module m_xnldata
 !                             and by the former grid routines removed
 !                 01/12/2026  Interfaces of the C++ routines Q_DSCALE_CPP and
 !                             Q_CHKCONS_CPP (xnl4v5_main.cpp)
+!                 01/12/2026  Configuration in C++ (xnl4v5_config.cpp), BIND(C)
+!                             types XNL_CONFIG and XNL_CONFIG_MESSAGE.
+!                             Settings IQ_INTEG, IQ_INTERP, IQ_T13, IQ_TRF and
+!                             IQ_XDIA removed (never used); bug fixed in the
+!                             check of IQ_INTEG (tested IQ_MAKE > 3)
 !------------------------------------------------------------------------------------
-use, intrinsic :: iso_c_binding, only: c_int, c_float
+use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char
 implicit none
 !
 character(len=60) q_version    !< version string
@@ -130,16 +135,6 @@ integer iq_grid   !<  type of spectral grid
 !<                 == 2, sector & symmetric around zero & non-symmetric
 !<                 == 3, full circle & non-symmetric
 !
-integer iq_integ  !< option to output integration results
-                  !<  ==0 no output of integration
-                  !<  ==1 only sum per locus
-                  !<  ==2 also information per point on locus
-                  !<  ==3 only basic line integrals
-!
-integer iq_interp !< type of interpolation to retrieve action density
-                  !<  == 1, bi-linear interpolation in discrete spectrum (default)
-                  !<  == 2, take nearest bins, on the basis of maximum weight
-!
 integer iq_locus  !<  Option for computation of locus
                   !<  ==1, explicit polar method with fixed k-step
                   !<  ==2, explicit polar method with adpative k-stepping
@@ -188,18 +183,6 @@ integer iq_trace  !<  trace option
                   !<  > 0,  maximum number of traces per subroutine
                   !<  < 0,  as for >0 but now output is send to the screen
 !
-integer iq_trf    !<  option to print transformed loci to special output file
-                  !<  == 0, no output to data file unit luqtrf
-                  !<  == 1, test output from routine Q_GETLOCUS
-!
-integer iq_t13    !< option to output T13 integration
-                  !<  ==0, no output
-                  !<  ==1, test output of T13 per locus
-!
-integer iq_xdia   !< switch to activate output to extended DIA data file
-                  !<   == 0, no output
-                  !<   >  0, output to data file, but only when lumping is also
-                  !<         activated
 !---------------------------------------------------------------------------------------
 !
 !
@@ -369,6 +352,60 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
 !
+!  Settings of the Xnl library and messages of their check, for the C++
+!  configuration (xnl4v5_config.cpp, structures XnlConfig and
+!  XnlConfigMessage in xnl4v5_config.h)
+!
+type, bind(c) :: xnl_config
+  integer(c_int) :: nlocus0, id_facmax, iq_filt, iq_gauleg, iq_locus,       &
+&   iq_lump, iq_make, iq_mod, iq_compact, iq_search, iq_sym, iq_geom,       &
+&   iq_dscale, iq_disp, iq_cple, iq_grid, iq_log, iq_prt, iq_screen,        &
+&   iq_test, iq_trace, nkq, naq, klocus
+  real(c_float) :: qf_krat, qf_dmax, qf_frac, q_sector, q_depth, q_dstep,   &
+&   fqmin, fqmax, qf_tail
+end type xnl_config
+!
+type, bind(c) :: xnl_config_message
+  character(kind=c_char) :: name(16)    ! name of the error (Q_ERROR)
+  character(kind=c_char) :: text(64)    ! message (Q_ERROR)
+  character(kind=c_char) :: extra(64)   ! label or text of the extra line
+  integer(c_int) :: extra_kind          ! 0 none, 1 label and values, 2 text
+  integer(c_int) :: num_values          ! number of values of the extra line
+  integer(c_int) :: values(2)           ! values of the extra line
+end type xnl_config_message
+!
+interface
+  integer(c_int) function xnl_default_settings_cpp(iquad, config)          &
+&   bind(c, name="xnl_default_settings_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_config
+    integer(c_int), value, intent(in) :: iquad
+    type(xnl_config), intent(inout) :: config
+  end function xnl_default_settings_cpp
+  integer(c_int) function xnl_config_entry_cpp(key, key_length, value,     &
+&   config) bind(c, name="xnl_config_entry_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_config
+    character(kind=c_char), intent(in) :: key(*)
+    integer(c_int), value, intent(in) :: key_length
+    real(c_float), value, intent(in) :: value
+    type(xnl_config), intent(inout) :: config
+  end function xnl_config_entry_cpp
+  integer(c_int) function xnl_check_config_cpp(config, messages,           &
+&   max_messages) bind(c, name="xnl_check_config_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_config, xnl_config_message
+    type(xnl_config), intent(in) :: config
+    type(xnl_config_message), intent(out) :: messages(*)
+    integer(c_int), value, intent(in) :: max_messages
+  end function xnl_check_config_cpp
+  integer(c_int) function xnl_klocus_cpp(config) bind(c, name="xnl_klocus_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_config
+    type(xnl_config), intent(in) :: config
+  end function xnl_klocus_cpp
+end interface
+!
 !  C++ translations of Q_DSCALE and Q_CHKCONS (xnl4v5_main.cpp, declared in
 !  xnl4v5_main.h), called from the Fortran routines with the same names
 !
@@ -414,6 +451,82 @@ end interface
 !  these values are set and optionally modified in Q_SETCONFIG
 !
 contains
+!------------------------------------------------------------------------------
+!>
+!> @brief Copy the settings of the module to the C++ settings (XNL_CONFIG).
+!>
+!> @param[out] config Settings.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine xnl_config_get(config)
+implicit none
+type(xnl_config), intent(out) :: config
+config%nlocus0 = nlocus0;       config%id_facmax = id_facmax
+config%iq_filt = iq_filt;       config%iq_gauleg = iq_gauleg
+config%iq_locus = iq_locus;     config%iq_lump = iq_lump
+config%iq_make = iq_make;       config%iq_mod = iq_mod
+config%iq_compact = iq_compact; config%iq_search = iq_search
+config%iq_sym = iq_sym;         config%iq_geom = iq_geom
+config%iq_dscale = iq_dscale;   config%iq_disp = iq_disp
+config%iq_cple = iq_cple;       config%iq_grid = iq_grid
+config%iq_log = iq_log;         config%iq_prt = iq_prt
+config%iq_screen = iq_screen;   config%iq_test = iq_test
+config%iq_trace = iq_trace;     config%nkq = nkq
+config%naq = naq;               config%klocus = klocus
+config%qf_krat = qf_krat;       config%qf_dmax = qf_dmax
+config%qf_frac = qf_frac;       config%q_sector = q_sector
+config%q_depth = q_depth;       config%q_dstep = q_dstep
+config%fqmin = fqmin;           config%fqmax = fqmax
+config%qf_tail = qf_tail
+end subroutine xnl_config_get
+!------------------------------------------------------------------------------
+!>
+!> @brief Copy the C++ settings (XNL_CONFIG) to the settings of the module.
+!>
+!> @param[in] config Settings.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine xnl_config_put(config)
+implicit none
+type(xnl_config), intent(in) :: config
+nlocus0 = config%nlocus0;       id_facmax = config%id_facmax
+iq_filt = config%iq_filt;       iq_gauleg = config%iq_gauleg
+iq_locus = config%iq_locus;     iq_lump = config%iq_lump
+iq_make = config%iq_make;       iq_mod = config%iq_mod
+iq_compact = config%iq_compact; iq_search = config%iq_search
+iq_sym = config%iq_sym;         iq_geom = config%iq_geom
+iq_dscale = config%iq_dscale;   iq_disp = config%iq_disp
+iq_cple = config%iq_cple;       iq_grid = config%iq_grid
+iq_log = config%iq_log;         iq_prt = config%iq_prt
+iq_screen = config%iq_screen;   iq_test = config%iq_test
+iq_trace = config%iq_trace;     nkq = config%nkq
+naq = config%naq;               klocus = config%klocus
+qf_krat = config%qf_krat;       qf_dmax = config%qf_dmax
+qf_frac = config%qf_frac;       q_sector = config%q_sector
+q_depth = config%q_depth;       q_dstep = config%q_dstep
+fqmin = config%fqmin;           fqmax = config%fqmax
+qf_tail = config%qf_tail
+end subroutine xnl_config_put
+!------------------------------------------------------------------------------
+!>
+!> @brief Convert a blank-padded C character array to a Fortran string.
+!>
+!> @param[in] chars Characters.
+!> @returns Fortran string of the same length.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+function xnl_chars(chars) result(text)
+implicit none
+character(kind=c_char), intent(in) :: chars(:)
+character(len=size(chars)) :: text
+integer :: i
+do i = 1, size(chars)
+  text(i:i) = chars(i)
+end do
+end function xnl_chars
 !----------------------------------------------------------------------------------
 
 !>  
@@ -564,6 +677,7 @@ integer ia,ik     !< counters
 real depmin       !< minimum water depth
 real dstep        !< directional step
 real dgap         !< directional gap between first and last direction
+type(xnl_config) :: config  !< settings for the C++ computation of KLOCUS
 !
 call q_setversion ! set version number
 !------------------------------------------------------------------------------
@@ -589,7 +703,6 @@ lastquadfile = 'quad?????.bqf' ! Initialize name of last retrieved quad file
 q_grav    = x_grav        ! gravitational acceleration
 qf_tail   = pftail        ! Power of parametric spectral tail
 iq_type   = iquad         ! Type of method to compute transfer
-iq_interp = 1             ! apply bi-linear interpolation
 iq_prt    = 0             ! Print output on, to file /qbase/.prt
 iq_test   = 0             ! test level
 iq_trace  = 0             ! level of subroutine trace
@@ -717,9 +830,8 @@ end if
 !---------------------------------------------------------------------------------
 ! determine minimum size of number of points on locus as stored in database
 !---------------------------------------------------------------------------------
-klocus = nlocus0
-if(iq_gauleg > 0) klocus = min(iq_gauleg,klocus)
-if(iq_lump   > 0) klocus = min(iq_lump,klocus)
+call xnl_config_get(config)
+klocus = xnl_klocus_cpp(config)    ! C++, xnl4v5_config.cpp
 !---------------------------------------------------------------------------------
 !  write summary of program settings
 !---------------------------------------------------------------------------------
@@ -1181,6 +1293,10 @@ subroutine q_chkconfig
 !                 Parameter iq_space removed
 !     12/06/2003  Extra check on IMOD, KLOCUS and NLOCUS0
 !     16/06/2003  Switch IQ_SYM added
+!     01/12/2026  Checks moved to C++ (XNL_CHECK_CONFIG_CPP, xnl4v5_config.cpp);
+!                 checks of IQ_INTERP, IQ_INTEG and IQ_TRF removed with these
+!                 settings; this fixes the check of IQ_INTEG, which tested
+!                 IQ_MAKE > 3. Possible bugs kept: see xnl4v5_config.h
 !
 !  1. Purpose:
 !
@@ -1215,113 +1331,27 @@ subroutine q_chkconfig
 ! do not use m_xnldata
 implicit none
 !
+type(xnl_config) :: config                 ! settings
+type(xnl_config_message) :: messages(40)   ! errors found
+integer nmsg, imsg                         ! number of errors, counter
+!
 call q_stack('+Q_CHKCONFIG')
 !
-if(qf_tail > -1.) call q_error('e','CONFIG','Incorrect power of spectral: qf_tail')
+!  check in C++ (xnl4v5_config.cpp), report errors as before
 !
-if(iq_cple < 1 .or. iq_cple > 3) &
-& call q_error('e','CONFIG','Invalid option for coupling coefficient iq_cple')
-!
-if(iq_compact < 0 .or. iq_compact > 1) &
-& call q_error('e','CONFIG','iq_compact /= 0,1')
-!
-if(iq_filt < 0 .or. iq_filt > 1) &
-& call q_error('e','CONFIG','iq_filt /= 0,1')
-!
-if(iq_gauleg < 0) &
-&  call q_error('e','CONFIG','iq_gauleg <0')
-!
-if(iq_geom < 0 .or. iq_geom > 1) &
-&  call q_error('e','CONFIG','iq_geom /= 0,1')
-!
-if(iq_interp < 1 .or. iq_interp > 2) &
-&  call q_error('e','CONFIG','iq_interp /= 1,2')
-!
-if(iq_disp > 1 .and. iq_geom ==1) then
-  call q_error('e','CONFIG','Invalid combination of iq_disp & iq_geom')
-  write(luq_err,'(1x,a,2i4)') 'iq_disp iq_geom:',iq_disp,iq_geom
-end if
-!
-if(iq_lump>0 .and. iq_gauleg>0) then
-   call q_error('e','CONFIG','Lumping and Gauss-Legendre interpolation not together')
-   write(luq_err,'(1x,a,2i4)') 'iq_lump iq_gauleg:',iq_lump,iq_gauleg
-end if
-!
-if(iq_dscale < 0 .or. iq_dscale > 1) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_DSCALE, (0,1)')
-!
-if(iq_disp < 1 .or. iq_disp >2 ) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_DISP [DISP],(1,2) ')
-!
-if(iq_grid <1 .or. iq_grid > 3) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_GRID, (1,2,3)')
-!
-if(iq_integ < 0 .or. iq_make > 3) then
-  call q_error('e','CONFIG','Invalid value for iq_integ')
-  write(luq_err,'(1x,a,2i4)') 'iq_integ:',iq_integ
-end if
-!
-if(iq_log < 0) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_LOG, (>=0) ')
-!
-if(iq_locus < 0 .or. iq_locus > 3) &
-&  call q_error('e','CONFIG','Incorrect specifier for locus method')
-!
-if(iq_lump<0) then
-  call q_error('e','CONFIG','Invalid value for iq_lump')
-  write(luq_err,'(1x,a,2i4)') 'iq_lump:',iq_lump
-end if
-!
-if(iq_make < 1 .or. iq_make > 3) then
-  call q_error('e','CONFIG','Invalid value for iq_make')
-  write(luq_err,'(1x,a,2i4)') 'iq_make:',iq_make
-end if
-!
-if(iq_mod < 0 .or. iq_mod > 1) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_MOD [MOD] (0,1)')
-!
-if(iq_mod==0 .and. klocus<nlocus0) then
-  call q_error('e','CONFIG','klocus < nlocus0')
-  write(luq_err,'(a)') 'Lumping or Gauss-Integration enabled when IMOD=0'
-end if
-!
-if(iq_prt < 0) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_PRT, (>=0) ')
-!
-!!if(iq_search==1 .and. iq_type/=3) &
-!!&  call q_error('w','CONFIG','search option only active when IQUAD=3')
-!
-if(iq_sym <0 .or. iq_sym > 1) &
-  call q_error('e','CONFIG','Incorrect value of IQ_SYM /=[0,1]')
-!
-if(iq_test < 0) &
-&  call q_error('e','CONFIG','Incorrect value for IQ_TEST, (>=0) ')
-!
-if(iq_trf < 0 .or. iq_trf > 3) &
-& call q_error('e','CONFIG','Incorrect value for IQ_TRF ')
-!
-!  parameter settings ------------------------------------------------
-!
-if(fqmin < 0) &
-&  call q_error('e','CONFIG','Incorrect value for FQMIN')
-!
-if(fqmax < 0) &
-&  call q_error('e','CONFIG','Incorrect value for FQMAX')
-!
-if(fqmax <= fqmin) &
-&  call q_error('e','CONFIG','fmax <= fmin')
-!
-if(nkq < 1) &
-& call q_error('e','CONFIG','Number of wave numbers NKQ < 0')
-!
-if(naq < 1) &
-& call q_error('e','CONFIG','Number of directions NKQ < 0')
-!
-if(nlocus0 < 6) &
-& call q_error('e','CONFIG','Preferred number of points on locus NLOCUS0 < 6')
-!
-if(q_sector < 40. .or. q_sector > 180.) &
-&  call q_error('e','CONFIG','Sector too small (<40) or too large (>180)')
+call xnl_config_get(config)
+nmsg = xnl_check_config_cpp(config, messages, size(messages))
+if(nmsg < 0) call q_error('e','MEMORY','Q_CHKCONFIG: allocation failed')
+do imsg = 1, nmsg
+  call q_error('e',trim(xnl_chars(messages(imsg)%name)),trim(xnl_chars(messages(imsg)%text)))
+  select case(messages(imsg)%extra_kind)
+  case(1)
+    write(luq_err,'(1x,a,2i4)') trim(xnl_chars(messages(imsg)%extra)), &
+&     messages(imsg)%values(1:messages(imsg)%num_values)
+  case(2)
+    write(luq_err,'(a)') trim(xnl_chars(messages(imsg)%extra))
+  end select
+end do
 !
 call q_stack('-Q_CHKCONFIG')
 !
@@ -1632,13 +1662,13 @@ q_header = '000000000000000000000'
 !           123456789012345678901
 !                    1         2
 write(q_header,'(3i3.3,6i2.2)') naq,nkq,nlocus0,&
-&  iq_grid,iq_geom,iq_disp,iq_cple,iq_locus,iq_interp
+&  iq_grid,iq_geom,iq_disp,iq_cple,iq_locus,1   ! 1: former IQ_INTERP (bi-linear)
 !
 if(iq_prt>=2) then
   write(luq_prt,'(2a)')    'Q_CTRGRID: header info:',trim(q_header)
   write(luq_prt,'(a,3i5)') 'Q_CTRGRID: naq nkq nlocus0:',naq,nkq,nlocus0
   write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_grid,iq_geom,iq_disp:',iq_grid,iq_geom,iq_disp
-  write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_cple,iq_locus,iq_interp:',iq_cple,iq_locus,iq_interp
+  write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_cple,iq_locus,iq_interp:',iq_cple,iq_locus,1
 end if
 !
 !------------------------------------------------------------------------------
@@ -2834,6 +2864,11 @@ implicit none
 !     16/06/2003  Switch IQ_SYM added
 !     09/09/2003  Variable ID_FACMAX added
 !     04/07/2025  Remove labelled statements
+!     01/12/2026  Defaults and processing of the keys moved to C++
+!                 (xnl4v5_config.cpp); the file is still read here.
+!                 Keys INTEG, INTERP, T13, TRANSF and XDIA removed (settings
+!                 never used); they are now ignored as unknown keys.
+!                 Possible bugs kept: see xnl4v5_config.h
 !
 !  1. Purpose:
 !
@@ -2883,67 +2918,19 @@ integer iend               ! indicator for end of file
 integer iuerr              ! error status of file io
 character(len=10) cpar     ! character parameter
 real rpar                  ! real parameter
+type(xnl_config) :: config ! settings, for the C++ code
+integer icpp               ! return code of the C++ code
 !--------------------------------------------------------------------------------
 !
 call q_stack('+q_setconfig')
 !--------------------------------------------------------------------------------
-! default settings, which always work
+! default settings and settings depending on IQUAD, in C++ (xnl4v5_config.cpp)
 !--------------------------------------------------------------------------------
-nlocus0    = 30           ! Preferred number of points along locus
-id_facmax  = 2            ! Factor for depth search in Q_SEARCHGRID
-iq_filt    = 1            ! switch filtering on
-iq_gauleg  = 0            ! No Gauss-Legendre interpolation
-iq_locus   = 2            ! polar method, constant step with adaptive stepping
-iq_lump    = 0            ! lumping disabled
-iq_make    = 1            ! make grid at each new run
-iq_mod     = 1            ! Modify spacing to equidistant spacing of points along locus
-iq_compact = 1            ! Do not (yet) compact data along locus
-iq_interp  = 1            ! bi-linear interpolation
-iq_lump    = 0            ! no lumping of coefficient along locus
-iq_search  = 0            ! No search is carried out for nearest quad grid
-iq_sym     = 1            ! Activate symmetry reduction
-!--------------------------------------------------------------------------------
-!  set settings for special or test purposes
-!--------------------------------------------------------------------------------
-iq_trf     = 0            ! No output of transformed loci
-iq_t13     = 0            ! No test output of T13 integration
-!-------------------------------------------------------------------------------
-! set filtering values for retricting integration space
-!-------------------------------------------------------------------------------
-qf_krat = 2.5             ! maximum ratio between wave numbers k1 and k3
-qf_dmax = 75.0            ! difference in degrees between k1 and k3
-qf_frac = 0.1             ! fraction of maximum energy density
+call xnl_config_get(config)
+icpp = xnl_default_settings_cpp(iquad, config)
+call xnl_config_put(config)
 !
-q_sector = 120.           ! set size of half-plane direction sector (120)
-!------------------------------------------------------------------------------
-!
-! Set specific parameter depending on IQUAD
-!
-!------------------------------------------------------------------------------
-! deep water test version
-!
-if(iquad==1) then
-  iq_geom   = 0            ! apply geometric scaling (Geometric scaling is disabled)
-  iq_dscale = 0            ! no depth scaling
-  iq_disp   = 1            ! deep water
-  iq_cple   = 1            ! Webb's coupling coefficient
-!
-! 'deep' water computation and HH/WAM depth scaling
-!
-elseif(iquad==2) then
-  iq_geom   = 0            ! apply geometric scaling
-  iq_dscale = 1            ! put depth scaling on
-  iq_disp   = 1            ! deep water
-  iq_cple   = 1            ! Webb's coupling coefficient
-!
-!  full finite depth computation of interactions
-!
-elseif(iquad==3) then
-  iq_dscale = 0            ! no depth scaling
-  iq_disp   = 2            ! finite depth dispersion relation
-  iq_geom   = 0            ! no geometric scaling
-  iq_cple   = 2            ! finite depth coupling coefficient of H&H
-else
+if(icpp /= 0) then
   if(iq_screen>0) write(iscreen,'(a,i4)') 'Q_SETCONFIG: iquad=',iquad
   call q_error('e','IQUAD','No valid value of iquad has been given, default settings')
   write(luq_err,'(a,i4)') 'Q_SETCONFIG: Value of IQUAD:',iquad
@@ -2972,51 +2959,16 @@ if(luq_cfg > 0) then
 !
     call z_upper(cpar) ! Convert string to upper case
 !
-    if(iend==0) then   ! process the command
-!
-      if(trim(cpar)=='DEPTH')    q_depth  = rpar
-      if(trim(cpar)=='DSTEP')    q_dstep    = rpar
-      if(trim(cpar)=='F_DMAX')   qf_dmax  = rpar
-      if(trim(cpar)=='F_KRAT')   qf_krat  = rpar
-      if(trim(cpar)=='F_FRAC')   qf_frac  = rpar
-      if(trim(cpar)=='FMIN')     fqmin    = rpar
-      if(trim(cpar)=='FMAX')     fqmax    = rpar
-      if(trim(cpar)=='NLOCUS')   nlocus0    = int(rpar)
-      if(trim(cpar)=='SECTOR')   q_sector   = rpar
-!
-      if(trim(cpar)=='GEOM') then
-        iq_geom  = int(rpar)
-        if(iq_geom==1) then
-          iq_geom=0
-          if(iq_screen>0) write(iscreen,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
-          if(iq_prt>=1)   write(luq_prt,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
-        end if
+    if(iend==0) then   ! process the command in C++
+      icpp = xnl_config_entry_cpp(cpar, len(cpar), rpar, config)
+      if(icpp == 1) then
+        if(config%iq_screen>0) write(iscreen,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
+        if(config%iq_prt>=1)   write(luq_prt,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
       end if
-      if(trim(cpar)=='COMPACT')  iq_compact = int(rpar)
-      if(trim(cpar)=='COUPLING') iq_cple    = int(rpar)
-      if(trim(cpar)=='DISPER')   iq_disp    = int(rpar)
-      if(trim(cpar)=='FILT')     iq_filt    = int(rpar)
-      if(trim(cpar)=='GAULEG')   iq_gauleg  = int(rpar)
-      if(trim(cpar)=='GRID')     iq_grid    = int(rpar)
-      if(trim(cpar)=='INTEG')    iq_integ   = int(rpar)
-      if(trim(cpar)=='INTERP')   iq_interp  = int(rpar)
-      if(trim(cpar)=='LOCUS')    iq_locus   = int(rpar)
-      if(trim(cpar)=='LOGGING')  iq_log     = int(rpar)
-      if(trim(cpar)=='LUMPING')  iq_lump    = int(rpar)
-      if(trim(cpar)=='MAKE')     iq_make    = int(rpar)
-      if(trim(cpar)=='MODIFY')   iq_mod     = int(rpar)
-      if(trim(cpar)=='PRINT')    iq_prt     = int(rpar)
-      if(trim(cpar)=='PRINT')    iq_prt     = int(rpar)
-      if(trim(cpar)=='SCREEN')   iq_screen  = int(rpar)
-      if(trim(cpar)=='SEARCH')   iq_search  = int(rpar)
-      if(trim(cpar)=='SYM')      iq_sym     = int(rpar)
-      if(trim(cpar)=='T13')      iq_t13     = int(rpar)
-      if(trim(cpar)=='TEST')     iq_test    = int(rpar)
-      if(trim(cpar)=='TRACE')    iq_trace   = int(rpar)
-      if(trim(cpar)=='TRANSF')   iq_trf     = int(rpar)
-      if(trim(cpar)=='XDIA')     iq_xdia    = int(rpar)
     end if
   end do
+!
+  call xnl_config_put(config)
 !
   close(luq_cfg)
 !
@@ -3592,8 +3544,7 @@ if (iq_prt > 0) then
   if(iq_make==3) write(luq_prt,'(a)') 'Stop after generation of quadruplet grid'
 !
   write(luq_prt,*)
-  if(iq_interp==1) write(luq_prt,'(a)') 'Apply bi-linear interpotion to retrieve action density'
-  if(iq_interp==2) write(luq_prt,'(a)') 'Take nearest bin to retrieve action density'
+  write(luq_prt,'(a)') 'Apply bi-linear interpotion to retrieve action density'
 !
   write(luq_prt,*)
   if(iq_lump==0) write(luq_prt,'(a)') 'Lumping of coefficients along locus disabled'
@@ -3622,7 +3573,6 @@ if (iq_prt > 0) then
   write(luq_prt,'(a,i4)') 'Level of logging output        :',iq_log
   write(luq_prt,'(a,i4)') 'Level of test output           :',iq_test
   write(luq_prt,'(a,i4)') 'Level of trace output          :',iq_trace
-  write(luq_prt,'(a,i4)') 'Level of transformation output :',iq_trf
   write(luq_prt,'(a)')   '----------------------------------------------'
 end if
 !

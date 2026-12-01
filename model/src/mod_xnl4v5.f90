@@ -46,6 +46,8 @@ module m_xnldata
 !                             sqrt(g k_i tanh(k_i d)), the code used X_DISPER)
 !                             Module variables used only by these routines
 !                             and by the former grid routines removed
+!                 01/12/2026  Interfaces of the C++ routines Q_DSCALE_CPP and
+!                             Q_CHKCONS_CPP (xnl4v5_main.cpp)
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float
 implicit none
@@ -366,6 +368,28 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nztot2       ! total number of points on the loci
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
+!
+!  C++ translations of Q_DSCALE and Q_CHKCONS (xnl4v5_main.cpp, declared in
+!  xnl4v5_main.h), called from the Fortran routines with the same names
+!
+interface
+  real(c_float) function q_dscale_cpp(n, sigma, angle, nsig, nang, depth,  &
+&   grav) bind(c, name="q_dscale_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: nsig, nang
+    real(c_float), value, intent(in) :: depth, grav
+    real(c_float), intent(in) :: n(nsig,nang), sigma(nsig), angle(nang)
+  end function q_dscale_cpp
+  subroutine q_chkcons_cpp(xnl, nk, ndir, nkq, naq, q_delta, q_dk, q_k,    &
+&   q_sig, q_a, sum_e, sum_a, sum_mx, sum_my) bind(c, name="q_chkcons_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: nk, ndir, nkq, naq
+    real(c_float), value, intent(in) :: q_delta
+    real(c_float), intent(in) :: xnl(nk,ndir), q_dk(nkq), q_k(nkq),       &
+&     q_sig(nkq), q_a(naq)
+    real(c_float), intent(out) :: sum_e, sum_a, sum_mx, sum_my
+  end subroutine q_chkcons_cpp
+end interface
 !
 interface
   subroutine q_makegrid_cpp(settings, q_k, q_ad, quad_nloc, quad_ik2,       &
@@ -838,6 +862,11 @@ integer, intent(out) :: ierr            ! error indicator
 !     Q_CHKCONS       Check conservation of energy, action and momentum
 !
 !  7. Remarks
+!
+!     Possible bug (kept, documented 01/12/2026, not tested): for a depth
+!     below Q_MINDEPTH, XNL is set to zero and a warning is given, but DIAG
+!     is not set, and IERR = 1 is overwritten at the end by IERR = IQ_ERR,
+!     which a warning does not increment, so that IERR = 0 is returned.
 !
 !  8. Structure
 !
@@ -1340,6 +1369,7 @@ implicit none
 !     01/11/1999 Implicit none introduced
 !     08/12/1999 Bug fixed in definition os momentum sum
 !     13/08/2002 Upgrade to release 4.0
+!     01/12/2026 Computation moved to C++ (Q_CHKCONS_CPP, xnl4v5_main.cpp)
 !
 !  1. Purpose:
 !
@@ -1375,6 +1405,7 @@ real, intent(out) :: sum_my       ! sum of momentum in y-direction
 !  6. Subroutines used
 !
 !     Q_STACK
+!     Q_CHKCONS_CPP (C++, xnl4v5_main.cpp, declared in xnl4v5_main.h)
 !
 !  7. Remarks
 !
@@ -1384,45 +1415,16 @@ real, intent(out) :: sum_my       ! sum of momentum in y-direction
 !
 ! 10. Source code
 !------------------------------------------------------------------------------
-!     Local variables
 !
-real aa    ! action density
-real ee    ! energy density
-real kk    ! wave number
-real momx  ! momentum in x-direction
-real momy  ! momentum in y-direction
-real qq    ! bin size
-!
-integer ia ! counter over directions
-integer ik ! counter over wave numbers
-!
-!------------------------------------------------------------------------------
+!  possible bug (kept): the stack name is Q_CHKLAW instead of Q_CHKCONS
 !
 call q_stack('+q_chklaw')
 !
-!  initialize summations
+!  integrals in C++. Possible bug (kept): the loops run over NKQ and NAQ,
+!  not over NK and NDIR (equal in the Xnl library)
 !
-sum_a  = 0.
-sum_e  = 0.
-sum_mx = 0.
-sum_my = 0.
-!
-do ik=1,nkq
-  qq = q_delta*q_dk(ik)
-  kk = q_k(ik)
-!
-  do ia = 1,naq
-    aa = xnl(ik,ia)
-    ee = aa*q_sig(ik)
-    momx = aa*kk*cos(q_a(ia))
-    momy = aa*kk*sin(q_a(ia))
-!
-    sum_a  = sum_a  + aa*qq
-    sum_e  = sum_e  + ee*qq
-    sum_mx = sum_mx + momx*qq
-    sum_my = sum_my + momy*qq
-  end do
-end do
+call q_chkcons_cpp(xnl, nk, ndir, nkq, naq, q_delta, q_dk, q_k, q_sig, q_a, &
+&  sum_e, sum_a, sum_mx, sum_my)
 !
 call q_stack('-q_chklaw')
 !
@@ -1910,11 +1912,11 @@ end subroutine
 !>  according to Herterich and Hasselmann
 !>  and parameterisation from WAM model.
 !>
-!> @param[in]   n       Number of sigma-values.
-!> @param[in]   sigma   Number of directions.
-!> @param[in]   angle   N(nsig,nang) Action density.
-!> @param[in]   nsig    Sigma values.
-!> @param[in]   nang    Directions in (radians).
+!> @param[in]   n       N(nsig,nang) Action density.
+!> @param[in]   sigma   Sigma values.
+!> @param[in]   angle   Directions in (radians).
+!> @param[in]   nsig    Number of sigma-values.
+!> @param[in]   nang    Number of directions.
 !> @param[in]   depth   Depth (m).
 !> @param[in]   grav    Gravitational acceleration.
 !> @param[out]  q_dfac  Scale factor.
@@ -1944,6 +1946,7 @@ implicit none
 !                  Cosmetic changes
 !      13/08/2002  Upgrade to release 4.0
 !      23/09/2002  Mean wave number multiplied by 0.75
+!      01/12/2026  Computation moved to C++ (Q_DSCALE_CPP, xnl4v5_main.cpp)
 !
 !  1. Purpose:
 !
@@ -1979,11 +1982,16 @@ real, intent(out)    :: q_dfac        ! scale factor
 !
 !  6. Subroutines used
 !
-!     x_wnumb
-!     z_steps
-!     q_stack
+!     Q_STACK
+!     Q_DSCALE_CPP (C++, xnl4v5_main.cpp, declared in xnl4v5_main.h), with
+!     Z_WNUMB and Z_STEPS in C++
 !
 !  7. Remarks
+!
+!     Possible bugs (kept, see xnl4v5_main.h): at least two directions are
+!     needed; Z_STEPS leaves the steps undefined for two frequencies.
+!     The documentation of the arguments above (doxygen block) was shifted
+!     by one argument in the original code; the list in 3. is correct.
 !
 !  8. Structure
 !
@@ -1991,63 +1999,10 @@ real, intent(out)    :: q_dfac        ! scale factor
 !
 ! 10. Source code
 !------------------------------------------------------------------------------
-!     local variables
-!
-real w          ! radian frequency
-real kk         ! local wave number
-real sqkk       ! square root of local wave number
-real dnn        ! summation quantity
-real kms        ! mean wave number
-real kd         ! depth*mean wave number product
-real sum0       ! summation variable for total energy
-real sumk       ! summation variable for wave number
-real delta      ! directional step, in radians
-!
-integer isig    ! counter over sigma loop
-integer iang    ! counter over direction loop
-!
-! functions
-!!!real z_wnumb    ! function to compute wave number
-!
-! temporary data
-!
-real dsigma(nsig) ! step size of sigma array, used for integration
-!------------------------------------------------------------------------------
 !
 call q_stack('+q_dscale')
 !
-call z_steps(sigma,dsigma,nsig)   !  compute step size of sigma's
-delta = angle(2)-angle(1)         !  compute directional step (radians)
-!
-sum0 = 0.
-sumk = 0.
-!
-!  compute sums for total energy andwave number
-!
-do isig = 1,nsig
-  w    = sigma(isig)
-  kk   = z_wnumb(w,depth,grav)   ! compute wave number for given sigma,depth
-  sqkk = sqrt(kk)
-  do iang=1,nang
-    dnn  = n(isig,iang)*dsigma(isig)*delta
-    sum0 = sum0 + dnn
-    sumk = sumk + 1./sqkk*dnn
-  end do
-end do
-!
-!  compute mean wave number and scale factor based
-!  on the WAM approximation
-!
-if(sum0 > 0) then
-  kms = (sum0/sumk)**2
-  kd = max(0.5,0.75*kms*depth)
-  q_dfac = 1+5.5/kd*(1.-5./6.*kd)*exp(-5./4.*kd)
-!  pause
-else
-  kms = 0.
-  kd  = 0.
-  q_dfac = 1.
-end if
+q_dfac = q_dscale_cpp(n, sigma, angle, nsig, nang, depth, grav)
 !
 call q_stack('-q_dscale')
 !

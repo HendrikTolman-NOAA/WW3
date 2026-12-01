@@ -19,6 +19,8 @@ on:
       - 'model/src/xnl4v5_physics.h'
       - 'model/src/xnl4v5_grid.cpp'
       - 'model/src/xnl4v5_grid.h'
+      - 'model/src/xnl4v5_main.cpp'
+      - 'model/src/xnl4v5_main.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
   push:
@@ -31,6 +33,8 @@ on:
       - 'model/src/xnl4v5_physics.h'
       - 'model/src/xnl4v5_grid.cpp'
       - 'model/src/xnl4v5_grid.h'
+      - 'model/src/xnl4v5_main.cpp'
+      - 'model/src/xnl4v5_main.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
 
@@ -108,9 +112,10 @@ jobs:
           # create-nl2-test-variants step: IQTYPE 1 (deep water), and IQTYPE 3
           # (finite depth) at 15 m depth. A run with deliberately perturbed C++
           # NL2 code (T13 times 1.01 in the kernel, the coupling coefficient
-          # times 1.01 in the physics functions, or the locus factor Z times
-          # 1.01 in the grid computation) changed out_grd.ww3, out_pnt.ww3
-          # and tab49.ww3 in each test.
+          # times 1.01 in the physics functions, the locus factor Z times
+          # 1.01 in the grid computation, or the WAM depth scale factor times
+          # 1.01, ST4_WRT only) changed out_grd.ww3, out_pnt.ww3 and
+          # tab49.ww3 in each test.
           # name : work directory suffix, switch : -s option, input : -i option.
           - { test: ww3_ts1, name: ST4_WRT, switch: ST4_WRT }
           - { test: ww3_ts1, name: WRT1, switch: ST4_WRT, input: input_WRT1 }

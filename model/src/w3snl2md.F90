@@ -37,6 +37,7 @@ MODULE W3SNL2MD
   !/    25-Sep-2003 : Exact-NL version 5.0                ( version 3.05 )
   !/    24-Dec-2004 : Multiple model version.             ( version 3.06 )
   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
+  !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -55,6 +56,7 @@ MODULE W3SNL2MD
   !     ----------------------------------------------------------------
   !      W3SNL2    Subr. Public   Interface to Xnl calculation routines.
   !      INSNL2    Subr. Public   Initialization of Xnl routines.
+  !      W3SNL2M   Subr. Public   Print warnings and errors of Xnl.
   !     ----------------------------------------------------------------
   !
   !  4. Subroutines and functions used :
@@ -109,6 +111,7 @@ CONTAINS
     !/    25-Sep-2003 : Exact-NL version 5.0                ( version 3.05 )
     !/    24-Dec-2004 : Multiple model version.             ( version 3.06 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+    !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -233,6 +236,10 @@ CONTAINS
     CALL xnl_main ( A2, SIG(1:NK), TH, NK, NTH, DEPTH, IQTPE,       &
          S2, D2, IAPROC, IERR )
     !
+    ! Print warnings and errors of the Xnl library
+    !
+    CALL W3SNL2M ( 'W3SNL2' )
+    !
     IF ( IERR .EQ. 0 ) THEN
       !
       ! 3.  Pack results in proper format ---------------------------------- *
@@ -306,6 +313,7 @@ CONTAINS
     !/    25-Sep-2003 : Exact-NL version 5.0                ( version 3.05 )
     !/    24-Dec-2004 : Multiple model version.             ( version 3.06 )
     !/    01-Dec-2026 : Possible bug in direction units documented ( X.XX )
+    !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -398,6 +406,10 @@ CONTAINS
     CALL xnl_init ( SIG(1:NK), TH, NK, NTH, NLTAIL, XGRAV,          &
          DPTHNL, NDPTHS, IQTPE, IGRD, IAPROC, IERR )
     !
+    ! Print warnings and errors of the Xnl library
+    !
+    CALL W3SNL2M ( 'INSNL2' )
+    !
     IF ( IERR .NE. 0 ) THEN
       IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) IERR
       CALL EXTCDE ( 1 )
@@ -424,6 +436,110 @@ CONTAINS
     !/ End of INSNL2 ----------------------------------------------------- /
     !/
   END SUBROUTINE INSNL2
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Print the warnings and errors of the Xnl library.
+  !>
+  !> @details The Xnl library adds each warning and error to its message
+  !>  log when it occurs. This routine prints all messages in the log to
+  !>  NDSE, and clears the log. It is called after xnl_init (INSNL2) and
+  !>  xnl_main (W3SNL2). The calling routine stops the model after an
+  !>  error (non-zero return code). As for the other error output of
+  !>  W3SNL2 and INSNL2, the messages are printed on processor NAPERR only
+  !>  (the log is cleared on all processors).
+  !>
+  !> @param[in] ROUTINE  Name of the calling routine.
+  !>
+  !> @author H. L. Tolman  @date 01-Dec-2026
+  !>
+  SUBROUTINE W3SNL2M ( ROUTINE )
+    !/
+    !/                  +-----------------------------------+
+    !/                  | WAVEWATCH III           NOAA/NCEP |
+    !/                  |           H. L. Tolman            |
+    !/                  |                        FORTRAN 90 |
+    !/                  | Last update :         01-Dec-2026 |
+    !/                  +-----------------------------------+
+    !/
+    !/    01-Dec-2026 : Origination.                        ( version X.XX )
+    !/
+    !  1. Purpose :
+    !
+    !     Print the warnings and errors of the message log of the Xnl
+    !     library, and clear the log.
+    !
+    !  2. Method :
+    !
+    !     Read the messages with xnl_message_count, xnl_message_get and
+    !     xnl_message_line of module m_xnldata.
+    !
+    !  3. Parameters :
+    !
+    !     Parameter list
+    !     ----------------------------------------------------------------
+    !       ROUTINE   C*(*)  I   Name of the calling routine.
+    !     ----------------------------------------------------------------
+    !
+    !  4. Subroutines used :
+    !
+    !      Name      Type  Module   Description
+    !     ----------------------------------------------------------------
+    !      xnl_message_count  Func. m_xnldata Number of messages.
+    !      xnl_message_get    Subr. m_xnldata Get a message.
+    !      xnl_message_line   Subr. m_xnldata Get an additional line.
+    !      xnl_message_clear  Subr. m_xnldata Clear the message log.
+    !     ----------------------------------------------------------------
+    !
+    !  5. Called by :
+    !
+    !     W3SNL2, INSNL2
+    !
+    ! 10. Source code :
+    !
+    !/ ------------------------------------------------------------------- /
+    USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
+    USE m_xnldata, ONLY: xnl_message_count, xnl_message_get,        &
+         xnl_message_line, xnl_message_clear
+    !
+    IMPLICIT NONE
+    !
+    CHARACTER(LEN=*), INTENT(IN) :: ROUTINE
+    !
+    INTEGER                 :: IMSG, ILINE, ISEV, NLINES
+    CHARACTER(LEN=16)       :: NAME
+    CHARACTER(LEN=128)      :: TEXT, LINE
+    CHARACTER(LEN=256)      :: TRACE
+    !
+    DO IMSG=1, xnl_message_count()
+      CALL xnl_message_get ( IMSG, ISEV, NAME, TEXT, TRACE, NLINES )
+      IF ( IAPROC .EQ. NAPERR ) THEN
+        IF ( ISEV .EQ. 1 ) THEN
+          WRITE (NDSE,1000) ROUTINE, TRIM(NAME)
+        ELSE
+          WRITE (NDSE,1001) ROUTINE, TRIM(NAME)
+        END IF
+        IF ( LEN_TRIM(TEXT) .GT. 0 ) WRITE (NDSE,1002) TRIM(TEXT)
+        DO ILINE=1, NLINES
+          CALL xnl_message_line ( IMSG, ILINE, LINE )
+          WRITE (NDSE,1002) TRIM(LINE)
+        END DO
+        IF ( LEN_TRIM(TRACE) .GT. 0 ) WRITE (NDSE,1003) TRIM(TRACE)
+      END IF
+    END DO
+    CALL xnl_message_clear
+    !
+    RETURN
+    !
+    !     Format statements
+    !
+1000 FORMAT (/' *** WAVEWATCH III WARNING IN ',A,' (Xnl) : ',A)
+1001 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' (Xnl) : ',A)
+1002 FORMAT ( '     ',A)
+1003 FORMAT ( '     Xnl trace : ',A)
+    !/
+    !/ End of W3SNL2M ---------------------------------------------------- /
+    !/
+  END SUBROUTINE W3SNL2M
   !/
   !/ End of module W3SNL2MD -------------------------------------------- /
   !/

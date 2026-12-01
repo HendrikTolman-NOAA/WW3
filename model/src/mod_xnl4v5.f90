@@ -56,6 +56,11 @@ module m_xnldata
 !                 01/12/2026  Q_INIT in C++ (xnl4v5_init.cpp), BIND(C) types
 !                             XNL_INIT_SETTINGS and XNL_INIT_RESULT. EPS_K,
 !                             REL_K and Q_XK removed (never used)
+!                 01/12/2026  Message log for the host model (xnl4v5_messages.cpp):
+!                             each warning and error of Q_ERROR is added to the
+!                             log, which INSNL2 and W3SNL2 of WW3 print. STOP
+!                             after more than 10 warnings removed. DIAG set to
+!                             zero for a depth below Q_MINDEPTH
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char
 implicit none
@@ -352,6 +357,49 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
 !
+!  Message log of the Xnl library (xnl4v5_messages.cpp, declared in
+!  xnl4v5_messages.h). Q_ERROR adds the messages, the host model reads them
+!  with XNL_MESSAGE_COUNT, XNL_MESSAGE_GET and XNL_MESSAGE_LINE, and clears
+!  the log with XNL_MESSAGE_CLEAR
+!
+interface
+  subroutine xnl_message_add_cpp(severity, name, name_length, text,         &
+&   text_length, trace, trace_length) bind(c, name="xnl_message_add_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: severity, name_length, text_length, &
+&     trace_length
+    character(kind=c_char), intent(in) :: name(*), text(*), trace(*)
+  end subroutine xnl_message_add_cpp
+  subroutine xnl_message_line_cpp(line, line_length)                        &
+&   bind(c, name="xnl_message_line_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: line_length
+    character(kind=c_char), intent(in) :: line(*)
+  end subroutine xnl_message_line_cpp
+  integer(c_int) function xnl_message_count_cpp()                           &
+&   bind(c, name="xnl_message_count_cpp")
+    use, intrinsic :: iso_c_binding
+  end function xnl_message_count_cpp
+  integer(c_int) function xnl_message_get_cpp(index, severity, name,        &
+&   name_length, text, text_length, trace, trace_length)                    &
+&   bind(c, name="xnl_message_get_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: index, name_length, text_length,   &
+&     trace_length
+    integer(c_int), intent(out) :: severity
+    character(kind=c_char), intent(out) :: name(*), text(*), trace(*)
+  end function xnl_message_get_cpp
+  subroutine xnl_message_line_get_cpp(index, line_index, line, line_length) &
+&   bind(c, name="xnl_message_line_get_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: index, line_index, line_length
+    character(kind=c_char), intent(out) :: line(*)
+  end subroutine xnl_message_line_get_cpp
+  subroutine xnl_message_clear_cpp() bind(c, name="xnl_message_clear_cpp")
+    use, intrinsic :: iso_c_binding
+  end subroutine xnl_message_clear_cpp
+end interface
+!
 !  Input and scalar results of the C++ setup of the spectral grid
 !  (xnl4v5_init.cpp, structures XnlInitSettings and XnlInitResult in
 !  xnl4v5_init.h), used in Q_INIT
@@ -555,6 +603,81 @@ do i = 1, size(chars)
   text(i:i) = chars(i)
 end do
 end function xnl_chars
+!------------------------------------------------------------------------------
+!>
+!> @brief Number of messages (warnings and errors) in the message log.
+!>
+!> @returns Number of messages.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+integer function xnl_message_count()
+implicit none
+xnl_message_count = xnl_message_count_cpp()
+end function xnl_message_count
+!------------------------------------------------------------------------------
+!>
+!> @brief Get a message of the message log.
+!>
+!> @param[in]  index    Index of the message (1 to XNL_MESSAGE_COUNT()).
+!> @param[out] severity 1 warning, 2 error.
+!> @param[out] name     Name of the error.
+!> @param[out] text     Message.
+!> @param[out] trace    Trace of the Xnl routines.
+!> @param[out] nlines   Number of additional lines (XNL_MESSAGE_LINE).
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine xnl_message_get(index, severity, name, text, trace, nlines)
+implicit none
+integer, intent(in) :: index
+integer, intent(out) :: severity, nlines
+character(len=*), intent(out) :: name, text, trace
+nlines = xnl_message_get_cpp(index, severity, name, len(name), text,       &
+&  len(text), trace, len(trace))
+end subroutine xnl_message_get
+!------------------------------------------------------------------------------
+!>
+!> @brief Get an additional line of a message of the message log.
+!>
+!> @param[in]  index      Index of the message.
+!> @param[in]  line_index Index of the line (1 to NLINES of XNL_MESSAGE_GET).
+!> @param[out] line       The line.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine xnl_message_line(index, line_index, line)
+implicit none
+integer, intent(in) :: index, line_index
+character(len=*), intent(out) :: line
+call xnl_message_line_get_cpp(index, line_index, line, len(line))
+end subroutine xnl_message_line
+!------------------------------------------------------------------------------
+!>
+!> @brief Remove all messages from the message log.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine xnl_message_clear()
+implicit none
+call xnl_message_clear_cpp()
+end subroutine xnl_message_clear
+!------------------------------------------------------------------------------
+!>
+!> @brief Add an additional line to the last message of the message log.
+!>
+!> @details The line is not written to the error file; the callers write it
+!>  there as before.
+!>
+!> @param[in] line The line.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!>
+subroutine q_message_line(line)
+implicit none
+character(len=*), intent(in) :: line
+call xnl_message_line_cpp(line, len_trim(line))
+end subroutine q_message_line
 !----------------------------------------------------------------------------------
 
 !>  
@@ -706,6 +829,7 @@ real depmin       !< minimum water depth
 real dstep        !< directional step
 real dgap         !< directional gap between first and last direction
 type(xnl_config) :: config  !< settings for the C++ computation of KLOCUS
+character(len=80) line      !< additional line of a message
 !
 call q_setversion ! set version number
 !------------------------------------------------------------------------------
@@ -880,6 +1004,8 @@ do idepth=1,ndepth
   if(q_depth < q_mindepth) then
     call q_error('w','DEPTH','Invalid depth')
     write(luq_err,'(a,e12.5,f10.2)') 'Incorrect depth & minimum:',q_depth,q_mindepth
+    write(line,'(a,e12.5,f10.2)') 'Incorrect depth & minimum:',q_depth,q_mindepth
+    call q_message_line(line)
   else
     call q_init
     call q_ctrgrid(2,igrid)
@@ -958,6 +1084,7 @@ implicit none
 !     16/09/2002 Parameter IPROC included to take care of MPI processors
 !     27/09/2002 Description of input argument SIGMA corrected
 !     04/07/2025 Remove labelled statements
+!     01/12/2026 DIAG set to zero for a depth below Q_MINDEPTH
 !
 !  1. Purpose:
 !
@@ -1003,10 +1130,12 @@ integer, intent(out) :: ierr            ! error indicator
 !
 !  7. Remarks
 !
-!     Possible bug (kept, documented 01/12/2026, not tested): for a depth
-!     below Q_MINDEPTH, XNL is set to zero and a warning is given, but DIAG
-!     is not set, and IERR = 1 is overwritten at the end by IERR = IQ_ERR,
-!     which a warning does not increment, so that IERR = 0 is returned.
+!     For a depth below Q_MINDEPTH, XNL and DIAG are set to zero and a
+!     warning is given (DIAG was undefined before 01/12/2026). Possible bug
+!     (kept, not tested): IERR = 1 is overwritten at the end by IERR =
+!     IQ_ERR, which a warning does not increment, so that IERR = 0 is
+!     returned. The warning is reported to the host model through the
+!     message log.
 !
 !  8. Structure
 !
@@ -1056,6 +1185,7 @@ if(iquad==1 .or. iquad==2) q_depth=1000.
 !
 if(q_depth < q_mindepth) then
   xnl = 0.
+  diag = 0.          ! 01/12/2026: DIAG set to zero, was undefined
   call q_error('w','DEPTH','Zero transfer returned')
   ierr = 1
 else
@@ -1361,6 +1491,7 @@ implicit none
 type(xnl_config) :: config                 ! settings
 type(xnl_config_message) :: messages(40)   ! errors found
 integer nmsg, imsg                         ! number of errors, counter
+character(len=80) line                     ! additional line of a message
 !
 call q_stack('+Q_CHKCONFIG')
 !
@@ -1375,8 +1506,12 @@ do imsg = 1, nmsg
   case(1)
     write(luq_err,'(1x,a,2i4)') trim(xnl_chars(messages(imsg)%extra)), &
 &     messages(imsg)%values(1:messages(imsg)%num_values)
+    write(line,'(1x,a,2i4)') trim(xnl_chars(messages(imsg)%extra)), &
+&     messages(imsg)%values(1:messages(imsg)%num_values)
+    call q_message_line(line)
   case(2)
     write(luq_err,'(a)') trim(xnl_chars(messages(imsg)%extra))
+    call q_message_line(xnl_chars(messages(imsg)%extra))
   end select
 end do
 !
@@ -1664,6 +1799,7 @@ integer, intent(out) :: igrid
 !
 integer iaz,ikz,jaz,jkz                ! counters for checking header of BQF file
 integer iz_geom,iz_disp,iz_cple        ! values as read in BQF file
+character(len=80) line                 ! additional line of a message
 integer naz                            ! number of directions in BQF file
 integer nkz                            ! number of wave numbers in BQF file
 integer idep,jdep                      ! coding for depth in BQF file
@@ -1724,6 +1860,8 @@ elseif(iq_disp==2) then
 else
   call q_error('e','DISPER','Incorrect value for IQ_DISP')
   write(luq_err,'(a,i4)') 'IQ_DISP=',iq_disp
+  write(line,'(a,i4)') 'IQ_DISP=',iq_disp
+  call q_message_line(line)
   call q_stack('-q_ctrgrid')
   return
 end if
@@ -1781,6 +1919,7 @@ if(luq_bqf > 0 .and. iuerr ==0) then
   if(ierr/=0) then
     call q_error('w','READBQF','Read error for header in BQF file')
     write(luq_err,'(a)') 'BQF file deleted'
+    call q_message_line('BQF file deleted')
     call z_fileio(bqname,'DU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
     igrid = 3
     lq_grid = .true.
@@ -2102,6 +2241,9 @@ implicit none
 !     0.03  24/09/1999   Full message read from file Q_ERROR.TXT
 !                        input argument ERR_NAME added
 !     0.04  13/10/1999   Reading of multiple lines in Q_ERROR.TXT file
+!           01/12/2026   Message added to the message log of the host model
+!                        (xnl4v5_messages.cpp); STOP after more than 10
+!                        warnings removed
 !     0.05  26/11/1999   Layout modified
 !     0.06  30/11/1999   Extra output added, also to screen
 !     4.01  08/08/2002   Upgrade to release 4
@@ -2146,6 +2288,7 @@ integer iutxt           ! unit number for text file
 integer iuerr           ! indicator for error
 integer j_stack         ! counter in printing stack
 integer ispace          ! indicates that first character of line is space
+character(len=256) trace ! trace of routines for the message log
 !
 call z_fileio(trim(qbase)//'.err','UF',iufind,luq_err,iuerr)   ! error messages
 !
@@ -2174,6 +2317,24 @@ elseif(index('eE',err_type) > 0) then
   write(luq_err,'(a,a)')  'Name of error:',trim(err_name)
   write(*,'(1x,a,i4)') 'Terminating error:',iq_err
   write(*,'(1x,a,a)')  'Name of error:',trim(err_name)
+end if
+!
+!  add the message to the message log for the host model
+!
+trace = ' '
+do j_stack=1,iq_stack
+  if(j_stack == 1) then
+    trace = trim(cstack(j_stack))
+  else
+    trace = trim(trace)//' > '//trim(cstack(j_stack))
+  end if
+end do
+if(index('wW',err_type) > 0) then
+  call xnl_message_add_cpp(1, err_name, len_trim(err_name), err_msg,      &
+&   len_trim(err_msg), trace, len_trim(trace))
+else
+  call xnl_message_add_cpp(2, err_name, len_trim(err_name), err_msg,      &
+&   len_trim(err_msg), trace, len_trim(trace))
 end if
 !
 !  search explanation of error message in the file
@@ -2255,7 +2416,8 @@ end do
 !
 write(luq_err,*)
 !
-if(iq_warn > 10) stop 'Too many warnings'
+!  the STOP after more than 10 warnings is removed (01/12/2026), the warnings
+!  are reported to the host model through the message log
 !
 return
 end subroutine
@@ -2594,6 +2756,7 @@ logical failed   ! indicates if the calculation failed
 type(xnl_grid_settings) :: settings   ! settings of Q_MAKEGRID_CPP
 type(xnl_grid_status)   :: status     ! result of Q_MAKEGRID_CPP
 !
+character(len=80) line                ! additional line of a message
 character(len=7), parameter :: intp_name(7) = (/ 'x_loc  ', 'y_loc  ', &
 &  'x_loc  ', 'y_loc  ', 's_loc  ', 'jac_loc', 'cp_loc ' /)
 !-------------------------------------------------------------------------------
@@ -2668,14 +2831,23 @@ case(3)
   call q_stack('+q_cmplocus')
   call q_error('e','LOCUS','Severe problem in POLAR2')
   write(luq_err,'(a)') 'Q_CMPLOCUS: ratio > 1.5'
+  call q_message_line('Q_CMPLOCUS: ratio > 1.5')
   call q_stack('-q_cmplocus')
 case(4)
   call q_stack('+q_modify')
   do i=1,7
     if(status%intp(i) > 0) write(luq_err,*) 'Z_INTP1 '//trim(intp_name(i))//', ierr=',status%intp(i)
   end do
+  ! possible bug (kept): the error is counted twice, here and in Q_ERROR,
+  ! as in the former Q_MODIFY
   iq_err = iq_err + 1
   call q_error('e','INTER','Problem in interpolation process')
+  do i=1,7
+    if(status%intp(i) > 0) then
+      write(line,*) 'Z_INTP1 '//trim(intp_name(i))//', ierr=',status%intp(i)
+      call q_message_line(line)
+    end if
+  end do
   call q_stack('-q_modify')
 case(6)
   call q_error('e','MEMORY','Number of points on locus larger than KLOCUS')
@@ -2867,6 +3039,7 @@ character(len=10) cpar     ! character parameter
 real rpar                  ! real parameter
 type(xnl_config) :: config ! settings, for the C++ code
 integer icpp               ! return code of the C++ code
+character(len=80) line     ! additional line of a message
 !--------------------------------------------------------------------------------
 !
 call q_stack('+q_setconfig')
@@ -2881,6 +3054,8 @@ if(icpp /= 0) then
   if(iq_screen>0) write(iscreen,'(a,i4)') 'Q_SETCONFIG: iquad=',iquad
   call q_error('e','IQUAD','No valid value of iquad has been given, default settings')
   write(luq_err,'(a,i4)') 'Q_SETCONFIG: Value of IQUAD:',iquad
+  write(line,'(a,i4)') 'Q_SETCONFIG: Value of IQUAD:',iquad
+  call q_message_line(line)
   call q_stack('-q_setconfig')
   return
 end if
@@ -3311,6 +3486,7 @@ elseif(mod_task(1:1) == '-') then
   else
     write(luq_err,'(a)') 'Module name:',mod_name
     call q_error('e','STACKNAME',' ')
+    call q_message_line('Module name: '//trim(mod_name))
     return
   end if
 else

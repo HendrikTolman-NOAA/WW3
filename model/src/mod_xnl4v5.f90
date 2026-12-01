@@ -1512,6 +1512,8 @@ implicit none
 !     13/09/2003  When BFQ incorrupt, it is deleted and a new one is created
 !                 Bug fixed in setting of s_depth  when iq_disp==1
 !     04/07/2025  Remove labelled statements
+!     01/12/2026  Possible bugs in the check of an existing BQF file documented
+!                 (see Remarks)
 !
 !  1. Purpose:
 !
@@ -1546,6 +1548,26 @@ integer, intent(out) :: igrid
 !
 !     The maximum number of points on the locus, as stored in the BQF file
 !     is read from the header and stored in the variable NLOCUS
+!
+!     Possible bugs in the check of an existing BQF file (kept as in WW3,
+!     documented 01/12/2026, not tested):
+!     - The header (Q_HEADER) contains NAQ, NKQ, NLOCUS0, IQ_GRID, IQ_GEOM,
+!       IQ_DISP, IQ_CPLE, IQ_LOCUS and IQ_INTERP only. The other settings
+!       that change the grid are not checked: IQ_LUMP, IQ_GAULEG, IQ_MOD,
+!       IQ_COMPACT, IQ_SYM, the spectral tail (QK_TAIL, from PFTAIL in
+!       XNL_INIT, used in the tail factors of QUAD_ZZ) and the gravity
+!       (Q_GRAV). After a change of these settings, an existing BQF file
+!       with the same name is reused.
+!     - If such a change also changes the size of the QUAD arrays (KLOCUS,
+!       with IQ_LUMP or IQ_GAULEG), the arrays are read without a check of
+!       IOSTAT, so that a read error stops the program, and a too large
+!       record is read only in part.
+!     - The radian frequencies are compared with an absolute tolerance of
+!       0.01 rad/s, so that grids with nearly equal frequencies are not
+!       distinguished.
+!     - Q_MAKEGRID writes IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
+!       is read here as IZ_CPLE. The values are not used (IQ_GEOM, IQ_DISP
+!       and IQ_CPLE are checked through the header).
 !
 !  8. Structure
 !
@@ -1694,6 +1716,8 @@ if(luq_bqf > 0 .and. iuerr ==0) then
 !
   lq_grid = .false.
   igrid   = 0
+  ! possible bug: the header does not contain all settings of the grid
+  ! (see Remarks)
   read(luq_bqf,iostat=ierr) r_header
   if(ierr/=0) then
     call q_error('w','READBQF','Read error for header in BQF file')
@@ -1847,6 +1871,7 @@ else
   if(iq_prt >= 1)    write(luq_prt,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
   if(iq_log >= 1)    write(luq_log,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
 !
+  ! possible bug: the QUAD arrays are read without IOSTAT (see Remarks)
   read(luq_bqf) quad_nloc
   read(luq_bqf) quad_ik2
   read(luq_bqf) quad_ia2
@@ -2738,6 +2763,7 @@ if (.not. failed) then
   write(luq_bqf) naq,nkq
   write(luq_bqf) q_sig
   write(luq_bqf) q_ad
+  ! possible bug: the third value is read as IQ_CPLE in Q_CTRGRID (not used)
   write(luq_bqf) iq_geom,iq_disp,iq_geom
   write(luq_bqf) q_depth
   !

@@ -21,7 +21,9 @@
  * functions are used in the computation of the interaction grid (loci of
  * resonant wavenumbers, xnl4v5_grid.cpp):
  * - Dispersion relation (X_DISPER) and wavenumber (Z_WNUMB) and group
- *   velocity (Z_CMPCG) from the radian frequency, also used by the kernel.
+ *   velocity (Z_CMPCG) from the radian frequency, also used by the kernel,
+ *   and the bandwidths of a discretization (Z_STEPS), used by Q_INIT and
+ *   Q_DSCALE.
  * - Locus functions, whose zeros define the locus of k2 for given k1 and k3:
  *   along the symmetry axis (X_LOCUS1), perpendicular to it (X_LOCUS2), in
  *   the wavenumber plane (X_FLOCUS), and the direction of the locus in polar
@@ -48,6 +50,8 @@
  * - X_CPLE returns an undefined value for IQ_CPLE = 3 and 4 in the Fortran
  *   code (no coefficient for these values, while Q_CHKCONFIG accepts 3). The
  *   C++ code returns zero.
+ * - Z_STEPS leaves the steps undefined for two points in the Fortran code.
+ *   The C++ code uses zero. This does not occur for the spectral grids of WW3.
  * - X_COSK returns an undefined value for IQ_DISP other than 1 and 2 in the
  *   Fortran code. This cannot occur (Q_CHKCONFIG requires 1 or 2). The C++
  *   code uses zero before the limitation to [-1, 1].
@@ -75,13 +79,17 @@
  * @author Code Heritage: Translated from the Xnl library by Gerbrant Ph. van
  * Vledder: mod_xnl4v5.f90 (X_DISPER, X_COSK, X_FLOCUS, X_LOCUS1, X_LOCUS2,
  * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH) and serv_xnl4v5.f90 (Z_WNUMB,
- * Z_CMPCG), as included in WAVEWATCH III (WW3) for the NL2 source term.
+ * Z_CMPCG, Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source
+ * term.
  * @date Initial: 2026-11-26
  * @date Last update: 2026-12-01
  */
 
 #ifndef XNL4V5_PHYSICS_H
 #define XNL4V5_PHYSICS_H
+
+// System
+#include <span>
 
 namespace xnl4v5 {
 
@@ -136,6 +144,22 @@ struct LocusParameters {
  */
 [[nodiscard]] float compute_z_cmpcg(float radian_frequency, float depth,
                                     float gravity) noexcept;
+
+// --- compute_z_steps --------------------------------------------------------
+/**
+ * @brief Bandwidths of a discretization (Z_STEPS).
+ * @details Kept as in the WW3 code (please review): for two points, the
+ * Fortran steps are undefined; the C++ code returns zero steps (see
+ * xnl4v5_physics.cpp).
+ * @param x The points.
+ * @param[out] dx The steps (same size as x, zero on input).
+ * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
+ * (AI Persona) and Hendrik L. Tolman (C++ translation)
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-01
+ * @date Last update: 2026-12-01
+ */
+void compute_z_steps(std::span<const float> x, std::span<float> dx) noexcept;
 
 // --- compute_x_disper -------------------------------------------------------
 /**

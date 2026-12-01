@@ -30,9 +30,10 @@
  *   momentum, which should be zero. They are only written to the print file.
  *
  * Kept as in the WW3 code (please review, see xnl4v5_main.cpp for details):
- * - Z_STEPS leaves the steps undefined for two points (the first and last
- *   step are copied from the second step, which is not computed). The C++
- *   code uses zero. This does not occur for the spectral grids of WW3.
+ * - Z_STEPS (now in xnl4v5_physics.cpp) leaves the steps undefined for two
+ *   points (the first and last step are copied from the second step, which
+ *   is not computed). The C++ code uses zero. This does not occur for the
+ *   spectral grids of WW3.
  * - Q_CHKCONS loops over the module dimensions NKQ and NAQ instead of its
  *   arguments NK and NDIR. These are equal in the Xnl library (Q_INIT and
  *   XNL_INIT), so that this has no effect. Q_CHKCONS also enters and leaves

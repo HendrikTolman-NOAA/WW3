@@ -53,6 +53,9 @@ module m_xnldata
 !                             Settings IQ_INTEG, IQ_INTERP, IQ_T13, IQ_TRF and
 !                             IQ_XDIA removed (never used); bug fixed in the
 !                             check of IQ_INTEG (tested IQ_MAKE > 3)
+!                 01/12/2026  Q_INIT in C++ (xnl4v5_init.cpp), BIND(C) types
+!                             XNL_INIT_SETTINGS and XNL_INIT_RESULT. EPS_K,
+!                             REL_K and Q_XK removed (never used)
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char
 implicit none
@@ -252,7 +255,6 @@ real, allocatable :: quad_zz  (:,:,:)    !< compound product of cple*ds*sym/jac
 !
 real, allocatable :: dt13(:)    !< increment along locus
 !
-real, allocatable :: q_xk(:)    !< extended wave number array starting at index 0
 real, allocatable :: q_sk(:)    !< step size of extended wave number array
 real sk_max                     !< maximum wave number in extended array
 !
@@ -278,8 +280,6 @@ real q_mindepth                     !< minimum water depth, set in XNL_INIT, use
 real q_scale                        !< additional scale factor resulting from SEARCH for neasrest grid
 !
 real eps_q                          !< absolute accuracy for check of Q
-real eps_k                          !< absolute accuracy for equality check of k
-real rel_k                          !< relative accuracy for equality check of k
 !
 integer iq_stack                    !< Sequence number of stack with subroutine calls
 character(len=21) cstack(mq_stack)  !< Stack with module names
@@ -351,6 +351,34 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nztot2       ! total number of points on the loci
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
+!
+!  Input and scalar results of the C++ setup of the spectral grid
+!  (xnl4v5_init.cpp, structures XnlInitSettings and XnlInitResult in
+!  xnl4v5_init.h), used in Q_INIT
+!
+type, bind(c) :: xnl_init_settings
+  integer(c_int) :: nkq, naq, iq_grid
+  real(c_float) :: qf_tail, fqmin, fqmax, q_depth, q_grav, q_dird1, q_dird2, &
+&   pi, dera, q_delta_in
+end type xnl_init_settings
+!
+type, bind(c) :: xnl_init_result
+  integer(c_int) :: iaref, iaq1, iaq2, iag1, iag2, iamax, ncirc
+  real(c_float) :: qk_tail, eps_q, sk_max, wk_max, q_ffac, kqmin, kqmax,     &
+&   q_kfac, q_sector, q_deltad, q_ang1, q_ang2, q_delta
+end type xnl_init_result
+!
+interface
+  subroutine q_init_cpp(settings, q_f, q_sig, q_k, q_kpow, q_cg, q_sk, q_df, &
+&   q_dsig, q_dk, q_ad, q_a, result) bind(c, name="q_init_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_init_settings, xnl_init_result
+    type(xnl_init_settings), intent(in) :: settings
+    real(c_float), intent(out) :: q_f(*), q_sig(*), q_k(*), q_kpow(*),       &
+&     q_cg(*), q_sk(*), q_df(*), q_dsig(*), q_dk(*), q_ad(*), q_a(*)
+    type(xnl_init_result), intent(out) :: result
+  end subroutine q_init_cpp
+end interface
 !
 !  Settings of the Xnl library and messages of their check, for the C++
 !  configuration (xnl4v5_config.cpp, structures XnlConfig and
@@ -1183,7 +1211,6 @@ mlocus = 1.3*nlocus0
 if(iq_log >=1) write(luq_log,'(a,4i4)') &
 &  'Q_ALLOCATE:  mkq maq mlocus klocus:',mkq,maq,mlocus,klocus
 !
-if (allocated (q_xk)) deallocate (q_xk)  ; allocate(q_xk(0:nkq))
 if (allocated (q_sk)) deallocate (q_sk)  ; allocate(q_sk(0:nkq))
 !
 if (allocated (quad_nloc)) deallocate (quad_nloc) ;  allocate (quad_nloc(mkq,maq))
@@ -2265,7 +2292,6 @@ subroutine q_init
 ! do not use m_xnldata
 use m_fileio
 use m_constants
-use serv_xnl4v5
 implicit none
 !--------------------------------------------------------------------------------
 !  0. Update history
@@ -2282,6 +2308,8 @@ implicit none
 !     11/09/2002 Call of Q_ALOC moved to higher level, viz. XNL_INIT
 !                q_kpow initialized
 !     25/09/2002 User defined directions used in the case of a sector grid
+!     01/12/2026 Computation moved to C++ (Q_INIT_CPP, xnl4v5_init.cpp),
+!                print output kept here; EPS_K, REL_K and Q_XK removed
 !
 !  1. Purpose:
 !
@@ -2315,11 +2343,16 @@ implicit none
 !  6. Subroutines used
 !
 !     Q_STACK
-!     Z_CMPCG
-!     Z_STEPS
-!     Z_WNUMB
+!     Q_INIT_CPP (C++, xnl4v5_init.cpp, declared in xnl4v5_init.h), with
+!     Z_CMPCG, Z_STEPS and Z_WNUMB in C++
 !
 !  7. Remarks
+!
+!     Possible bugs kept (see xnl4v5_init.h): for the full circle the first
+!     direction is 0 degrees (direction offsets of WW3 are ignored), and
+!     Q_ANG2 is computed from Q_DELTA in radians of the previous call; for
+!     sector grids the directions of the host model are expected in degrees,
+!     while WW3 passes radians; the step above the grid is SK_MAX = 50.
 !
 !  8. Structure
 !
@@ -2332,19 +2365,54 @@ implicit none
 !     Local variables
 !
 integer iaq,ikq    ! counters for loops over directions and wave numbers
-real ff            ! frequency
-!!!real z_wnumb       ! service function to compute wave number
+type(xnl_init_settings) :: settings  ! input of Q_INIT_CPP
+type(xnl_init_result)   :: result    ! scalar results of Q_INIT_CPP
 !
 !------------------------------------------------------------------------------
 !
 call q_stack('+q_init')
 !
-! set general settings
+!  compute spectral grid in C++
 !
-! convert power of E(f) f^qf_tail to power of N(k) k^qk_tail
-! See Note 13 of G.Ph. van Vledder
+settings%nkq        = nkq
+settings%naq        = naq
+settings%iq_grid    = iq_grid
+settings%qf_tail    = qf_tail
+settings%fqmin      = fqmin
+settings%fqmax      = fqmax
+settings%q_depth    = q_depth
+settings%q_grav     = q_grav
+settings%q_dird1    = q_dird1
+settings%q_dird2    = q_dird2
+settings%pi         = pi
+settings%dera       = dera
+settings%q_delta_in = q_delta
 !
-qk_tail = (qf_tail-2.)/2. ! power of spectral tail, of N(k)
+call q_init_cpp(settings, q_f, q_sig, q_k, q_kpow, q_cg, q_sk, q_df, q_dsig, &
+&  q_dk, q_ad, q_a, result)
+!
+qk_tail  = result%qk_tail
+eps_q    = result%eps_q
+sk_max   = result%sk_max
+wk_max   = result%wk_max
+q_ffac   = result%q_ffac
+kqmin    = result%kqmin
+kqmax    = result%kqmax
+q_kfac   = result%q_kfac
+iaref    = result%iaref
+iaq1     = result%iaq1
+iaq2     = result%iaq2
+q_sector = result%q_sector
+q_deltad = result%q_deltad
+q_ang1   = result%q_ang1
+q_ang2   = result%q_ang2
+q_delta  = result%q_delta
+ncirc    = result%ncirc
+iag1     = result%iag1
+iag2     = result%iag2
+iamax    = result%iamax
+!
+!  print output, as before
 !
 if(iq_prt >=2) then
   write(luq_prt,*)
@@ -2352,74 +2420,16 @@ if(iq_prt >=2) then
   write(luq_prt,'(a,f6.1)') 'Q_INIT:  N(k)_tail: ',qk_tail
 end if
 !
-! set absolute and relative accuracies
-!
-eps_q   = 0.001           ! absolute accuracy for check of q==0
-eps_k   = 1.e-5           ! absolute accuracy for equality check of k
-rel_k   = 0.001           ! relative accuracy for equality check of k
-!
-sk_max = 50.              ! set maximum waver number
-wk_max = real(nkq+0.9999) ! set maximum wave number index
-!
-! compute frequency and wave number grid
-! assume that frequencies are always geometrically spaced,
-! in the case of deep water this also holds for the wave numbers
-!
-q_ffac = (fqmax/fqmin)**real(1./(nkq-1.))         ! geometric spacing factor of frequencies
-!
-ff = fqmin                                        ! set minimum frequency
-!
 if(iq_prt>=2) then
   write(luq_prt,*)
   write(luq_prt,'(a)') 'Basic wave numbers, frequencies'
-end if
-!
-do ikq=1,nkq                                       ! Generate wave number dependent variables
-  q_f(ikq)    = ff                                 ! Frequency
-  q_sig(ikq)  = ff*2.*pi                           ! Radian frequency
-  q_k(ikq)    = z_wnumb(q_sig(ikq),q_depth,q_grav) ! compute wave number
-  q_kpow(ikq) = (q_k(1)/q_k(ikq))**7.5             ! used in filtering
-  ff          = ff*q_ffac                          ! Increase frequency
-!
-  call z_cmpcg(q_sig(ikq),q_depth,q_grav,q_cg(ikq))
-  if(iq_prt >= 2) then
+  do ikq=1,nkq
     write(luq_prt,'(a,i4,3f10.5,e12.4)') 'Q_INIT: ikq f sigma k k^p:', &
 &    ikq,q_f(ikq),q_sig(ikq),q_k(ikq),q_kpow(ikq)
-  end if
-end do
-!
-! compute characteristics of extended k-array
-!
-if(iq_prt>=2) then
+  end do
   write(luq_prt,*)
   write(luq_prt,'(a)') 'Extended wave numbers and spacing'
 end if
-!
-do ikq=0,nkq
-  if(ikq==0) then
-    q_xk(ikq) = 0.
-    q_sk(ikq) = q_k(1)
-  elseif(ikq==nkq) then
-    q_xk(ikq) = q_k(ikq)
-    q_sk(ikq) = sk_max
-  else
-    q_xk(ikq) = q_k(ikq)
-    q_sk(ikq) = q_k(ikq+1) - q_k(ikq)
-  end if
-!
-end do
-!
-!
-kqmin = q_k(1)
-kqmax = q_k(nkq)
-q_kfac = (kqmax/kqmin)**real(1./(nkq-1))  ! this value makes only sense in the
-                                          ! case of deep water, IQ_DISP==1
-!
-! compute step size of frequency grids and wave number grid
-!
-call z_steps(q_f,  q_df,  nkq)           ! step size of frequencies
-call z_steps(q_sig,q_dsig,nkq)           ! step size of radian frequencies
-call z_steps(q_k,  q_dk,  nkq)           ! step size of wave numbers
 !
 if(iq_prt >= 2) then
   write(luq_prt,*)
@@ -2440,56 +2450,15 @@ if(iq_prt >= 2) then
   end do
 end if
 !
-! =============== D I R E C T I O N S ===============================================
-!
-! the directions in the array ANGLE are running from 1 to NAQ
-! for a sector definition the middle direction has index IAREF
-!
-!  compute index IAREF of middle wave direction for sector grids
-!
-if(iq_grid ==1 .or. iq_grid==2) then
-  iaref = (naq/2)+1
-elseif(iq_grid==3) then
-  iaref = 1
-end if
-!
 if(iq_prt >= 2) write(luq_prt,'(a,i4)') &
 &  'Q_INIT: Index of first direction for reference:',iaref
-!
-!  set loops indices
-!
-if(iq_grid==1) then    ! symmetric sector
-  iaq1 = iaref
-  iaq2 = naq
-!
-! non-symmetric sector and full circle
-!
-elseif(iq_grid==2 .or. iq_grid==3) then
-  iaq1 = 1
-  iaq2 = naq
-end if
 !
 if(iq_prt >= 2) write(luq_prt,'(a,2i4)') &
 &  'Q_INIT: Range of indices for loop over directions:',iaq1,iaq2
 !
-!  generate directions, given in degrees
-!
-q_sector = 0.5*(abs(q_dird1) + abs(q_dird2))
-!
-if(iq_grid==1 .or. iq_grid==2) then    ! define symmetric sector
-  q_deltad = 2.*q_sector/real(naq-1.)  ! delta in degrees
-  q_ang1 = -q_sector                   ! degrees
-  q_ang2 =  q_sector                   ! degrees
+if(iq_grid==1 .or. iq_grid==2) then
   if(iq_prt>0) write(luq_prt,'(a)') 'Q_INIT: take care of q_dird1 and check if sector is OK'
-!
-elseif(iq_grid==3) then                ! full sector
-  q_deltad = 360./real(naq)            ! degrees
-  q_ang1 = 0                           ! degrees
-  q_ang2 = 360.-q_delta                ! degrees
 end if
-!
-q_delta = q_deltad*dera                ! directional step in radians
-ncirc   = 2.00001*pi/q_delta           ! number of directions on circle
 !
 if(iq_prt >= 2) then
   write(luq_prt,'(a,3f10.3)')     'Q_INIT: d(1),d(n),dsector:',q_dird1,q_dird2,q_sector
@@ -2497,34 +2466,12 @@ if(iq_prt >= 2) then
   write(luq_prt,'(a,2f8.2,i4,a)') 'Q_INIT: ang1 ang2 nang   :',q_ang1,q_ang2,naq,' degrees'
   write(luq_prt,'(a,i4)')         'Q_INIT: #Angles on circle:',ncirc
   write(luq_prt,*)
-end if
 !
-!  generate directions arrays, given in degrees and radians
-!
-do iaq=1,naq
-  q_ad(iaq) = q_ang1 + q_deltad*(iaq-1.)
-  q_a(iaq)  = q_ad(iaq)*dera
-  if(iq_prt >= 2) then
+  do iaq=1,naq
     write(luq_prt,'(a,i4,f10.4,f10.2)') 'Q_INIT: iaq q_a q_ad:',iaq,q_a(iaq),q_ad(iaq)
     if(iaq==naq) write(luq_prt,*)
-  end if
-end do
-!
-!  set loop indices for generation of grid
-!  for sector grids and circle grids
-!
-if(iq_grid==1 .or. iq_grid==2) then
-  iag1  = iaref
-  iag2  = naq
-!
-!  circle grid
-!
-elseif(iq_grid==3) then
-  iag1 = 1
-  iag2 = naq/2+1
+  end do
 end if
-!
-iamax = iag2-iag1+1
 !-------------------------------------------------------------------------
 !
 !

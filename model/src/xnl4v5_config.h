@@ -47,6 +47,13 @@
  * - The keys DEPTH and SECTOR are read, but their values are overwritten
  *   before use (by the depths of XNL_INIT, and by the directions in Q_INIT).
  *   SECTOR is only checked.
+ * - Possible bug in WW3 (w3gridmd.F90, READNL), outside the Xnl library: the
+ *   depths of namelist ANL2 are copied to DPTHNL only if reading the namelist
+ *   fails, so that the depths given by the user are discarded. The depths
+ *   passed to XNL_INIT for IQTYPE = 3 are therefore always the WW3 defaults
+ *   (NDEPTH depths, geometric from 640 m to 10 m). Together with the key
+ *   DEPTH, which has no effect, the user cannot set the depths of the
+ *   interaction grids. To be addressed in WAVEWATCH IV.
  * - The keys TEST, TRACE and SCREEN no longer produce output inside the
  *   computations that were translated to C++.
  * - Unknown keys are ignored without a message. GEOM = 1 is changed to 0
@@ -134,7 +141,7 @@ struct XnlConfig {
   float qf_dmax;  ///< Maximum direction difference in the filter (F_DMAX).
   float qf_frac;  ///< Fraction of the maximum density (F_FRAC).
   float q_sector; ///< Half width of a sector grid in degrees (SECTOR).
-  float q_depth;  ///< Water depth (DEPTH).
+  float q_depth;  ///< Water depth (DEPTH, overwritten; see ANL2 note).
   float q_dstep;  ///< Depth step of the BQF file names (DSTEP).
   float fqmin;    ///< Lowest frequency in Hz (FMIN).
   float fqmax;    ///< Highest frequency in Hz (FMAX).

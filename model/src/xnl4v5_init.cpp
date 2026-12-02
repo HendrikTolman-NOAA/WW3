@@ -7,8 +7,8 @@
  * @brief Implementation of the setup of the spectral grid of the Xnl library
  * for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of Q_INIT of the Xnl library by G. Ph. van
- * Vledder, with a C-compatible interface called from Q_INIT in
- * mod_xnl4v5.f90. Sixth stage of the translation of the Xnl library, which
+ * Vledder, called from Xnl::init_grid (xnl4v5_control.cpp). Sixth stage of
+ * the translation of the Xnl library, which
  * is kept as a separate library (namespace xnl4v5, CMake target
  * xnl4v5_lib). The method, the changes from the Fortran code, and the parts
  * of the WW3 code that are kept for review are described in xnl4v5_init.h.
@@ -44,7 +44,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_INIT), as included in WAVEWATCH III (WW3) for
  * the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 // Local
@@ -251,53 +251,3 @@ XnlInitResult compute_q_init(const XnlInitSettings &settings,
 }
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_init_cpp -------------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_init (Q_INIT).
- * @param[in] settings Input (XNL_INIT_SETTINGS).
- * @param[out] q_f Frequencies (size nkq).
- * @param[out] q_sig Radian frequencies (size nkq).
- * @param[out] q_k Wavenumbers (size nkq).
- * @param[out] q_kpow Filter powers (size nkq).
- * @param[out] q_cg Group velocities (size nkq).
- * @param[out] q_sk Steps above the wavenumbers (size nkq + 1, from index 0).
- * @param[out] q_df Frequency bandwidths (size nkq).
- * @param[out] q_dsig Radian frequency bandwidths (size nkq).
- * @param[out] q_dk Wavenumber bandwidths (size nkq).
- * @param[out] q_ad Directions in degrees (size naq).
- * @param[out] q_a Directions in radians (size naq).
- * @param[out] result Scalar results (XNL_INIT_RESULT).
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-void q_init_cpp(const XnlInitSettings *const settings, float *const q_f,
-                float *const q_sig, float *const q_k, float *const q_kpow,
-                float *const q_cg, float *const q_sk, float *const q_df,
-                float *const q_dsig, float *const q_dk, float *const q_ad,
-                float *const q_a, XnlInitResult *const result) noexcept {
-  const auto nkq = static_cast<std::size_t>(settings->nkq);
-  const auto naq = static_cast<std::size_t>(settings->naq);
-  const xnl4v5::InitArrays arrays{
-      .frequency = std::span<float>(q_f, nkq),
-      .radian_frequency = std::span<float>(q_sig, nkq),
-      .wavenumber = std::span<float>(q_k, nkq),
-      .filter_power = std::span<float>(q_kpow, nkq),
-      .group_velocity = std::span<float>(q_cg, nkq),
-      .step_above = std::span<float>(q_sk, nkq + 1U),
-      .frequency_step = std::span<float>(q_df, nkq),
-      .radian_frequency_step = std::span<float>(q_dsig, nkq),
-      .wavenumber_step = std::span<float>(q_dk, nkq),
-      .direction_deg = std::span<float>(q_ad, naq),
-      .direction = std::span<float>(q_a, naq),
-  };
-  *result = xnl4v5::compute_q_init(*settings, arrays);
-}
-
-} // extern "C"

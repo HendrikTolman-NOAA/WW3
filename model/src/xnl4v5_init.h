@@ -8,8 +8,8 @@
  * for the WRT (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 translation of Q_INIT of the Xnl library by G.
  * Ph. van Vledder (mod_xnl4v5.f90), used by WAVEWATCH III (WW3) for the NL2
- * source term, and its C-compatible interface called from Q_INIT in
- * mod_xnl4v5.f90. The Xnl library is kept as a separate library (namespace
+ * source term, called from Xnl::init_grid (xnl4v5_control.cpp, the former
+ * Q_INIT). The Xnl library is kept as a separate library (namespace
  * xnl4v5, CMake target xnl4v5_lib). Implementations are in xnl4v5_init.cpp.
  * The structures use the Xnl Fortran names for easy cross-referencing with
  * mod_xnl4v5.f90.
@@ -27,7 +27,7 @@
  *   largest wavenumber position WK_MAX and the geometric factor Q_KFAC;
  * - the directions in degrees and radians, and the direction indices of the
  *   reference wavenumber, the loops and the interaction grid.
- * The print output of Q_INIT (IQ_PRT >= 1) remains in Fortran.
+ * The print output of Q_INIT (IQ_PRT >= 1) is in Xnl::init_grid.
  *
  * Changes from the Fortran code:
  * - EPS_K, REL_K and the extended wavenumber array Q_XK, which were set but
@@ -89,9 +89,9 @@
 
 // --- XnlInitSettings --------------------------------------------------------
 /**
- * @brief Input of the setup of the spectral grid (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_INIT_SETTINGS in mod_xnl4v5.f90.
+ * @brief Input of the setup of the spectral grid .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_INIT_SETTINGS
+ * of mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h).
  */
 struct XnlInitSettings {
   int nkq;          ///< Number of wavenumbers (NKQ).
@@ -111,9 +111,9 @@ struct XnlInitSettings {
 
 // --- XnlInitResult ----------------------------------------------------------
 /**
- * @brief Scalar results of the setup of the spectral grid (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_INIT_RESULT in mod_xnl4v5.f90.
+ * @brief Scalar results of the setup of the spectral grid .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_INIT_RESULT of
+ * mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h).
  */
 struct XnlInitResult {
   int iaref;      ///< Index of the reference direction (IAREF).
@@ -171,37 +171,11 @@ struct InitArrays {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 [[nodiscard]] XnlInitResult compute_q_init(const XnlInitSettings &settings,
                                            const InitArrays &arrays) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Fortran interface to xnl4v5::compute_q_init (Q_INIT).
- * @param[in] settings Input (XNL_INIT_SETTINGS).
- * @param[out] q_f Frequencies (size nkq).
- * @param[out] q_sig Radian frequencies (size nkq).
- * @param[out] q_k Wavenumbers (size nkq).
- * @param[out] q_kpow Filter powers (size nkq).
- * @param[out] q_cg Group velocities (size nkq).
- * @param[out] q_sk Steps above the wavenumbers (size nkq + 1, from index 0).
- * @param[out] q_df Frequency bandwidths (size nkq).
- * @param[out] q_dsig Radian frequency bandwidths (size nkq).
- * @param[out] q_dk Wavenumber bandwidths (size nkq).
- * @param[out] q_ad Directions in degrees (size naq).
- * @param[out] q_a Directions in radians (size naq).
- * @param[out] result Scalar results (XNL_INIT_RESULT).
- */
-void q_init_cpp(const XnlInitSettings *settings, float *q_f, float *q_sig,
-                float *q_k, float *q_kpow, float *q_cg, float *q_sk,
-                float *q_df, float *q_dsig, float *q_dk, float *q_ad,
-                float *q_a, XnlInitResult *result) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_INIT_H

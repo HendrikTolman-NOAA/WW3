@@ -9,14 +9,13 @@
  * @details Declares the C++20 translation of the WAM depth scaling (Q_DSCALE
  * with Z_STEPS) and of the check of the conservation laws (Q_CHKCONS) of the
  * Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90 and serv_xnl4v5.f90),
- * used by WAVEWATCH III (WW3) for the NL2 source term, and their
- * C-compatible interfaces called from the Fortran routines with the same
- * names in mod_xnl4v5.f90. The Xnl library is kept as a separate library
- * (namespace xnl4v5, CMake target xnl4v5_lib). Implementations are in
- * xnl4v5_main.cpp, which is intended to also hold the C++ version of the main
- * routine XNL_MAIN in a later stage. The xnl4v5 routines use descriptive
- * variable names. The extern "C" interface keeps the Xnl Fortran names for
- * easy cross-referencing with mod_xnl4v5.f90.
+ * used by WAVEWATCH III (WW3) for the NL2 source term, called from the
+ * class Xnl (xnl4v5.cpp, XNL_MAIN and Q_SEARCHGRID). The Xnl library is kept
+ * as a separate library (namespace xnl4v5, CMake target xnl4v5_lib).
+ * Implementations are in xnl4v5_main.cpp; XNL_MAIN itself is Xnl::compute
+ * (xnl4v5.cpp). The xnl4v5 routines use descriptive variable names; the Xnl
+ * Fortran names are given in the documentation for cross-referencing with
+ * mod_xnl4v5.f90.
  *
  * This is the fourth stage of the translation of the Xnl library. Both
  * routines are called by XNL_MAIN at each computation of the nonlinear
@@ -122,7 +121,7 @@ struct ConservationSums {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 [[nodiscard]] float compute_q_dscale(std::span<const float> action,
                                      std::span<const float> sigma,
@@ -151,46 +150,5 @@ compute_q_chkcons(std::span<const float> transfer,
                   const ConservationGrid &grid) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Fortran interface to xnl4v5::compute_q_dscale (Q_DSCALE).
- * @param n Action density (size nsig * nang).
- * @param sigma Radian frequencies (size nsig).
- * @param angle Directions in radians (size nang).
- * @param nsig Number of frequencies.
- * @param nang Number of directions.
- * @param depth Water depth.
- * @param grav Acceleration of gravity.
- * @return The scale factor (Q_DFAC).
- */
-float q_dscale_cpp(const float *n, const float *sigma, const float *angle,
-                   int nsig, int nang, float depth, float grav) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_q_chkcons (Q_CHKCONS).
- * @param xnl Transfer rate (size nk * ndir).
- * @param nk Leading dimension of xnl.
- * @param ndir Second dimension of xnl.
- * @param nkq Number of wavenumbers of the Xnl library.
- * @param naq Number of directions of the Xnl library.
- * @param q_delta Directional step in radians.
- * @param q_dk Wavenumber bin widths (size nkq).
- * @param q_k Wavenumbers (size nkq).
- * @param q_sig Radian frequencies (size nkq).
- * @param q_a Directions in radians (size naq).
- * @param[out] sum_e Integral of the energy transfer.
- * @param[out] sum_a Integral of the action transfer.
- * @param[out] sum_mx Integral of the x-momentum transfer.
- * @param[out] sum_my Integral of the y-momentum transfer.
- */
-void q_chkcons_cpp(const float *xnl, int nk, int ndir, int nkq, int naq,
-                   float q_delta, const float *q_dk, const float *q_k,
-                   const float *q_sig, const float *q_a, float *sum_e,
-                   float *sum_a, float *sum_mx, float *sum_my) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_MAIN_H

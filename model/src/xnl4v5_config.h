@@ -8,8 +8,8 @@
  * (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 translation of the configuration of the Xnl
  * library by G. Ph. van Vledder (mod_xnl4v5.f90), used by WAVEWATCH III
- * (WW3) for the NL2 source term, and its C-compatible interface called from
- * Q_SETCONFIG, Q_CHKCONFIG and XNL_INIT in mod_xnl4v5.f90. The Xnl library
+ * (WW3) for the NL2 source term, used by the class Xnl (xnl4v5.h; former
+ * Q_SETCONFIG, Q_CHKCONFIG and XNL_INIT). The Xnl library
  * is kept as a separate library (namespace xnl4v5, CMake target
  * xnl4v5_lib). Implementations are in xnl4v5_config.cpp. The settings use
  * the Xnl Fortran names for easy cross-referencing with mod_xnl4v5.f90.
@@ -18,17 +18,16 @@
  * - The default settings and the settings that depend on IQUAD (Q_SETCONFIG,
  *   apply_default_settings).
  * - The settings of the configuration file xnl4v5.cfg, one KEY value pair
- *   per line (Q_SETCONFIG, apply_config_entry). The file itself is still read
- *   in Fortran (list-directed READ), since file input and output are kept
- *   outside of the computational code.
+ *   per line (Q_SETCONFIG, apply_config_entry). The file itself is read by
+ *   the caller of the library (in WW3 INSNL2, list-directed READ), since
+ *   file input and output are kept outside of the computational code.
  * - The check of the settings (Q_CHKCONFIG, check_config). The messages are
- *   returned, and added to the status report (xnl4v5_report.h) by Q_ERROR
- *   in Fortran.
+ *   returned, and added to the status report (xnl4v5_report.h) by
+ *   Xnl::check_config (former Q_CHKCONFIG).
  * - The number of points on a locus in the QUAD arrays (KLOCUS, XNL_INIT,
  *   compute_klocus).
  * The summary of the settings (Q_SUMMARY) and the error and stack
- * administration (Q_ERROR, Q_STACK) remain in Fortran until the C++ driver;
- * their output is added to the status report (xnl4v5_report.h).
+ * administration (Q_ERROR, Q_STACK) are in xnl4v5.cpp (class Xnl).
  *
  * Changes from the Fortran code:
  * - The settings IQ_INTEG, IQ_INTERP, IQ_T13, IQ_TRF and IQ_XDIA, which were
@@ -111,11 +110,12 @@
 
 // --- XnlConfig --------------------------------------------------------------
 /**
- * @brief Settings of the Xnl library (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_CONFIG in mod_xnl4v5.f90. The member names are the Xnl Fortran names
- * of the settings. The values set by XNL_INIT before Q_SETCONFIG (output
- * levels, grid, depth, frequencies, spectral tail) are input.
+ * @brief Settings of the Xnl library .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_CONFIG of
+ * mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h). The member names are the
+ * Xnl Fortran names of the settings. The values set by XNL_INIT before
+ * Q_SETCONFIG (output levels, grid, depth, frequencies, spectral tail) are
+ * input.
  */
 struct XnlConfig {
   int nlocus0;    ///< Preferred number of points on a locus (NLOCUS).
@@ -149,25 +149,6 @@ struct XnlConfig {
   float fqmin;    ///< Lowest frequency in Hz (FMIN).
   float fqmax;    ///< Highest frequency in Hz (FMAX).
   float qf_tail;  ///< Power of the spectral tail (from XNL_INIT).
-};
-
-// --- XnlConfigMessage -------------------------------------------------------
-/**
- * @brief Message of the configuration check (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_CONFIG_MESSAGE in mod_xnl4v5.f90. Texts are blank-padded, as Fortran
- * character variables. The message is reported with Q_ERROR('e', name,
- * text), followed by an additional line of the message for extra_kind 1
- * (format (1x,a,2i4) with extra and the num_values values) and 2 (format (a)
- * with extra).
- */
-struct XnlConfigMessage {
-  std::array<char, 16> name;  ///< Name of the error (ERR_NAME of Q_ERROR).
-  std::array<char, 64> text;  ///< Message (ERR_MSG of Q_ERROR).
-  std::array<char, 64> extra; ///< Label or text of the extra line.
-  int extra_kind;             ///< 0 none, 1 label and values, 2 text.
-  int num_values;             ///< Number of values of the extra line (0-2).
-  std::array<int, 2> values;  ///< Values of the extra line.
 };
 
 namespace xnl4v5 {
@@ -215,7 +196,7 @@ struct ConfigMessage {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 [[nodiscard]] bool apply_default_settings(int iquad,
                                           XnlConfig &config) noexcept;
@@ -263,46 +244,5 @@ struct ConfigMessage {
 [[nodiscard]] int compute_klocus(const XnlConfig &config) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Fortran interface to xnl4v5::apply_default_settings.
- * @param iquad Type of computation.
- * @param[in,out] config The settings (XNL_CONFIG).
- * @return 0, or 1 for an invalid IQUAD.
- */
-int xnl_default_settings_cpp(int iquad, XnlConfig *config) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::apply_config_entry.
- * @param key The key (not null-terminated).
- * @param key_length Length of key.
- * @param value The value.
- * @param[in,out] config The settings (XNL_CONFIG).
- * @return 0, or 1 if GEOM = 1 was changed to 0.
- */
-int xnl_config_entry_cpp(const char *key, int key_length, float value,
-                         XnlConfig *config) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::check_config.
- * @param config The settings (XNL_CONFIG).
- * @param[out] messages The messages (XNL_CONFIG_MESSAGE).
- * @param max_messages Size of messages.
- * @return The number of messages, at most max_messages.
- */
-int xnl_check_config_cpp(const XnlConfig *config, XnlConfigMessage *messages,
-                         int max_messages) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::compute_klocus.
- * @param config The settings (XNL_CONFIG).
- * @return KLOCUS.
- */
-int xnl_klocus_cpp(const XnlConfig *config) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_CONFIG_H

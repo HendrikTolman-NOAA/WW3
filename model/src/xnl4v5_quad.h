@@ -14,14 +14,12 @@
  * grid files quadNNNNN_bqf.nc (xnl4v5_io.cpp, formerly the BQF files), and
  * used by the kernel (xnl4v5_kernel.cpp).
  *
- * The arrays are owned by C++ (QuadStorage). The storage replaces the
- * allocation in Q_ALLOCATE of mod_xnl4v5.f90 (translated from the Xnl library
- * by G. Ph. van Vledder). The Fortran code accesses the arrays through
- * pointers (C_F_POINTER) as long as it still controls the grid files
- * (Q_CTRGRID, Q_SEARCHGRID) and calls the kernel and grid computation. The
- * library has a single storage (quad_storage), as the Xnl library keeps its
- * state in a Fortran module; it becomes part of an Xnl instance with the C++
- * driver.
+ * The arrays are owned by QuadStorage. The storage replaces the allocation
+ * in Q_ALLOCATE of mod_xnl4v5.f90 (translated from the Xnl library by G. Ph.
+ * van Vledder). Each Xnl instance (xnl4v5.h) has its own storage, allocated
+ * by Xnl::allocate (former Q_ALLOCATE). The single storage of the library
+ * (quad_storage) and the pointers for the Fortran code (XNL_QUAD_POINTERS,
+ * xnl_quad_allocate_cpp) are removed with the Fortran code.
  *
  * Changes from the Fortran code: the arrays are initialized at allocation
  * (QUAD_NLOC to -1, all other values to zero), instead of being undefined.
@@ -56,33 +54,6 @@
 #include <cstddef>
 #include <span>
 #include <vector>
-
-// --- XnlQuadPointers --------------------------------------------------------
-/**
- * @brief Dimensions of and pointers to the QUAD arrays (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_QUAD_POINTERS in mod_xnl4v5.f90. The pointers are valid until the next
- * allocation.
- */
-struct XnlQuadPointers {
-  int mkq;     ///< First dimension (MKQ).
-  int maq;     ///< Second dimension (MAQ).
-  int klocus;  ///< Third dimension (KLOCUS).
-  int *nloc;   ///< QUAD_NLOC (mkq, maq).
-  int *ik2;    ///< QUAD_IK2 (mkq, maq, klocus).
-  int *ia2;    ///< QUAD_IA2.
-  int *ik4;    ///< QUAD_IK4.
-  int *ia4;    ///< QUAD_IA4.
-  float *w1k2; ///< QUAD_W1K2.
-  float *w2k2; ///< QUAD_W2K2.
-  float *w3k2; ///< QUAD_W3K2.
-  float *w4k2; ///< QUAD_W4K2.
-  float *w1k4; ///< QUAD_W1K4.
-  float *w2k4; ///< QUAD_W2K4.
-  float *w3k4; ///< QUAD_W3K4.
-  float *w4k4; ///< QUAD_W4K4.
-  float *zz;   ///< QUAD_ZZ.
-};
 
 namespace xnl4v5 {
 
@@ -183,34 +154,6 @@ private:
   std::vector<float> locus_factor_; ///< QUAD_ZZ.
 };
 
-// --- quad_storage -----------------------------------------------------------
-/**
- * @brief The QUAD storage of the library.
- * @return The storage.
- * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
- */
-[[nodiscard]] QuadStorage &quad_storage() noexcept;
-
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Allocates the QUAD arrays of the library (Q_ALLOCATE).
- * @param nkq Number of wavenumbers.
- * @param naq Number of directions.
- * @param iq_geom Geometric scaling (IQ_GEOM).
- * @param klocus Points per locus (KLOCUS).
- * @param[out] pointers Dimensions of and pointers to the arrays.
- * @return 0, or 1 if the allocation failed (pointers are then null).
- */
-int xnl_quad_allocate_cpp(int nkq, int naq, int iq_geom, int klocus,
-                          XnlQuadPointers *pointers) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_QUAD_H

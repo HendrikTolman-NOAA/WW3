@@ -15,7 +15,7 @@
  * documentation for cross-referencing with the WW3 code. The C-compatible
  * interfaces of the second stage, called from the Fortran functions of the
  * same names, were removed with these Fortran functions, since the only
- * callers are now in C++ (xnl4v5_grid.cpp).
+ * callers are in C++ (xnl4v5_grid.cpp).
  *
  * This is the second stage of the translation of the Xnl library. The
  * functions are used in the computation of the interaction grid (loci of

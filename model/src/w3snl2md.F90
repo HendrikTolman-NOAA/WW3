@@ -40,6 +40,7 @@ MODULE W3SNL2MD
   !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
   !/    02-Dec-2026 : Write Xnl status report (W3SNL2M)   ( version X.XX )
   !/    02-Dec-2026 : S, T, T0 and T1 switch code removed ( version X.XX )
+  !/    02-Dec-2026 : Xnl library in C++ (xnl4v5_capi.h)  ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -58,6 +59,9 @@ MODULE W3SNL2MD
   !                               and xnl4v5.prt, written by W3SNL2M.
   !      IXNLST    I.A.  Private  Status of these files: 0 not opened,
   !                               1 open, 2 could not be opened.
+  !      XNL_OUT_LOG, XNL_OUT_PRT, XNL_OUT_SCR
+  !                I.P.  Private  Channels of the output lines of the
+  !                               Xnl status report (log, print, screen).
   !     ----------------------------------------------------------------
   !
   !  3. Subroutines and functions :
@@ -71,13 +75,21 @@ MODULE W3SNL2MD
   !
   !  4. Subroutines and functions used :
   !
-  !     See subroutine.
+  !     See subroutine. The Xnl library is called through its C
+  !     interface (xnl4v5_capi.h), with the BIND(C) interfaces below.
   !
   !  5. Remarks :
   !
-  !     - The Xnl library (m_xnldata) writes no files and no screen
-  !       output. Its warnings, errors and output lines are returned in
-  !       a status report, which W3SNL2M writes after each call.
+  !     - The Xnl library (C++, xnl4v5.h, translated from the Fortran
+  !       Xnl library by G. Ph. van Vledder, mod_xnl4v5.f90) writes no
+  !       files and no screen output. Its warnings, errors and output
+  !       lines are returned in a status report, which W3SNL2M writes
+  !       after each call.
+  !     - The library has one state (as the former Fortran module
+  !       m_xnldata). Possible bug (not tested): INSNL2 initializes it
+  !       each time a model definition file is read, so that with
+  !       several grids (ww3_multi) the setup of the last grid is used
+  !       for all grids, which is wrong if the spectral grids differ.
   !
   !  6. Switches :
   !
@@ -87,9 +99,86 @@ MODULE W3SNL2MD
   !/
   !/ ------------------------------------------------------------------- /
   !/
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT, C_CHAR
+  !/
   PUBLIC
   !/
   INTEGER, PRIVATE, SAVE  :: NDSXNL(2) = 0, IXNLST(2) = 0
+  INTEGER, PRIVATE, PARAMETER :: XNL_OUT_LOG = 1, XNL_OUT_PRT = 2,  &
+       XNL_OUT_SCR = 3
+  !/
+  !/ C interface of the Xnl library (xnl4v5_capi.h)
+  !/
+  INTERFACE
+    SUBROUTINE XNL_CONFIG_ENTRY_ADD_CPP ( KEY, KEY_LENGTH, VALUE )   &
+         BIND(C, NAME='xnl_config_entry_add_cpp')
+      IMPORT :: C_INT, C_FLOAT, C_CHAR
+      CHARACTER(KIND=C_CHAR), INTENT(IN) :: KEY(*)
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: KEY_LENGTH
+      REAL(C_FLOAT), VALUE, INTENT(IN)   :: VALUE
+    END SUBROUTINE XNL_CONFIG_ENTRY_ADD_CPP
+    INTEGER(C_INT) FUNCTION XNL_INIT_CPP ( SIGMA, DIRD, NSIGMA,     &
+         NDIR, PFTAIL, X_GRAV, DEPTH, NDEPTH, IQUAD, IQGRID, IPROC, &
+         CONFIG_FOUND ) BIND(C, NAME='xnl_init_cpp')
+      IMPORT :: C_INT, C_FLOAT
+      REAL(C_FLOAT), INTENT(IN)          :: SIGMA(*), DIRD(*),     &
+           DEPTH(*)
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: NSIGMA, NDIR, NDEPTH,  &
+           IQUAD, IQGRID, IPROC, CONFIG_FOUND
+      REAL(C_FLOAT), VALUE, INTENT(IN)   :: PFTAIL, X_GRAV
+    END FUNCTION XNL_INIT_CPP
+    INTEGER(C_INT) FUNCTION XNL_MAIN_CPP ( ASPEC, SIGMA, ANGLE,     &
+         NSIG, NDIR, DEPTH, IQUAD, XNL, DIAG, IPROC )               &
+         BIND(C, NAME='xnl_main_cpp')
+      IMPORT :: C_INT, C_FLOAT
+      REAL(C_FLOAT), INTENT(IN)          :: ASPEC(*), SIGMA(*),    &
+           ANGLE(*)
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: NSIG, NDIR, IQUAD,     &
+           IPROC
+      REAL(C_FLOAT), VALUE, INTENT(IN)   :: DEPTH
+      REAL(C_FLOAT), INTENT(OUT)         :: XNL(*), DIAG(*)
+    END FUNCTION XNL_MAIN_CPP
+    INTEGER(C_INT) FUNCTION XNL_MESSAGE_COUNT_CPP ( )               &
+         BIND(C, NAME='xnl_message_count_cpp')
+      IMPORT :: C_INT
+    END FUNCTION XNL_MESSAGE_COUNT_CPP
+    INTEGER(C_INT) FUNCTION XNL_MESSAGE_GET_CPP ( INDEX, SEVERITY,  &
+         NAME, NAME_LENGTH, TEXT, TEXT_LENGTH, TRACE, TRACE_LENGTH )&
+         BIND(C, NAME='xnl_message_get_cpp')
+      IMPORT :: C_INT, C_CHAR
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, NAME_LENGTH,    &
+           TEXT_LENGTH, TRACE_LENGTH
+      INTEGER(C_INT), INTENT(OUT)        :: SEVERITY
+      CHARACTER(KIND=C_CHAR), INTENT(OUT) :: NAME(*), TEXT(*),     &
+           TRACE(*)
+    END FUNCTION XNL_MESSAGE_GET_CPP
+    SUBROUTINE XNL_MESSAGE_LINE_GET_CPP ( INDEX, LINE_INDEX, LINE,  &
+         LINE_LENGTH ) BIND(C, NAME='xnl_message_line_get_cpp')
+      IMPORT :: C_INT, C_CHAR
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, LINE_INDEX,     &
+           LINE_LENGTH
+      CHARACTER(KIND=C_CHAR), INTENT(OUT) :: LINE(*)
+    END SUBROUTINE XNL_MESSAGE_LINE_GET_CPP
+    INTEGER(C_INT) FUNCTION XNL_OUTPUT_COUNT_CPP ( )                &
+         BIND(C, NAME='xnl_output_count_cpp')
+      IMPORT :: C_INT
+    END FUNCTION XNL_OUTPUT_COUNT_CPP
+    INTEGER(C_INT) FUNCTION XNL_OUTPUT_GET_CPP ( INDEX, LINE,       &
+         LINE_LENGTH ) BIND(C, NAME='xnl_output_get_cpp')
+      IMPORT :: C_INT, C_CHAR
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, LINE_LENGTH
+      CHARACTER(KIND=C_CHAR), INTENT(OUT) :: LINE(*)
+    END FUNCTION XNL_OUTPUT_GET_CPP
+    SUBROUTINE XNL_REPORT_CLEAR_CPP ( )                             &
+         BIND(C, NAME='xnl_report_clear_cpp')
+    END SUBROUTINE XNL_REPORT_CLEAR_CPP
+  END INTERFACE
+  !/
+  PRIVATE :: XNL_CONFIG_ENTRY_ADD_CPP, XNL_INIT_CPP, XNL_MAIN_CPP,  &
+       XNL_MESSAGE_COUNT_CPP, XNL_MESSAGE_GET_CPP,                  &
+       XNL_MESSAGE_LINE_GET_CPP, XNL_OUTPUT_COUNT_CPP,              &
+       XNL_OUTPUT_GET_CPP, XNL_REPORT_CLEAR_CPP, C_INT, C_FLOAT,     &
+       C_CHAR
   !/
 CONTAINS
 !/ ------------------------------------------------------------------- /
@@ -126,6 +215,7 @@ CONTAINS
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
     !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/    02-Dec-2026 : S, T, T0 and T1 switch code removed ( version X.XX )
+    !/    02-Dec-2026 : Xnl library in C++ (xnl_main_cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -149,7 +239,9 @@ CONTAINS
     !
     !      Name      Type  Module     Description
     !     ----------------------------------------------------------------
-    !      xnl_main  Subr. m_xnldata  Main Xnl routine.
+    !      xnl_main_cpp
+    !                Func. C++        Main Xnl routine (XNL_MAIN,
+    !                                 xnl4v5_capi.h).
     !      W3SNL2M   Subr. W3SNL2MD   Write the Xnl status report.
     !     ----------------------------------------------------------------
     !
@@ -170,14 +262,14 @@ CONTAINS
     !
     !     - The following settings are hardwired into the xnl_init routine
     !       of Gerbrant van Vledder (they can be reset in the file
-    !       xnl4v5.cfg).
+    !       xnl4v5.cfg, read by INSNL2).
     !
-    !         iufind = 1
     !         iq_prt = 0
     !         iq_log = 0
     !         iq_screen = 0
     !
-    !       (corrected 02-Dec-2026: iufind was listed as 0).
+    !       (corrected 02-Dec-2026: iufind was listed as 0; iufind is
+    !       removed with the files of the library).
     !       The settings iq_test and iq_trace are removed from the Xnl
     !       library (with their output), as the S and T switch code here.
     !     - The S, T, T0 and T1 switch code is removed (02-Dec-2026), as
@@ -201,7 +293,6 @@ CONTAINS
     USE W3GDATMD, ONLY: NK, NTH, SIG, TH, IQTPE
     USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
     USE W3SERVMD, ONLY: EXTCDE
-    USE m_xnldata, ONLY: xnl_main
     !/
     IMPLICIT NONE
     !/
@@ -230,8 +321,8 @@ CONTAINS
     !
     ! 2.  Call exact interaction routines -------------------------------- *
     !
-    CALL xnl_main ( A2, SIG(1:NK), TH, NK, NTH, DEPTH, IQTPE,       &
-         S2, D2, IAPROC, IERR )
+    IERR = XNL_MAIN_CPP ( A2, SIG(1:NK), TH, NK, NTH, DEPTH, IQTPE, &
+         S2, D2, IAPROC )
     !
     ! Print warnings and errors of the Xnl library
     !
@@ -289,6 +380,7 @@ CONTAINS
     !/    01-Dec-2026 : Possible bug in direction units documented ( X.XX )
     !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/    02-Dec-2026 : S and T switch code removed         ( version X.XX )
+    !/    02-Dec-2026 : Xnl library in C++, xnl4v5.cfg read ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -304,9 +396,11 @@ CONTAINS
     !
     !      Name      Type  Module      Description
     !     ----------------------------------------------------------------
-    !      init_constants
-    !                Subr. m_constants Xnl initialization routine.
-    !      xnl_init  Subr. m_xnldata   Xnl initialization routine.
+    !      xnl_config_entry_add_cpp
+    !                Subr. C++         Entry of xnl4v5.cfg (xnl4v5_capi.h).
+    !      xnl_init_cpp
+    !                Func. C++         Xnl initialization routine
+    !                                  (XNL_INIT, xnl4v5_capi.h).
     !      W3SNL2M   Subr. W3SNL2MD    Write the Xnl status report.
     !     ----------------------------------------------------------------
     !
@@ -325,6 +419,11 @@ CONTAINS
     !       other converted source terms.
     !     - The modules of init_constants and xnl_init were interchanged
     !       in the list of subroutines used (corrected 02-Dec-2026).
+    !     - The configuration file xnl4v5.cfg of the Xnl library (KEY
+    !       value pairs, list-directed) is read here, as before in
+    !       Q_SETCONFIG of the library, and its entries are passed to the
+    !       library (02-Dec-2026). The constants of the Xnl library
+    !       (init_constants) are set by the library.
     !
     !  8. Structure :
     !
@@ -342,15 +441,14 @@ CONTAINS
          NLTAIL, DPTHNL, NDPTHS, IQTPE
     USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
     USE W3SERVMD, ONLY: EXTCDE
-    USE m_xnldata
-    USE m_constants, ONLY: init_constants
     !/
     IMPLICIT NONE
     !/
     !/ Local parameters
     !/
-    INTEGER                 :: IGRD, IERR
-    REAL                    :: XGRAV
+    INTEGER                 :: IGRD, IERR, IUCFG, IEND, ICFG
+    REAL                    :: XGRAV, RPAR
+    CHARACTER(LEN=10)       :: CPAR
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -359,15 +457,29 @@ CONTAINS
     XGRAV  = GRAV
     IGRD   = 3
     !
-    ! 2.  Call initialization routines : --------------------------------- *
+    ! 2.  Configuration file of the Xnl library : ------------------------ *
+    !     (KEY value pairs, read as in Q_SETCONFIG of the library)
     !
-    CALL init_constants
+    ICFG   = 0
+    OPEN ( NEWUNIT=IUCFG, FILE='xnl4v5.cfg', STATUS='OLD',           &
+         FORM='FORMATTED', ACTION='READ', IOSTAT=IEND )
+    IF ( IEND .EQ. 0 ) THEN
+      ICFG   = 1
+      DO
+        READ (IUCFG,*,IOSTAT=IEND) CPAR, RPAR
+        IF ( IEND .NE. 0 ) EXIT
+        CALL XNL_CONFIG_ENTRY_ADD_CPP ( CPAR, LEN(CPAR), RPAR )
+      END DO
+      CLOSE ( IUCFG )
+    END IF
+    !
+    ! 3.  Call initialization routines : --------------------------------- *
     !
     ! Possible bug (documented 01-Dec-2026): xnl_init expects the
     ! directions in degrees, TH is in radians. No effect for the full
     ! circle (IGRD = 3) used here (see xnl4v5_init.h).
-    CALL xnl_init ( SIG(1:NK), TH, NK, NTH, NLTAIL, XGRAV,          &
-         DPTHNL, NDPTHS, IQTPE, IGRD, IAPROC, IERR )
+    IERR = XNL_INIT_CPP ( SIG(1:NK), TH, NK, NTH, NLTAIL, XGRAV,     &
+         DPTHNL, NDPTHS, IQTPE, IGRD, IAPROC, ICFG )
     !
     ! Print warnings and errors of the Xnl library
     !
@@ -402,7 +514,9 @@ CONTAINS
   !>  - Output lines of the channels log and print are written to the
   !>    files xnl4v5.log and xnl4v5.prt (the former files of the Xnl
   !>    library) on processor NAPERR. A file is created when its first
-  !>    line is written.
+  !>    line is written. With the default settings of the library
+  !>    (PRINT, LOGGING and SCREEN 0, see xnl4v5.cfg) there are no
+  !>    output lines, so that no files are created.
   !>  - Output lines of the channel screen are written to NDSO on
   !>    processor NAPOUT.
   !>  The report is cleared on all processors.
@@ -422,6 +536,7 @@ CONTAINS
     !/
     !/    01-Dec-2026 : Origination.                        ( version X.XX )
     !/    02-Dec-2026 : Output lines of the status report.  ( version X.XX )
+    !/    02-Dec-2026 : C interface of the Xnl library.     ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -430,9 +545,8 @@ CONTAINS
     !
     !  2. Method :
     !
-    !     Read the messages with xnl_message_count, xnl_message_get and
-    !     xnl_message_line, and the output lines with xnl_output_count
-    !     and xnl_output_get of module m_xnldata.
+    !     Read the messages and output lines with the C interface of the
+    !     Xnl library (xnl4v5_capi.h).
     !
     !  3. Parameters :
     !
@@ -443,14 +557,14 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !      Name      Type  Module   Description
+    !      Name                     Type  Description (xnl4v5_capi.h)
     !     ----------------------------------------------------------------
-    !      xnl_message_count  Func. m_xnldata Number of messages.
-    !      xnl_message_get    Subr. m_xnldata Get a message.
-    !      xnl_message_line   Subr. m_xnldata Get an additional line.
-    !      xnl_output_count   Func. m_xnldata Number of output lines.
-    !      xnl_output_get     Subr. m_xnldata Get an output line.
-    !      xnl_report_clear   Subr. m_xnldata Clear the status report.
+    !      xnl_message_count_cpp    Func. Number of messages.
+    !      xnl_message_get_cpp      Func. Get a message.
+    !      xnl_message_line_get_cpp Subr. Get an additional line.
+    !      xnl_output_count_cpp     Func. Number of output lines.
+    !      xnl_output_get_cpp       Func. Get an output line.
+    !      xnl_report_clear_cpp     Subr. Clear the status report.
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -464,14 +578,14 @@ CONTAINS
     !       the output of all grids is written to the same files (the
     !       Xnl library recreated the files in each call of xnl_init).
     !     - If a file cannot be opened, its lines are not written.
+    !     - With the default settings of the Xnl library there is no
+    !       output (since 02-Dec-2026 also no banner in xnl4v5.prt), so
+    !       that W3SNL2M only prints warnings and errors.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
     USE W3ODATMD, ONLY: NDSE, NDSO, IAPROC, NAPERR, NAPOUT
-    USE m_xnldata, ONLY: xnl_message_count, xnl_message_get,        &
-         xnl_message_line, xnl_output_count, xnl_output_get,        &
-         xnl_report_clear, xnl_out_log, xnl_out_prt, xnl_out_scr
     !
     IMPLICIT NONE
     !
@@ -488,8 +602,9 @@ CONTAINS
     !
     ! 1.  Warnings and errors -------------------------------------------- *
     !
-    DO IMSG=1, xnl_message_count()
-      CALL xnl_message_get ( IMSG, ISEV, NAME, TEXT, TRACE, NLINES )
+    DO IMSG=1, XNL_MESSAGE_COUNT_CPP()
+      NLINES = XNL_MESSAGE_GET_CPP ( IMSG, ISEV, NAME, LEN(NAME),    &
+           TEXT, LEN(TEXT), TRACE, LEN(TRACE) )
       IF ( IAPROC .EQ. NAPERR ) THEN
         IF ( ISEV .EQ. 1 ) THEN
           WRITE (NDSE,1000) ROUTINE, TRIM(NAME)
@@ -498,7 +613,8 @@ CONTAINS
         END IF
         IF ( LEN_TRIM(TEXT) .GT. 0 ) WRITE (NDSE,1002) TRIM(TEXT)
         DO ILINE=1, NLINES
-          CALL xnl_message_line ( IMSG, ILINE, LINE )
+          CALL XNL_MESSAGE_LINE_GET_CPP ( IMSG, ILINE, LINE,        &
+               LEN(LINE) )
           WRITE (NDSE,1002) TRIM(LINE)
         END DO
         IF ( LEN_TRIM(TRACE) .GT. 0 ) WRITE (NDSE,1003) TRIM(TRACE)
@@ -511,12 +627,12 @@ CONTAINS
     ! IXNLST and FNAME
     !
     WRITTEN = .FALSE.
-    DO ILINE=1, xnl_output_count()
-      CALL xnl_output_get ( ILINE, ICHAN, OLINE )
-      IF ( ICHAN .EQ. xnl_out_scr ) THEN
+    DO ILINE=1, XNL_OUTPUT_COUNT_CPP()
+      ICHAN = XNL_OUTPUT_GET_CPP ( ILINE, OLINE, LEN(OLINE) )
+      IF ( ICHAN .EQ. XNL_OUT_SCR ) THEN
         IF ( IAPROC .EQ. NAPOUT ) WRITE (NDSO,'(A)') TRIM(OLINE)
-      ELSE IF ( ICHAN .EQ. xnl_out_log .OR.                         &
-           ICHAN .EQ. xnl_out_prt ) THEN
+      ELSE IF ( ICHAN .EQ. XNL_OUT_LOG .OR.                         &
+           ICHAN .EQ. XNL_OUT_PRT ) THEN
         IF ( IAPROC .EQ. NAPERR ) THEN
           IF ( IXNLST(ICHAN) .EQ. 0 ) THEN
             OPEN ( NEWUNIT=NDSXNL(ICHAN), FILE=FNAME(ICHAN),          &
@@ -539,7 +655,7 @@ CONTAINS
       IF ( WRITTEN(ICHAN) ) FLUSH ( NDSXNL(ICHAN) )
     END DO
     !
-    CALL xnl_report_clear
+    CALL XNL_REPORT_CLEAR_CPP
     !
     RETURN
     !

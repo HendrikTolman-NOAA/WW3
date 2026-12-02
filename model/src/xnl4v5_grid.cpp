@@ -9,8 +9,8 @@
  * @details Pure C++20 translation of the computation of the interaction grid
  * of the Xnl library by G. Ph. van Vledder (the loops of Q_MAKEGRID, and
  * Q_CMPLOCUS, Q_LOCPOS, Q_POLAR2, Q_LOC_W1W3, Q_MODIFY, Q_SYMMETRY, Q_WEIGHT,
- * Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG), with a C-compatible interface
- * called from Q_MAKEGRID in mod_xnl4v5.f90. Third stage of the translation
+ * Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG), called from Xnl::make_grid
+ * (xnl4v5_control.cpp, former Q_MAKEGRID). Third stage of the translation
  * of the Xnl library, which is kept as a separate library (namespace xnl4v5,
  * CMake target xnl4v5_lib). The method, the changes from the Fortran code,
  * and the parts of the WW3 code that are kept for review are described in
@@ -386,7 +386,7 @@ struct GridContext {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 float fortran_minval(const std::span<const float> values) noexcept {
   float result = std::numeric_limits<float>::infinity();
@@ -2135,74 +2135,3 @@ XnlGridStatus compute_q_makegrid(const XnlGridSettings &settings,
 }
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_makegrid_cpp ---------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_makegrid.
- * @details Bound in mod_xnl4v5.f90 as BIND(C, name="q_makegrid_cpp"). The
- * array sizes follow from the settings (nkq, naq, mkq, maq, klocus).
- * @param[in] settings Settings (XNL_GRID_SETTINGS).
- * @param[in] q_k Wavenumbers (size nkq).
- * @param[in] q_ad Directions in degrees (size naq).
- * @param[out] quad_nloc Points per locus (size mkq * maq).
- * @param[out] quad_ik2 k index of k2 (size mkq * maq * klocus).
- * @param[out] quad_ia2 Direction index of k2 (size mkq * maq * klocus).
- * @param[out] quad_ik4 k index of k4 (size mkq * maq * klocus).
- * @param[out] quad_ia4 Direction index of k4 (size mkq * maq * klocus).
- * @param[out] quad_w1k2 Weight 1 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w2k2 Weight 2 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w3k2 Weight 3 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w4k2 Weight 4 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w1k4 Weight 1 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w2k4 Weight 2 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w3k4 Weight 3 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w4k4 Weight 4 of k4 (size mkq * maq * klocus).
- * @param[out] quad_zz Factor along locus (size mkq * maq * klocus).
- * @param[out] status Result (XNL_GRID_STATUS).
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-void q_makegrid_cpp(const XnlGridSettings *const settings,
-                    const float *const q_k, const float *const q_ad,
-                    int *const quad_nloc, int *const quad_ik2,
-                    int *const quad_ia2, int *const quad_ik4,
-                    int *const quad_ia4, float *const quad_w1k2,
-                    float *const quad_w2k2, float *const quad_w3k2,
-                    float *const quad_w4k2, float *const quad_w1k4,
-                    float *const quad_w2k4, float *const quad_w3k4,
-                    float *const quad_w4k4, float *const quad_zz,
-                    XnlGridStatus *const status) noexcept {
-  const auto num_entries = static_cast<std::size_t>(settings->mkq) *
-                           static_cast<std::size_t>(settings->maq);
-  const std::size_t num_points =
-      num_entries * static_cast<std::size_t>(settings->klocus);
-  const xnl4v5::QuadArrays quad{
-      .num_points = std::span<int>(quad_nloc, num_entries),
-      .k2_index = std::span<int>(quad_ik2, num_points),
-      .a2_index = std::span<int>(quad_ia2, num_points),
-      .k4_index = std::span<int>(quad_ik4, num_points),
-      .a4_index = std::span<int>(quad_ia4, num_points),
-      .k2_weight1 = std::span<float>(quad_w1k2, num_points),
-      .k2_weight2 = std::span<float>(quad_w2k2, num_points),
-      .k2_weight3 = std::span<float>(quad_w3k2, num_points),
-      .k2_weight4 = std::span<float>(quad_w4k2, num_points),
-      .k4_weight1 = std::span<float>(quad_w1k4, num_points),
-      .k4_weight2 = std::span<float>(quad_w2k4, num_points),
-      .k4_weight3 = std::span<float>(quad_w3k4, num_points),
-      .k4_weight4 = std::span<float>(quad_w4k4, num_points),
-      .locus_factor = std::span<float>(quad_zz, num_points),
-  };
-  *status = xnl4v5::compute_q_makegrid(
-      *settings,
-      std::span<const float>(q_k, static_cast<std::size_t>(settings->nkq)),
-      std::span<const float>(q_ad, static_cast<std::size_t>(settings->naq)),
-      quad);
-}
-
-} // extern "C"

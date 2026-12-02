@@ -365,10 +365,6 @@
          'W3SNL4MD'     ) modtest=w3snl4md.o ;;
          'W3SNL5MD'     ) modtest=w3snl5md.o ;;
          'W3SNLSMD'     ) modtest=w3snlsmd.o ;;
-         'M_XNLDATA'    ) modtest=mod_xnl4v5.o ;;
-         'SERV_XNL4V5'  ) modtest=serv_xnl4v5.o ;;
-         'M_FILEIO'     ) modtest=mod_fileio.o ;;
-         'M_CONSTANTS'  ) modtest=mod_constants.o ;;
          'W3SWLDMD'     ) modtest=w3swldmd.o ;;
          'W3SBT1MD'     ) modtest=w3sbt1md.o ;;
          'W3SBT4MD'     ) modtest=w3sbt4md.o ;;

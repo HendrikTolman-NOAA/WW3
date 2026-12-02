@@ -66,6 +66,11 @@ module m_xnldata
 !                             XNL_QUAD_POINTERS)
 !                 02/12/2026  Bug fixed in Q_SEARCHGRID: undefined depth and scale
 !                             factor for the grid of the target depth
+!                 02/12/2026  Grid files in NetCDF-4 (quadNNNNN_bqf.nc), written,
+!                             checked and read in C++ (xnl4v5_io.cpp), BIND(C)
+!                             type XNL_GRID_HEADER; BQF files (quadNNNNN.bqf),
+!                             LUQ_BQF, LUQ_GRD, AQNAME, Q_HEADER and R_HEADER
+!                             removed
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char, c_ptr, &
 &   c_f_pointer
@@ -82,11 +87,9 @@ integer iscreen !< identifier for screen, set in XNL_INIT
 !
 !  unit numbers for I/O
 !
-integer luq_bqf  !< binary file storing and retrieving precomputed loci
 integer luq_cfg  !< user defined configuration
 integer luq_err  !< file with error messages
 integer luq_fil  !< test output for filtering
-integer luq_grd  !< ASCII file storing and retrieving precomputed loci
 integer luq_int  !< test file for test output of integration
 integer luq_loc  !< statistics about computed loci
 integer luq_log  !< logging
@@ -202,11 +205,8 @@ integer iq_trace  !<  trace option
 !
 ! grid administration
 !
-character(len=13) aqname       !< name of ASCII grid file
-character(len=13) bqname       !< name of binary quadruplet grid file
-character(len=13) lastquadfile !< name of last retrieved BQF file
-character(len=21) q_header     !< header of Binary Quadruplet File as intended in BQF-file
-character(len=21) r_header     !< header of Binary Quadruplet File as exists in BQF-file
+character(len=16) bqname       !< name of the grid file, quadNNNNN_bqf.nc (NetCDF)
+character(len=16) lastquadfile !< name of the last grid file read or computed
 logical lq_grid                !< flag to make (new) interaction grid
 !
 integer nkq     !< number of wave numbers of quad-grid
@@ -364,6 +364,56 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nztot2       ! total number of points on the loci
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
+!
+!  Settings that determine the interaction grid, stored in and checked against
+!  the grid files (xnl4v5_io.cpp, structure XnlGridHeader in xnl4v5_io.h)
+!
+type, bind(c) :: xnl_grid_header
+  integer(c_int) :: nkq, naq, nlocus0, klocus, mkq, maq, iq_grid, iq_geom,  &
+&   iq_disp, iq_cple, iq_locus, iq_lump, iq_gauleg, iq_mod, iq_compact,      &
+&   iq_sym
+  real(c_float) :: depth, q_grav, qk_tail
+end type xnl_grid_header
+!
+!  Grid files (NetCDF-4), status: 0 valid, 1 missing, 2 other settings,
+!  3 unreadable or write error, 4 library built without NetCDF
+!
+interface
+  integer(c_int) function xnl_grid_file_check_cpp(path, path_length,       &
+&   header, sigma, direction_deg, reason, reason_length)                   &
+&   bind(c, name="xnl_grid_file_check_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*)
+    integer(c_int), value, intent(in) :: path_length, reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_check_cpp
+  integer(c_int) function xnl_grid_file_read_cpp(path, path_length,        &
+&   header, sigma, direction_deg, reason, reason_length)                   &
+&   bind(c, name="xnl_grid_file_read_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*)
+    integer(c_int), value, intent(in) :: path_length, reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_read_cpp
+  integer(c_int) function xnl_grid_file_write_cpp(path, path_length,       &
+&   header, sigma, direction_deg, version, version_length, reason,         &
+&   reason_length) bind(c, name="xnl_grid_file_write_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*), version(*)
+    integer(c_int), value, intent(in) :: path_length, version_length,      &
+&     reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_write_cpp
+end interface
 !
 !  Dimensions of and pointers to the QUAD arrays, which are owned by C++
 !  (xnl4v5_quad.cpp, structure XnlQuadPointers in xnl4v5_quad.h)
@@ -689,6 +739,39 @@ subroutine xnl_message_clear()
 implicit none
 call xnl_message_clear_cpp()
 end subroutine xnl_message_clear
+subroutine xnl_grid_header_get(header, depth)
+!------------------------------------------------------------------------------
+!>
+!> @brief Settings that determine the interaction grid, for the grid files.
+!>
+!> @param[out] header Settings (XNL_GRID_HEADER).
+!> @param[in]  depth  Depth of the grid (S_DEPTH of Q_CTRGRID).
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+implicit none
+type(xnl_grid_header), intent(out) :: header
+real, intent(in) :: depth
+header%nkq        = nkq
+header%naq        = naq
+header%nlocus0    = nlocus0
+header%klocus     = size(quad_zz,3)
+header%mkq        = size(quad_nloc,1)
+header%maq        = size(quad_nloc,2)
+header%iq_grid    = iq_grid
+header%iq_geom    = iq_geom
+header%iq_disp    = iq_disp
+header%iq_cple    = iq_cple
+header%iq_locus   = iq_locus
+header%iq_lump    = iq_lump
+header%iq_gauleg  = iq_gauleg
+header%iq_mod     = iq_mod
+header%iq_compact = iq_compact
+header%iq_sym     = iq_sym
+header%depth      = depth
+header%q_grav     = q_grav
+header%qk_tail    = qk_tail
+end subroutine xnl_grid_header_get
 !------------------------------------------------------------------------------
 !>
 !> @brief Add an additional line to the last message of the message log.
@@ -874,7 +957,7 @@ ierr     = 0                 ! set error condition
 iq_stack   = 0                 ! initialize stack for tracing subroutines
 qbase      = 'xnl4v5'          ! Base name for quadruplet files
 qf_error   = 'xnl5_errors.txt' ! Text file with error messages
-lastquadfile = 'quad?????.bqf' ! Initialize name of last retrieved quad file
+lastquadfile = 'quad?????_bqf.nc' ! Initialize name of last retrieved quad file
 !
 !  set values of physical quantities
 !  and store them in quad data area
@@ -951,8 +1034,6 @@ if(iufind==0) then
   luq_log = 106
   luq_prt = 107
   luq_cfg = 108
-  luq_bqf = 109
-  luq_grd = 110
   luq_txt = 111
   luq_loc = 112
   luq_trf = 113
@@ -1837,19 +1918,13 @@ integer, intent(out) :: igrid
 !-------------------------------------------------------------------------------
 !     Local variables
 !
-integer iaz,ikz,jaz,jkz                ! counters for checking header of BQF file
-integer iz_geom,iz_disp,iz_cple        ! values as read in BQF file
+integer istat                          ! status of the grid file (C++)
+type(xnl_grid_header) :: header        ! settings of the grid (C++)
+character(len=160) reason              ! explanation of the status
 character(len=80) line                 ! additional line of a message
-integer naz                            ! number of directions in BQF file
-integer nkz                            ! number of wave numbers in BQF file
-integer idep,jdep                      ! coding for depth in BQF file
-!
-logical lbqf                           ! flag for existence of BQF file
-real s_depth                           ! (stepped) depth
+integer idep,jdep                      ! coded depth
+real s_depth                           ! depth of the grid
 real q_depth_saved                     ! save input water depth, needed after call to Q_MAKEGRID
-real z_depth                           ! water depth in BQF file
-real, allocatable :: z_ad(:),z_sig(:)  ! directions and radian frequencies of grid in BQF file
-integer ierr,iuerr                     ! error variables
 !------------------------------------------------------------------------------
 !
 call q_stack('+q_ctrgrid')
@@ -1859,16 +1934,7 @@ call q_stack('+q_ctrgrid')
 !
 q_depth_saved = q_depth
 !
-!  generate header of BQF file
-!
-q_header = '000000000000000000000'
-!           123456789012345678901
-!                    1         2
-write(q_header,'(3i3.3,6i2.2)') naq,nkq,nlocus0,&
-&  iq_grid,iq_geom,iq_disp,iq_cple,iq_locus,1   ! 1: former IQ_INTERP (bi-linear)
-!
 if(iq_prt>=2) then
-  write(luq_prt,'(2a)')    'Q_CTRGRID: header info:',trim(q_header)
   write(luq_prt,'(a,3i5)') 'Q_CTRGRID: naq nkq nlocus0:',naq,nkq,nlocus0
   write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_grid,iq_geom,iq_disp:',iq_grid,iq_geom,iq_disp
   write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_cple,iq_locus,iq_interp:',iq_cple,iq_locus,1
@@ -1878,7 +1944,7 @@ end if
 ! construct name of grid file
 !
 if(iq_disp==1) then
-  bqname = 'quad99999.bqf'
+  bqname = 'quad99999_bqf.nc'
   s_depth = q_maxdepth
 !
 elseif(iq_disp==2) then
@@ -1894,7 +1960,7 @@ elseif(iq_disp==2) then
   s_depth = real(idep)*q_dstep
 !
 !
-  bqname = 'quad00000.bqf'
+  bqname = 'quad00000_bqf.nc'
   write(bqname(5:9),'(i5.5)') min(int(q_maxdepth*10),jdep)
 !
 else
@@ -1919,162 +1985,80 @@ if(lastquadfile==bqname) then
   return
 end if
 !-------------------------------------------------------------------------------------------
-if(iq_prt >= 2) then
-  write(luq_prt,'(2a)') 'Q_CTRGRID: Header line of grid file:',trim(q_header)
-  write(luq_prt,'(2a)') 'Q_CTRGRID: Name of BINARY grid file:',trim(bqname)
-end if
+if(iq_prt >= 2) write(luq_prt,'(2a)') 'Q_CTRGRID: Name of grid file:',trim(bqname)
 !------------------------------------------------------------------------------
 !
-!  check if binary data file exists
+!  check the grid file in C++ (xnl4v5_io.cpp): all settings of the grid, the
+!  spectral grid and the depth (replaces the header check of the BQF file)
 !
-call z_fileio(bqname,'OU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
+call xnl_grid_header_get(header, s_depth)
+istat = xnl_grid_file_check_cpp(bqname, len_trim(bqname), header, q_sig,  &
+&  q_ad, reason, len(reason))
+if(itask==2 .and. iq_make==2) istat = 1
 !
-if(iq_prt >= 2) write(luq_prt,'(2a,2x,2i4)') &
-& 'Q_CTRGRID:  bqname:',trim(bqname),luq_bqf,iuerr
-!
-if(itask==2 .and. iq_make==2) luq_bqf=-1
-!
-!  if the file exists,
-!     read header information
-!     check header of file
-!  end
-!
-!  If header is incorrect, set flag IQ_GRID to TRUE for generating new grid
-!
-if(luq_bqf > 0 .and. iuerr ==0) then
-  if(iq_prt >= 2) then
-    write(luq_prt,'(2a)')   'Q_CTRGRID: Binary grid file detected: ',trim(bqname)
-    write(luq_prt,'(a,i4)') 'Q_CTRGRID: Connected to unit:',luq_bqf
-  end if
-!
-!
-! grid file exists, unless proven otherwise
-!---------------------------------------------------------------------------------
-!
+select case(istat)
+case(0)
+  if(iq_prt >= 2) write(luq_prt,'(2a)') 'Q_CTRGRID: Valid grid file detected: ',trim(bqname)
   lq_grid = .false.
   igrid   = 0
-  ! possible bug: the header does not contain all settings of the grid
-  ! (see Remarks)
-  read(luq_bqf,iostat=ierr) r_header
-  if(ierr/=0) then
-    call q_error('w','READBQF','Read error for header in BQF file')
-    write(luq_err,'(a)') 'BQF file deleted'
-    call q_message_line('BQF file deleted')
-    call z_fileio(bqname,'DU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
-    igrid = 3
-    lq_grid = .true.
-  else
-    read(r_header,'(6x,i3)') nlocus
-!
+case(2)
+  if(iq_prt >= 2) then
+    write(luq_prt,'(2a)') 'Q_CTRGRID: Settings of grid file differ: ',trim(reason)
+    write(luq_prt,'(a)')  'Q_CTRGRID: A new grid will be generated'
   end if
-!-----------------------------------------------------------------------------
-!   check header of grid file
-!-----------------------------------------------------------------------------
-!
-  if(trim(r_header)/=trim(q_header).and. .not.lq_grid) then
-    lq_grid = .true.
-    igrid   = 2
-    if(iq_prt >=2) then
-      write(luq_prt,'(a,1x,a)') &
-&     'Q_CTRGRID: Header in binary quad file         :',trim(r_header)
-      write(luq_prt,'(a,1x,a)') &
-&     'Q_CTRGRID: Expected header of binary quad file:',trim(q_header)
-      write(luq_prt,'(a)') 'Q_CTRGRID: The file headers disagree'
-      write(luq_prt,'(a)') 'Q_CTRGRID: A new grid will be generated'
-    end if
-  end if
-!------------------------------------------------------------------------------
-!  check other parts of binary grid file
-!
-  if(.not.lq_grid) then
-    read(luq_bqf) naz,nkz
-    allocate (z_sig(nkz),z_ad(naz))
-    read(luq_bqf) z_sig
-    read(luq_bqf) z_ad
-    read(luq_bqf) iz_geom,iz_disp,iz_cple
-    read(luq_bqf) z_depth
-!
-    if(iq_prt >=2) then
-      write(luq_prt,'(a)')    'Q_CTRGRID: Contents of BQF file'
-      write(luq_prt,'(2a)')   'Q_CTRGRID: Header:',trim(r_header)
-      write(luq_prt,'(a,i4)') 'Q_CTRGRID: NK:',nkz
-      write(luq_prt,'(a,i4)') 'Q_CTRGRID: NA:',naz
-    end if
-  end if
-!---------------------------------------------------------------------------------------
-! check spectral interaction grid and depth for consistency
-!---------------------------------------------------------------------------------------
-  if(.not. lq_grid) then
-    do iaz = 1,naz
-      if(abs(q_ad(iaz)-z_ad(iaz)) > 0.01) then
-        write(luq_prt,'(a)') 'Q_CTRGRID: Directions do not agree'
-        do jaz=1,naz
-          write(luq_prt,'(1x,a,i4,2f10.3)') 'iaz q_ad z_ad:',jaz,q_ad(jaz),z_ad(jaz)
-        end do
-        lq_grid = .true.
-        igrid = 2
-        exit
-      end if
-    end do
-  end if
-!
-  if(.not. lq_grid) then
-    do ikz = 1,nkz
-      if(abs(q_sig(ikz)-z_sig(ikz)) > 0.01) then
-        write(luq_prt,'(a)') 'Q_CTRGRID: Wave numbers do not agree'
-        do jkz=1,nkz
-          write(luq_prt,'(1x,a,i4,2f10.3)') 'ikz q_k z_sig:',jkz,q_sig(jkz),z_sig(jkz)
-        end do
-        lq_grid = .true.
-        igrid = 2
-        exit
-      end if
-    end do
-  end if
-!
-!  compare water depths
-!
-  if(abs(z_depth-s_depth) > 0.09 .and. iq_disp > 1 .and. .not. lq_grid) then
-    write(luq_prt,'(a)') 'Q_CTRGRID: Water depths do not agree'
-    write(luq_prt,'(a,2f16.2)') 'Q_CTRGRID: q_depth z_depth:',q_depth,z_depth
-    lq_grid = .true.
-    igrid = 2
-  end if
-!
-  if(lq_grid) then
-    ! possible bug: LUQ_BQF is -1 after the deletion of a corrupt file
-    ! (READBQF), and this CLOSE crashes (see Remarks)
-    close(luq_bqf)
-    if(iq_log >= 1) write(luq_log,'(a)') 'Q_CTRGRID: Existing BQF-file invalid, it will be closed'
-  end if
-!
-else
   lq_grid = .true.
-  igrid = 1
-end if
+  igrid   = 2
+case(3)
+  call q_error('w','READBQF','Read error in grid file '//trim(bqname))
+  write(luq_err,'(a)') trim(reason)
+  call q_message_line(trim(reason))
+  write(luq_err,'(a)') 'A new grid file will be generated'
+  call q_message_line('A new grid file will be generated')
+  lq_grid = .true.
+  igrid   = 3
+case default
+  lq_grid = .true.
+  igrid   = 1
+end select
 !------------------------------------------------------------------------------
 if(itask==1) then
-  if(luq_bqf>0) call z_fclose(luq_bqf)
-  if (allocated(z_ad)) deallocate(z_ad,z_sig)
   call q_stack('-q_ctrgrid')
   return
 end if
 !-----------------------------------------------------------------------------
+!  read the grid file in C++ if it is valid; a read error after a successful
+!  check leads to a new grid
+!
+if(.not. lq_grid .and. iq_make/=2 .and. iq_make/=3) then
+  if(iq_screen >= 1) write(iscreen,'(2a)') 'Q_CTRGRID: Reading existing grid: ',trim(bqname)
+  if(iq_prt >= 1)    write(luq_prt,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
+  if(iq_log >= 1)    write(luq_log,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
+!
+  istat = xnl_grid_file_read_cpp(bqname, len_trim(bqname), header, q_sig, &
+&   q_ad, reason, len(reason))
+  if(istat == 0) then
+    nlocus = nlocus0
+    lastquadfile = bqname
+  else
+    call q_error('w','READBQF','Read error in grid file '//trim(bqname))
+    write(luq_err,'(a)') trim(reason)
+    call q_message_line(trim(reason))
+    write(luq_err,'(a)') 'A new grid file will be generated'
+    call q_message_line('A new grid file will be generated')
+    lq_grid = .true.
+  end if
+end if
+!-----------------------------------------------------------------------------
 !  if lq_grid==true  a new grid has to be generated
-!                    if not, read the grid information into memory
 !  or iq_make==2     always make an interaction grid
 !  or iq_make==3     as 2, plus stop after making grid
 !
 if(lq_grid .or. iq_make==2 .or. iq_make==3) then
 !
-  if(luq_bqf>0) call z_fclose(luq_bqf)
-  call z_fileio(bqname,'UU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
-!
   if(iq_log >= 1) then
     write(luq_log,*)
     write(luq_log,'(a)') 'Q_CTRGRID: New grid will be generated'
-    write(luq_log,'(a,a)') 'Q_CTRGRID: Name of BQF file:',trim(bqname)
-    write(luq_log,'(a,i4)') 'Q_CTRGRID: '//trim(bqname)//' connected to :',luq_bqf
+    write(luq_log,'(a,a)') 'Q_CTRGRID: Name of grid file:',trim(bqname)
   end if
 !
   if(iq_screen >= 1) write(iscreen,'(2a)') &
@@ -2085,56 +2069,15 @@ if(lq_grid .or. iq_make==2 .or. iq_make==3) then
   q_depth = q_depth_saved
 !
   if(iq_err /=0) then
-    lastquadfile = 'quad_err_.bqf'
-    if (allocated(z_ad)) deallocate(z_ad,z_sig)
+    lastquadfile = 'quad_err__bqf.nc'
     call q_stack('-q_ctrgrid')
     return
   end if
 !
   igrid = 0
 !
-  close(luq_bqf)
-!
-  if(iq_log >=1) then
-    write(luq_log,'(a,i4)') 'Q_CTRGRID: '//trim(bqname)//' disconnected from:',luq_bqf
-  end if
-!
   if(iq_screen >=1) write(iscreen,'(a)') 'Q_CTRGRID: Grid generation completed succesfully'
-!----------------------------------------------------------------------------------------
-!
-!  check of header and spectral grid succesfull
-!  such that data can be read from BQF file
-!----------------------------------------------------------------------------------------
-!
-else
-  if(iq_screen >= 1) write(iscreen,'(2a)') 'Q_CTRGRID: Reading existing grid: ',trim(bqname)
-  if(iq_prt >= 1)    write(luq_prt,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
-  if(iq_log >= 1)    write(luq_log,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
-!
-  ! possible bug: the QUAD arrays are read without IOSTAT (see Remarks)
-  read(luq_bqf) quad_nloc
-  read(luq_bqf) quad_ik2
-  read(luq_bqf) quad_ia2
-  read(luq_bqf) quad_ik4
-  read(luq_bqf) quad_ia4
-  read(luq_bqf) quad_w1k2
-  read(luq_bqf) quad_w2k2
-  read(luq_bqf) quad_w3k2
-  read(luq_bqf) quad_w4k2
-  read(luq_bqf) quad_w1k4
-  read(luq_bqf) quad_w2k4
-  read(luq_bqf) quad_w3k4
-  read(luq_bqf) quad_w4k4
-  read(luq_bqf) quad_zz
-!
-  lastquadfile = bqname
-!
-  close(luq_bqf)
-!
-
 end if
-!
-if (allocated(z_ad)) deallocate(z_ad,z_sig)
 !
 call q_stack('-q_ctrgrid')
 !
@@ -2736,6 +2679,9 @@ implicit none
 !     04/07/2025  Remove labelled statements
 !     01/12/2026  Computation of the grid moved to C++ (Q_MAKEGRID_CPP,
 !                 xnl4v5_grid.cpp), QUAD arrays initialized to zero
+!     02/12/2026  Grid file written in NetCDF-4 (quadNNNNN_bqf.nc) by C++
+!                 (xnl4v5_io.cpp), replacing the BQF file; a write error is a
+!                 warning (WRITEBQF), the grid in memory is used
 !
 !  1. Purpose:
 !
@@ -2792,7 +2738,10 @@ implicit none
 integer nztot1,nztot2        ! total number of zero and non-zero points on locus
 integer i                    ! counter
 !
-logical lwrite   ! indicator if binary interaction grid has been written successfully
+logical lwrite   ! indicator if the interaction grid has been computed successfully
+integer istat    ! status of writing the grid file (C++)
+type(xnl_grid_header) :: header  ! settings of the grid, for the grid file
+character(len=160) reason        ! explanation of a write error
 logical failed   ! indicates if the calculation failed
 !
 type(xnl_grid_settings) :: settings   ! settings of Q_MAKEGRID_CPP
@@ -2897,41 +2846,20 @@ end select
 !
 if (.not. failed) then
   !------------------------------------------------------------------------------
-  !  Write locus information to binary file
+  !  write the grid file (NetCDF-4) in C++ (xnl4v5_io.cpp); if it cannot be
+  !  written, the grid in memory is used for this run
   !------------------------------------------------------------------------------
   !
-  write(luq_bqf) q_header
-  !
-  !------------------------------------------------------------------------------
-  ! spectral interaction grid
-  !------------------------------------------------------------------------------
-  !
-  write(luq_bqf) naq,nkq
-  write(luq_bqf) q_sig
-  write(luq_bqf) q_ad
-  ! possible bug: the third value is read as IQ_CPLE in Q_CTRGRID (not used)
-  write(luq_bqf) iq_geom,iq_disp,iq_geom
-  write(luq_bqf) q_depth
-  !
-  !------------------------------------------------------------------------------
-  ! interaction grid
-  !------------------------------------------------------------------------------
-  !
-  write(luq_bqf) quad_nloc
-  write(luq_bqf) quad_ik2
-  write(luq_bqf) quad_ia2
-  write(luq_bqf) quad_ik4
-  write(luq_bqf) quad_ia4
-  write(luq_bqf) quad_w1k2
-  write(luq_bqf) quad_w2k2
-  write(luq_bqf) quad_w3k2
-  write(luq_bqf) quad_w4k2
-  write(luq_bqf) quad_w1k4
-  write(luq_bqf) quad_w2k4
-  write(luq_bqf) quad_w3k4
-  write(luq_bqf) quad_w4k4
-  write(luq_bqf) quad_zz
-  !
+  call xnl_grid_header_get(header, q_depth)
+  istat = xnl_grid_file_write_cpp(bqname, len_trim(bqname), header, q_sig, &
+&   q_ad, q_version, len_trim(q_version), reason, len(reason))
+  if(istat == 4) then
+    call q_error('w','NONETCDF','Grid file not written, built without NetCDF')
+  elseif(istat /= 0) then
+    call q_error('w','WRITEBQF','Grid file '//trim(bqname)//' could not be written')
+    write(luq_err,'(a)') trim(reason)
+    call q_message_line(trim(reason))
+  end if
   !
   lwrite = .true.
   lastquadfile = bqname
@@ -2939,14 +2867,10 @@ if (.not. failed) then
   if(iq_screen >= 1 .and. iq_test>=1) write(iscreen,'(2a)') 'q_makegrid: LASTQUADFILE: ',lastquadfile
 end if
 !
-! check if BQF file has been written succesfully
-! if not, deleted both the AQFILE and BQFILE
-!
 if(.not. lwrite) then
-  close(luq_bqf,status='delete')
   if(iq_log > 0) then
     write(luq_log,*)
-    write(luq_log,*) 'Q_MAKEGRID: Grid files ',trim(aqname),' and ',trim(bqname),' deleted'
+    write(luq_log,*) 'Q_MAKEGRID: Grid file ',trim(bqname),' not written'
     write(luq_log,*) 'Q_MAKEGRID: Since an error occurred during the generation'
     write(luq_log,*) 'Q_MAKEGRID: of the interaction grid'
   end if

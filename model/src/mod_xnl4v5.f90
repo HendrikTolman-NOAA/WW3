@@ -61,8 +61,12 @@ module m_xnldata
 !                             log, which INSNL2 and W3SNL2 of WW3 print. STOP
 !                             after more than 10 warnings removed. DIAG set to
 !                             zero for a depth below Q_MINDEPTH
+!                 02/12/2026  QUAD arrays owned by C++ (xnl4v5_quad.cpp), module
+!                             arrays are contiguous pointers (BIND(C) type
+!                             XNL_QUAD_POINTERS)
 !------------------------------------------------------------------------------------
-use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char
+use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char, c_ptr, &
+&   c_f_pointer
 implicit none
 !
 character(len=60) q_version    !< version string
@@ -238,22 +242,24 @@ real wk_max      !< maximum weight for wave number interpolation, set in Q_INIT
 ! real, allocatable :: nspecx(:,:)      ! extended action density spectrum
 !
 !  information about pre_computed locus, only half the angles need to be saved
+!  The QUAD arrays are owned by C++ (xnl4v5_quad.cpp) and accessed here through
+!  pointers, set in Q_ALLOCATE
 !
 !
-integer, allocatable :: quad_nloc(:,:)   !< number of points on locus
-integer, allocatable :: quad_ik2(:,:,:)  !< lower wave number index of k2
-integer, allocatable :: quad_ia2(:,:,:)  !< lower direction index of k2
-integer, allocatable :: quad_ik4(:,:,:)  !< lower wave number index of k4
-integer, allocatable :: quad_ia4(:,:,:)  !< lower direction index of k4
-real, allocatable :: quad_w1k2(:,:,:)    !< weight 1 of k2
-real, allocatable :: quad_w2k2(:,:,:)    !< weight 2 of k2
-real, allocatable :: quad_w3k2(:,:,:)    !< weight 3 of k2
-real, allocatable :: quad_w4k2(:,:,:)    !< weight 4 of k2
-real, allocatable :: quad_w1k4(:,:,:)    !< weight 1 of k4
-real, allocatable :: quad_w2k4(:,:,:)    !< weight 2 of k4
-real, allocatable :: quad_w3k4(:,:,:)    !< weight 3 of k4
-real, allocatable :: quad_w4k4(:,:,:)    !< weight 4 of k4
-real, allocatable :: quad_zz  (:,:,:)    !< compound product of cple*ds*sym/jac
+integer, pointer, contiguous :: quad_nloc(:,:)   !< number of points on locus
+integer, pointer, contiguous :: quad_ik2(:,:,:)  !< lower wave number index of k2
+integer, pointer, contiguous :: quad_ia2(:,:,:)  !< lower direction index of k2
+integer, pointer, contiguous :: quad_ik4(:,:,:)  !< lower wave number index of k4
+integer, pointer, contiguous :: quad_ia4(:,:,:)  !< lower direction index of k4
+real, pointer, contiguous :: quad_w1k2(:,:,:)    !< weight 1 of k2
+real, pointer, contiguous :: quad_w2k2(:,:,:)    !< weight 2 of k2
+real, pointer, contiguous :: quad_w3k2(:,:,:)    !< weight 3 of k2
+real, pointer, contiguous :: quad_w4k2(:,:,:)    !< weight 4 of k2
+real, pointer, contiguous :: quad_w1k4(:,:,:)    !< weight 1 of k4
+real, pointer, contiguous :: quad_w2k4(:,:,:)    !< weight 2 of k4
+real, pointer, contiguous :: quad_w3k4(:,:,:)    !< weight 3 of k4
+real, pointer, contiguous :: quad_w4k4(:,:,:)    !< weight 4 of k4
+real, pointer, contiguous :: quad_zz(:,:,:)    !< compound product of cple*ds*sym/jac
 !
 !  The work arrays of the loci (X2_LOC ... WT_K4) are kept in C++
 !  (xnl4v5_grid.cpp) since the computation of the grid was moved to C++
@@ -356,6 +362,25 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nztot2       ! total number of points on the loci
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
+!
+!  Dimensions of and pointers to the QUAD arrays, which are owned by C++
+!  (xnl4v5_quad.cpp, structure XnlQuadPointers in xnl4v5_quad.h)
+!
+type, bind(c) :: xnl_quad_pointers
+  integer(c_int) :: mkq, maq, klocus
+  type(c_ptr) :: nloc, ik2, ia2, ik4, ia4, w1k2, w2k2, w3k2, w4k2, w1k4,    &
+&   w2k4, w3k4, w4k4, zz
+end type xnl_quad_pointers
+!
+interface
+  integer(c_int) function xnl_quad_allocate_cpp(nkq, naq, iq_geom, klocus, &
+&   pointers) bind(c, name="xnl_quad_allocate_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_quad_pointers
+    integer(c_int), value, intent(in) :: nkq, naq, iq_geom, klocus
+    type(xnl_quad_pointers), intent(out) :: pointers
+  end function xnl_quad_allocate_cpp
+end interface
 !
 !  Message log of the Xnl library (xnl4v5_messages.cpp, declared in
 !  xnl4v5_messages.h). Q_ERROR adds the messages, the host model reads them
@@ -1290,6 +1315,8 @@ implicit none
 !     16/06/2003  Loci information included, moved from Q_XNL4V4
 !     08/08/2003  Value of MLOCUS modified, now 1.3*NLOCUS0, was 1.2
 !     01/12/2026  Work arrays of the loci removed, kept in C++ (xnl4v5_grid.cpp)
+!     02/12/2026  QUAD arrays owned by C++ (xnl4v5_quad.cpp), accessed through
+!                 pointers; dimensions MKQ and MAQ computed in C++
 !
 !  1. Purpose:
 !
@@ -1326,37 +1353,42 @@ implicit none
 !-------------------------------------------------------------------------------
 integer maq   !< number of theta elements in grid matrix
 integer mkq   !< number of k-elements in grid matrix
+type(xnl_quad_pointers) :: qp  !< dimensions of and pointers to the QUAD arrays
 !-------------------------------------------------------------------------------
 call q_stack('+q_allocate')
 !
-if(iq_geom==0) then
-  mkq = nkq*(nkq+1)/2
-else
-  mkq = nkq
-end if
-!
-maq    = naq/2+1
 mlocus = 1.3*nlocus0
 !
-if(iq_log >=1) write(luq_log,'(a,4i4)') &
-&  'Q_ALLOCATE:  mkq maq mlocus klocus:',mkq,maq,mlocus,klocus
 !
 if (allocated (q_sk)) deallocate (q_sk)  ; allocate(q_sk(0:nkq))
 !
-if (allocated (quad_nloc)) deallocate (quad_nloc) ;  allocate (quad_nloc(mkq,maq))
-if (allocated (quad_ik2))  deallocate (quad_ik2)  ;  allocate (quad_ik2(mkq,maq,klocus))
-if (allocated (quad_ia2))  deallocate (quad_ia2)  ;  allocate (quad_ia2(mkq,maq,klocus))
-if (allocated (quad_ik4))  deallocate (quad_ik4)  ;  allocate (quad_ik4(mkq,maq,klocus))
-if (allocated (quad_ia4))  deallocate (quad_ia4)  ;  allocate (quad_ia4(mkq,maq,klocus))
-if (allocated (quad_w1k2)) deallocate (quad_w1k2) ;  allocate (quad_w1k2(mkq,maq,klocus))
-if (allocated (quad_w2k2)) deallocate (quad_w2k2) ;  allocate (quad_w2k2(mkq,maq,klocus))
-if (allocated (quad_w3k2)) deallocate (quad_w3k2) ;  allocate (quad_w3k2(mkq,maq,klocus))
-if (allocated (quad_w4k2)) deallocate (quad_w4k2) ;  allocate (quad_w4k2(mkq,maq,klocus))
-if (allocated (quad_w1k4)) deallocate (quad_w1k4) ;  allocate (quad_w1k4(mkq,maq,klocus))
-if (allocated (quad_w2k4)) deallocate (quad_w2k4) ;  allocate (quad_w2k4(mkq,maq,klocus))
-if (allocated (quad_w3k4)) deallocate (quad_w3k4) ;  allocate (quad_w3k4(mkq,maq,klocus))
-if (allocated (quad_w4k4)) deallocate (quad_w4k4) ;  allocate (quad_w4k4(mkq,maq,klocus))
-if (allocated (quad_zz))   deallocate (quad_zz)   ;  allocate (quad_zz(mkq,maq,klocus))
+!  QUAD arrays and their dimensions MKQ and MAQ, owned by C++
+!  (xnl4v5_quad.cpp), initialized there (QUAD_NLOC = -1, other values zero)
+!
+if(xnl_quad_allocate_cpp(nkq, naq, iq_geom, klocus, qp) /= 0) then
+  call q_error('e','MEMORY','Q_ALLOCATE: allocation of QUAD arrays failed')
+  call q_stack('-q_allocate')
+  return
+end if
+mkq = qp%mkq
+maq = qp%maq
+call c_f_pointer(qp%nloc, quad_nloc, (/ mkq, maq /))
+call c_f_pointer(qp%ik2,  quad_ik2,  (/ mkq, maq, klocus /))
+call c_f_pointer(qp%ia2,  quad_ia2,  (/ mkq, maq, klocus /))
+call c_f_pointer(qp%ik4,  quad_ik4,  (/ mkq, maq, klocus /))
+call c_f_pointer(qp%ia4,  quad_ia4,  (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w1k2, quad_w1k2, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w2k2, quad_w2k2, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w3k2, quad_w3k2, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w4k2, quad_w4k2, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w1k4, quad_w1k4, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w2k4, quad_w2k4, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w3k4, quad_w3k4, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%w4k4, quad_w4k4, (/ mkq, maq, klocus /))
+call c_f_pointer(qp%zz,   quad_zz,   (/ mkq, maq, klocus /))
+!
+if(iq_log >=1) write(luq_log,'(a,4i4)') &
+&  'Q_ALLOCATE:  mkq maq mlocus klocus:',mkq,maq,mlocus,klocus
 !
 !  the work arrays of the loci are kept in C++ (xnl4v5_grid.cpp)
 !
@@ -3153,6 +3185,7 @@ implicit none
 !     09/09/2003  factor ID_FACMAX introduced and extra test output created
 !                 Input water depth saved for output
 !     04/07/2025  Remove labelled statements
+!     02/12/2026  Possible bug documented: undefined depth (see Remarks)
 !
 !  1. Purpose:
 !
@@ -3185,6 +3218,17 @@ integer, intent(out) :: igrid  !  status of grid checking
 !     Q_STACK
 !
 !  7. Remarks
+!
+!     Possible bug (tested 02/12/2026): if a grid exists for the requested
+!     depth (first test), Q_DEPTH is "restored" with S_DEPTH before S_DEPTH
+!     is set, so that the depth passed to the kernel is undefined (a value
+!     left on the stack). In tests with SEARCH = 1, the transfer was wrong
+!     or zero for these depths, depending on the compiler and optimization,
+!     in the original Fortran code and the C++ version alike. Also, Q_SCALE
+!     is not set in this case and keeps the value of the previous call.
+!     With S_DEPTH = DEPTH set first (test only), the Fortran and C++ results
+!     are bitwise identical at -O1 and -O3. SEARCH = 1 can only be set in the
+!     configuration file xnl4v5.cfg; WW3 does not use it by default.
 !
 !
 !  8. Structure
@@ -3230,6 +3274,8 @@ if(igrid==0) then
   call q_ctrgrid(2,igrid)
   !
   !  restore water depth
+  !  possible bug (tested 02/12/2026): S_DEPTH is not yet set here (it is set
+  !  below), so that Q_DEPTH is undefined for the kernel (see Remarks)
   q_depth = s_depth
   call q_stack('-q_searchgrid')
   return

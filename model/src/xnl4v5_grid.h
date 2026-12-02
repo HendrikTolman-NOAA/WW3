@@ -132,6 +132,9 @@
 #ifndef XNL4V5_GRID_H
 #define XNL4V5_GRID_H
 
+// Local
+#include "xnl4v5_quad.h"
+
 // System
 #include <array>
 #include <cstddef>
@@ -210,29 +213,6 @@ enum class GridError : std::uint8_t {
   kInterpolation = 4, ///< Q_MODIFY: interpolation error ('INTER').
   kPreviousError = 5, ///< IQ_ERR was not zero before the computation.
   kLocusTooLong = 6,  ///< More points on a locus than KLOCUS (C++ only).
-};
-
-// --- QuadArrays -------------------------------------------------------------
-/**
- * @brief Writable views of the QUAD arrays of the Xnl library.
- * @details Arrays in Fortran order with dimensions (mk, ma, nl), and
- * (mk, ma) for num_points.
- */
-struct QuadArrays {
-  std::span<int> num_points;     ///< Points per locus (QUAD_NLOC).
-  std::span<int> k2_index;       ///< Lower k index of k2 (QUAD_IK2).
-  std::span<int> a2_index;       ///< Lower direction of k2 (QUAD_IA2).
-  std::span<int> k4_index;       ///< Lower k index of k4 (QUAD_IK4).
-  std::span<int> a4_index;       ///< Lower direction of k4 (QUAD_IA4).
-  std::span<float> k2_weight1;   ///< Weight 1 of k2 (QUAD_W1K2).
-  std::span<float> k2_weight2;   ///< Weight 2 of k2 (QUAD_W2K2).
-  std::span<float> k2_weight3;   ///< Weight 3 of k2 (QUAD_W3K2).
-  std::span<float> k2_weight4;   ///< Weight 4 of k2 (QUAD_W4K2).
-  std::span<float> k4_weight1;   ///< Weight 1 of k4 (QUAD_W1K4).
-  std::span<float> k4_weight2;   ///< Weight 2 of k4 (QUAD_W2K4).
-  std::span<float> k4_weight3;   ///< Weight 3 of k4 (QUAD_W3K4).
-  std::span<float> k4_weight4;   ///< Weight 4 of k4 (QUAD_W4K4).
-  std::span<float> locus_factor; ///< Factor Z along the locus (QUAD_ZZ).
 };
 
 // --- compute_q_makegrid -----------------------------------------------------

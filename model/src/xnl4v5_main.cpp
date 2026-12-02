@@ -83,53 +83,6 @@ constexpr float kScaleA = 5.5F;
 constexpr float kScaleB = 5.0F / 6.0F; ///< See kScaleA (5./6. in Fortran).
 constexpr float kScaleC = 5.0F / 4.0F; ///< See kScaleA (5./4. in Fortran).
 
-/// Number of points from which Z_STEPS extrapolates the end steps.
-constexpr std::size_t kStepsExtrapolation = 4;
-
-// --- z_steps ----------------------------------------------------------------
-/**
- * @brief Bandwidths of a discretization (Z_STEPS).
- * @details Translation of Z_STEPS of serv_xnl4v5.f90. The inner steps are
- * half the distance between the neighbouring points. With at least 4
- * points, the end steps are extrapolated geometrically, otherwise copied
- * from the neighbouring steps. Z_STEPS is also still used in Fortran by
- * Q_INIT.
- *
- * Kept as in the WW3 code (please review): for two points, the end steps are
- * copied from the second step, which is not computed, so that both steps
- * are undefined in the Fortran code. The C++ code returns zero steps.
- * @param x The points.
- * @param[out] dx The steps (same size as x, zero on input).
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @author Code Heritage: Translated from Xnl Z_STEPS by G. Ph. van Vledder.
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-void z_steps(const std::span<const float> x,
-             const std::span<float> dx) noexcept {
-  const std::size_t nx = x.size();
-  if (nx < 1U) {
-    return;
-  }
-  if (nx == 1U) {
-    dx[0] = 0.0F;
-    return;
-  }
-  for (std::size_t ix = 1; ix + 1U < nx; ++ix) {
-    dx[ix] = 0.5F * (x[ix + 1U] - x[ix - 1U]);
-  }
-  if (nx >= kStepsExtrapolation) {
-    dx[0] = dx[1] * dx[1] / dx[2];
-    dx[nx - 1U] = dx[nx - 2U] * dx[nx - 2U] / dx[nx - 3U];
-  } else {
-    // Possible bug: for two points, the Fortran steps are undefined
-    dx[0] = dx[1];
-    dx[nx - 1U] = dx[nx - 2U];
-  }
-}
-
 } // namespace
 
 // --- compute_q_dscale -------------------------------------------------------
@@ -167,7 +120,7 @@ float compute_q_dscale(const std::span<const float> action,
                        const float depth, const float gravity) noexcept {
   const std::size_t nsig = sigma.size();
   std::vector<float> dsigma(nsig, 0.0F);
-  z_steps(sigma, dsigma);
+  compute_z_steps(sigma, dsigma);
   const float delta = direction[1] - direction[0];
 
   float sum0 = 0.0F;

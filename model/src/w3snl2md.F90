@@ -305,6 +305,7 @@ CONTAINS
     !/    02-Feb-2001 : Origination.                        ( version 2.07 )
     !/    25-Sep-2003 : Exact-NL version 5.0                ( version 3.05 )
     !/    24-Dec-2004 : Multiple model version.             ( version 3.06 )
+    !/    01-Dec-2026 : Possible bug in direction units documented ( X.XX )
     !/
     !  1. Purpose :
     !
@@ -391,6 +392,9 @@ CONTAINS
     !
     CALL init_constants
     !
+    ! Possible bug (documented 01-Dec-2026): xnl_init expects the
+    ! directions in degrees, TH is in radians. No effect for the full
+    ! circle (IGRD = 3) used here (see xnl4v5_init.h).
     CALL xnl_init ( SIG(1:NK), TH, NK, NTH, NLTAIL, XGRAV,          &
          DPTHNL, NDPTHS, IQTPE, IGRD, IAPROC, IERR )
     !

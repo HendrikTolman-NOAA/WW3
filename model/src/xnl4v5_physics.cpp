@@ -8,7 +8,8 @@
  * WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the physics functions of the Xnl library
  * by G. Ph. van Vledder (X_DISPER, X_COSK, X_FLOCUS, X_LOCUS1, X_LOCUS2,
- * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH, Z_WNUMB and Z_CMPCG), used by the
+ * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH, Z_WNUMB, Z_CMPCG and Z_STEPS), used by
+ * the
  * interaction grid computation (xnl4v5_grid.cpp) and the kernel
  * (xnl4v5_kernel.cpp). Second stage of the translation of the Xnl library,
  * which is kept as a separate library (namespace xnl4v5, CMake target
@@ -54,7 +55,8 @@
  * @author Code Heritage: Translated from the Xnl library by Gerbrant Ph. van
  * Vledder: mod_xnl4v5.f90 (X_DISPER, X_COSK, X_FLOCUS, X_LOCUS1, X_LOCUS2,
  * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH) and serv_xnl4v5.f90 (Z_WNUMB,
- * Z_CMPCG), as included in WAVEWATCH III (WW3) for the NL2 source term.
+ * Z_CMPCG, Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source
+ * term.
  * @date Initial: 2026-11-26
  * @date Last update: 2026-12-01
  */
@@ -65,6 +67,8 @@
 // System
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <span>
 
 namespace xnl4v5 {
 
@@ -101,6 +105,9 @@ constexpr float kEpsilonWebb = 1.0e-30F;
 
 /// Value of the locus functions for an invalid dispersion type.
 constexpr float kInvalidLocus = -1.0F;
+
+/// Number of points from which Z_STEPS extrapolates the end steps.
+constexpr std::size_t kStepsExtrapolation = 4;
 
 // --- tanz -------------------------------------------------------------------
 /**
@@ -775,6 +782,49 @@ float compute_x_cple(const float k1x, const float k1y, const float k2x,
                          depth);
   }
   return 0.0F;
+}
+
+// --- compute_z_steps --------------------------------------------------------
+/**
+ * @brief Bandwidths of a discretization (Z_STEPS).
+ * @details Translation of Z_STEPS of serv_xnl4v5.f90. The inner steps are
+ * half the distance between the neighbouring points. With at least 4
+ * points, the end steps are extrapolated geometrically, otherwise copied
+ * from the neighbouring steps. Used by Q_INIT and Q_DSCALE.
+ *
+ * Kept as in the WW3 code (please review): for two points, the end steps are
+ * copied from the second step, which is not computed, so that both steps
+ * are undefined in the Fortran code. The C++ code returns zero steps.
+ * @param x The points.
+ * @param[out] dx The steps (same size as x, zero on input).
+ * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
+ * (AI Persona) and Hendrik L. Tolman (C++ translation)
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Translated from Xnl Z_STEPS by G. Ph. van Vledder.
+ * @date Initial: 2026-12-01
+ * @date Last update: 2026-12-01
+ */
+void compute_z_steps(const std::span<const float> x,
+                     const std::span<float> dx) noexcept {
+  const std::size_t nx = x.size();
+  if (nx < 1U) {
+    return;
+  }
+  if (nx == 1U) {
+    dx[0] = 0.0F;
+    return;
+  }
+  for (std::size_t ix = 1; ix + 1U < nx; ++ix) {
+    dx[ix] = 0.5F * (x[ix + 1U] - x[ix - 1U]);
+  }
+  if (nx >= kStepsExtrapolation) {
+    dx[0] = dx[1] * dx[1] / dx[2];
+    dx[nx - 1U] = dx[nx - 2U] * dx[nx - 2U] / dx[nx - 3U];
+  } else {
+    // Possible bug: for two points, the Fortran steps are undefined
+    dx[0] = dx[1];
+    dx[nx - 1U] = dx[nx - 2U];
+  }
 }
 
 } // namespace xnl4v5

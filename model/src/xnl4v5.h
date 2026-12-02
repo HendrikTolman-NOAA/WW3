@@ -37,6 +37,14 @@
  * - No files are opened: the configuration file is read by the caller, the
  *   unit numbers (IUFIND, LUQ_CFG) and the log lines with the unit number of
  *   the configuration file are removed.
+ * - No output by default: PRINT, LOGGING and SCREEN are 0 by default (as
+ *   before), and the lines that XNL_INIT wrote to the print output without a
+ *   test of PRINT (the banner with the version, the MPI process number, and
+ *   "For deep water only one grid suffices") are only written for PRINT >=
+ *   1. The banner is therefore written after the configuration (Q_SETCONFIG),
+ *   so that PRINT of the configuration file applies, and is followed by the
+ *   print line of Q_SETCONFIG ("geometric scaling disabled"), as before. The
+ *   warnings and errors are always reported.
  * - The stack of routines (Q_STACK) is a scope object (StackFrame), used for
  *   the trace of the messages only. Pushes and pops are always balanced, and
  *   the depth is at most 7, so that the errors STACKMAX, STACKNAME and
@@ -261,8 +269,10 @@ private:
    * (Q_SETCONFIG).
    * @param iquad Method.
    * @param file Configuration file.
+   * @return Number of print lines "geometric scaling disabled" to be
+   * written (by init, after the banner).
    */
-  void set_config(int iquad, const ConfigFile &file);
+  [[nodiscard]] int set_config(int iquad, const ConfigFile &file);
 
   /// @brief Check of the settings (Q_CHKCONFIG).
   void check_config();

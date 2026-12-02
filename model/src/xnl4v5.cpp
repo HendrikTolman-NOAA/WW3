@@ -261,23 +261,32 @@ int Xnl::init(const InitInput &input) {
   q_dird1_ = dird[0];
   q_dird2_ = dird.back();
 
-  print(Channel::kPrint, kBannerLine);
-  print(Channel::kPrint, kVersion);
-  print(Channel::kPrint,
-        "Solution of Boltzmann integral using Webb/Resio/Tracy method");
-  print(Channel::kPrint, kBannerLine);
-  print(Channel::kPrint, list_directed({}));
-  print(Channel::kPrint, "Initialisation");
-  print(Channel::kPrint, list_directed({}));
-  if (input.process >= 0) {
-    print(Channel::kPrint,
-          FortranLine().a("(MPI) processor number:").i(input.process, 5).str());
-  }
-
   // configuration, from the file passed by the caller (backdoor)
-  set_config(input.iquad, input.config);
+  const int geometry_notices = set_config(input.iquad, input.config);
   if (iq_err_ != 0) {
     return kInitConfig;
+  }
+
+  // banner, written before Q_SETCONFIG without a test of PRINT. Changed
+  // 2026-12-02: only for PRINT >= 1 (default: no output), and therefore
+  // after the configuration, followed by the print line of Q_SETCONFIG
+  if (config_.iq_prt >= 1) {
+    print(Channel::kPrint, kBannerLine);
+    print(Channel::kPrint, kVersion);
+    print(Channel::kPrint,
+          "Solution of Boltzmann integral using Webb/Resio/Tracy method");
+    print(Channel::kPrint, kBannerLine);
+    print(Channel::kPrint, list_directed({}));
+    print(Channel::kPrint, "Initialisation");
+    print(Channel::kPrint, list_directed({}));
+    if (input.process >= 0) {
+      print(
+          Channel::kPrint,
+          FortranLine().a("(MPI) processor number:").i(input.process, 5).str());
+    }
+  }
+  for (int k = 0; k < geometry_notices; ++k) {
+    print(Channel::kPrint, "Q_SETCONFIG: geometric scaling disabled");
   }
   check_config();
   if (iq_err_ != 0) {
@@ -312,7 +321,11 @@ int Xnl::init(const InitInput &input) {
       }
     }
     if (input.iquad == 1 && !input.depths.empty()) {
-      print(Channel::kPrint, "XNL_INIT: For deep water only one grid suffices");
+      // changed 2026-12-02: only for PRINT >= 1 (was written always)
+      if (config_.iq_prt >= 1) {
+        print(Channel::kPrint,
+              "XNL_INIT: For deep water only one grid suffices");
+      }
       break;
     }
   }
@@ -608,9 +621,14 @@ float Xnl::depth_scale(const std::span<const float> action,
  * caller; its entries are converted to upper case (Z_UPPER) and applied
  * (apply_config_entry, xnl4v5_config.h). The log lines with the unit number
  * of the file ("connected to", "disconnected from") are removed. In WAVEWATCH
- * III, the keys are read into CHARACTER(LEN=10) by INSNL2, as before.
+ * III, the keys are read into CHARACTER(LEN=10) by INSNL2, as before. The
+ * print line "geometric scaling disabled" (GEOM = 1 with PRINT >= 1 at that
+ * entry) is written by Xnl::init after the banner, which is now written after
+ * the configuration; the screen line is written here.
  * @param iquad Method.
  * @param file Configuration file.
+ * @return Number of print lines "geometric scaling disabled" to be written
+ * (one for each such entry).
  * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
@@ -619,8 +637,9 @@ float Xnl::depth_scale(const std::span<const float> action,
  * @date Initial: 2026-12-02
  * @date Last update: 2026-12-02
  */
-void Xnl::set_config(const int iquad, const ConfigFile &file) {
+int Xnl::set_config(const int iquad, const ConfigFile &file) {
   const StackFrame frame(stack_, "q_setconfig");
+  int notices = 0;
 
   // default settings and settings depending on IQUAD
   if (!apply_default_settings(iquad, config_)) {
@@ -632,7 +651,7 @@ void Xnl::set_config(const int iquad, const ConfigFile &file) {
           "No valid value of iquad has been given, default settings");
     report_.add_message_line(
         FortranLine().a("Q_SETCONFIG: Value of IQUAD:").i(iquad, 4).str());
-    return;
+    return 0;
   }
 
   // entries of the configuration file override the settings
@@ -649,8 +668,9 @@ void Xnl::set_config(const int iquad, const ConfigFile &file) {
         if (config_.iq_screen > 0) {
           print(Channel::kScreen, "Q_SETCONFIG: geometric scaling disabled");
         }
+        // print line written by Xnl::init after the banner
         if (config_.iq_prt >= 1) {
-          print(Channel::kPrint, "Q_SETCONFIG: geometric scaling disabled");
+          ++notices;
         }
       }
     }
@@ -659,6 +679,7 @@ void Xnl::set_config(const int iquad, const ConfigFile &file) {
     print(Channel::kLog,
           "Q_SETCONFIG: Configuration file xnl4v5.CFG has not been found");
   }
+  return notices;
 }
 
 // --- Xnl::check_config ------------------------------------------------------

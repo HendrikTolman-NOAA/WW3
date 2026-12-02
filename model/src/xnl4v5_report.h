@@ -17,7 +17,9 @@
  * - Output lines: the lines that the Xnl library wrote to its log file
  *   (xnl4v5.log), print file (xnl4v5.prt) and the screen, each with its
  *   channel. The text is formatted as before (xnl4v5_format.h); the settings
- *   LOGGING, PRINT and SCREEN still select which lines are added.
+ *   LOGGING, PRINT and SCREEN still select which lines are added. They are 0
+ *   by default, which gives no output lines (since 2026-12-02 also no banner
+ *   in the print output, see xnl4v5.h); the messages are always added.
  *
  * Each Xnl instance (xnl4v5.h) owns its report. In WAVEWATCH III, W3SNL2M
  * (w3snl2md.F90) reads the report of the library after XNL_INIT (INSNL2) and

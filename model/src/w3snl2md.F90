@@ -514,7 +514,9 @@ CONTAINS
   !>  - Output lines of the channels log and print are written to the
   !>    files xnl4v5.log and xnl4v5.prt (the former files of the Xnl
   !>    library) on processor NAPERR. A file is created when its first
-  !>    line is written.
+  !>    line is written. With the default settings of the library
+  !>    (PRINT, LOGGING and SCREEN 0, see xnl4v5.cfg) there are no
+  !>    output lines, so that no files are created.
   !>  - Output lines of the channel screen are written to NDSO on
   !>    processor NAPOUT.
   !>  The report is cleared on all processors.
@@ -576,6 +578,9 @@ CONTAINS
     !       the output of all grids is written to the same files (the
     !       Xnl library recreated the files in each call of xnl_init).
     !     - If a file cannot be opened, its lines are not written.
+    !     - With the default settings of the Xnl library there is no
+    !       output (since 02-Dec-2026 also no banner in xnl4v5.prt), so
+    !       that W3SNL2M only prints warnings and errors.
     !
     ! 10. Source code :
     !

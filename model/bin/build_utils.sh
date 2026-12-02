@@ -656,7 +656,7 @@ switch_files()
         nlx=$NULL ;;
    NL1) nl='w3snl1md'
         nlx='w3snl1md' ;;
-   NL2) nl='w3snl2md mod_xnl4v5 serv_xnl4v5 mod_constants mod_fileio'
+   NL2) nl='w3snl2md'
         nlx="$nl" ;;
    NL3) nl='w3snl3md'
         nlx='w3snl3md' ;;

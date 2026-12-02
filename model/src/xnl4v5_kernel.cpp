@@ -8,12 +8,12 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the kernel of the Webb-Resio-Tracy method
  * of the Xnl library by G. Ph. van Vledder (Q_XNL4V4, Q_T13V4, Q_GETLOCUS),
- * with a C-compatible interface called from Q_XNL4V4 in mod_xnl4v5.f90. The
+ * called from Xnl::compute_transfer (xnl4v5.cpp, former Q_XNL4V4). The
  * service routines Z_CMPCG and Z_WNUMB, translated in the first stage, are in
  * xnl4v5_physics.cpp since the second stage. First stage of the translation of
  * the Xnl library, which is kept as a separate library (namespace xnl4v5, CMake
- * target xnl4v5_lib). The method, the input and output spectrum and what
- * remains in Fortran are described in xnl4v5_kernel.h. Each routine has its
+ * target xnl4v5_lib). The method and the input and output spectrum are
+ * described in xnl4v5_kernel.h. Each routine has its
  * full documentation (details, contracts and heritage) in front of its
  * definition, and a shorter version with its declaration in xnl4v5_kernel.h.
  *
@@ -1001,146 +1001,3 @@ KernelStatus compute_q_xnl4v4(const std::span<const float> action_density,
 }
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_xnl4v4_cpp -----------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_xnl4v4.
- * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * xnl4v5::compute_q_xnl4v4. Bound in mod_xnl4v5.f90 as
- * BIND(C, name="q_xnl4v4_cpp"). Arguments have the names of the Xnl library
- * variables, see xnl4v5_kernel.h.
- * @param[in] aspec Action density spectrum (size nkq * naq).
- * @param[in] sigma Radian frequencies (size nkq).
- * @param[in] nkq Number of wavenumbers.
- * @param[in] naq Number of directions.
- * @param[in] q_depth Water depth used in the computation (with SEARCH = 1
- * set by Q_SEARCHGRID; undefined before the bug fix of 2026-12-02, see
- * xnl4v5_kernel.h).
- * @param[in] q_grav Acceleration of gravity.
- * @param[in] q_scale Scale factor from the grid search (1 for the grid of
- * the target depth since the bug fix of 2026-12-02 in Q_SEARCHGRID, see
- * xnl4v5_kernel.h).
- * @param[in] q_k Wavenumbers (size nkq).
- * @param[in] q_dk Wavenumber steps (size nkq).
- * @param[in] q_kpow Filter powers of the wavenumbers (size nkq).
- * @param[in] q_ad Directions in degrees (size naq).
- * @param[in] q_delta Directional step in radians.
- * @param[in] q_deltad Directional step in degrees.
- * @param[in] q_kfac Geometric wavenumber factor.
- * @param[in] qf_frac Filter fraction of the maximum action density.
- * @param[in] qf_dmax Filter maximum directional difference (degrees).
- * @param[in] qf_krat Filter maximum wavenumber ratio.
- * @param[in] iq_filt Filtering switch.
- * @param[in] iq_sym Symmetry switch.
- * @param[in] iq_grid Grid type.
- * @param[in] iq_geom Geometric scaling switch.
- * @param[in] iaq1 First direction of the k1 loop.
- * @param[in] iaq2 Last direction of the k1 loop.
- * @param[in] iaref Reference direction.
- * @param[in] iamax Largest valid direction entry.
- * @param[in] quad_nloc Points per locus (size mkq * maq).
- * @param[in] quad_ik2 k index of k2 (size mkq * maq * klocus).
- * @param[in] quad_ia2 Direction index of k2 (size mkq * maq * klocus).
- * @param[in] quad_ik4 k index of k4 (size mkq * maq * klocus).
- * @param[in] quad_ia4 Direction index of k4 (size mkq * maq * klocus).
- * @param[in] quad_w1k2 Weight 1 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w2k2 Weight 2 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w3k2 Weight 3 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w4k2 Weight 4 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w1k4 Weight 1 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w2k4 Weight 2 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w3k4 Weight 3 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w4k4 Weight 4 of k4 (size mkq * maq * klocus).
- * @param[in] quad_zz Factor along locus (size mkq * maq * klocus).
- * @param[in] mkq First dimension of the QUAD arrays.
- * @param[in] maq Second dimension of the QUAD arrays.
- * @param[in] klocus Third dimension of the QUAD arrays.
- * @param[out] xnl Nonlinear transfer (size nkq * naq).
- * @param[out] diag Diagonal term (size nkq * naq).
- * @return 0 on success, 1 if a locus direction entry exceeds iamax.
- * @pre All arrays are allocated with the sizes given above.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-11-25
- * @date Last update: 2026-12-02
- */
-int q_xnl4v4_cpp(const float *const aspec, const float *const sigma,
-                 const int nkq, const int naq, const float q_depth,
-                 const float q_grav, const float q_scale,
-                 const float *const q_k, const float *const q_dk,
-                 const float *const q_kpow, const float *const q_ad,
-                 const float q_delta, const float q_deltad, const float q_kfac,
-                 const float qf_frac, const float qf_dmax, const float qf_krat,
-                 const int iq_filt, const int iq_sym, const int iq_grid,
-                 const int iq_geom, const int iaq1, const int iaq2,
-                 const int iaref, const int iamax, const int *const quad_nloc,
-                 const int *const quad_ik2, const int *const quad_ia2,
-                 const int *const quad_ik4, const int *const quad_ia4,
-                 const float *const quad_w1k2, const float *const quad_w2k2,
-                 const float *const quad_w3k2, const float *const quad_w4k2,
-                 const float *const quad_w1k4, const float *const quad_w2k4,
-                 const float *const quad_w3k4, const float *const quad_w4k4,
-                 const float *const quad_zz, const int mkq, const int maq,
-                 const int klocus, float *const xnl,
-                 float *const diag) noexcept {
-  const auto nk = static_cast<std::size_t>(nkq);
-  const auto na = static_cast<std::size_t>(naq);
-  const auto mk = static_cast<std::size_t>(mkq);
-  const auto ma = static_cast<std::size_t>(maq);
-  const auto nl = static_cast<std::size_t>(klocus);
-  const std::size_t n_quad = mk * ma * nl;
-
-  const xnl4v5::WavenumberGrid grid{
-      .wavenumber = std::span<const float>(q_k, nk),
-      .wavenumber_step = std::span<const float>(q_dk, nk),
-      .filter_power = std::span<const float>(q_kpow, nk),
-      .direction_deg = std::span<const float>(q_ad, na),
-      .direction_step = q_delta,
-      .direction_step_deg = q_deltad,
-      .wavenumber_factor = q_kfac,
-  };
-  const xnl4v5::InteractionGrid interactions{
-      .num_k_entries = mk,
-      .num_a_entries = ma,
-      .num_locus_points = nl,
-      .num_points = std::span<const int>(quad_nloc, mk * ma),
-      .k2_index = std::span<const int>(quad_ik2, n_quad),
-      .a2_index = std::span<const int>(quad_ia2, n_quad),
-      .k4_index = std::span<const int>(quad_ik4, n_quad),
-      .a4_index = std::span<const int>(quad_ia4, n_quad),
-      .k2_weight1 = std::span<const float>(quad_w1k2, n_quad),
-      .k2_weight2 = std::span<const float>(quad_w2k2, n_quad),
-      .k2_weight3 = std::span<const float>(quad_w3k2, n_quad),
-      .k2_weight4 = std::span<const float>(quad_w4k2, n_quad),
-      .k4_weight1 = std::span<const float>(quad_w1k4, n_quad),
-      .k4_weight2 = std::span<const float>(quad_w2k4, n_quad),
-      .k4_weight3 = std::span<const float>(quad_w3k4, n_quad),
-      .k4_weight4 = std::span<const float>(quad_w4k4, n_quad),
-      .locus_factor = std::span<const float>(quad_zz, n_quad),
-  };
-  const xnl4v5::KernelSettings settings{
-      .use_filter = iq_filt,
-      .use_symmetry = iq_sym,
-      .grid_type = iq_grid,
-      .geometric_grid = iq_geom,
-      .first_direction = iaq1,
-      .last_direction = iaq2,
-      .reference_direction = iaref,
-      .max_direction_entry = iamax,
-      .filter_fraction = qf_frac,
-      .filter_max_direction = qf_dmax,
-      .filter_max_k_ratio = qf_krat,
-      .grid_scale = q_scale,
-  };
-  const xnl4v5::KernelStatus status = xnl4v5::compute_q_xnl4v4(
-      std::span<const float>(aspec, nk * na), std::span<const float>(sigma, nk),
-      na, q_depth, q_grav, grid, interactions, settings,
-      std::span<float>(xnl, nk * na), std::span<float>(diag, nk * na));
-  return static_cast<int>(status);
-}
-
-} // extern "C"

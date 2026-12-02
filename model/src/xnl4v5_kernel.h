@@ -8,21 +8,22 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 kernel of the Webb-Resio-Tracy (WRT) method of
  * the Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90), used by WAVEWATCH
- * III (WW3) for the NL2 source term, and its C-compatible interface called
- * from Q_XNL4V4 in mod_xnl4v5.f90. The Xnl library is kept as a separate
+ * III (WW3) for the NL2 source term, called from Xnl::compute_transfer
+ * (xnl4v5.cpp, the former Q_XNL4V4). The Xnl library is kept as a separate
  * library (namespace xnl4v5, CMake target xnl4v5_lib), independent of the
  * WW3 and WW4 source term code. Implementations are in xnl4v5_kernel.cpp.
- * The xnl4v5 routine uses descriptive variable names. The extern "C" wrapper
- * keeps the Xnl Fortran names (aspec, q_k, quad_zz, ...) for easy
+ * The xnl4v5 routine uses descriptive variable names; the Xnl Fortran
+ * names (aspec, q_k, quad_zz, ...) are given in the documentation for
  * cross-referencing with mod_xnl4v5.f90.
  *
  * This is the first stage of the translation of the Xnl library. The kernel
  * covers the computations of Q_XNL4V4, Q_T13V4 and Q_GETLOCUS (and uses the
  * service routine Z_CMPCG, which is in xnl4v5_physics.cpp since the second
  * stage): the nonlinear transfer and its diagonal term for a given spectrum,
- * using an interaction grid that is computed (or read from a BQF file) by the
- * Fortran code. Grid generation, grid selection, depth scaling, file I/O,
- * logging and error handling remain in Fortran for now.
+ * using an interaction grid that is computed or read from a grid file.
+ * Grid generation, grid selection, depth scaling, file I/O, logging and
+ * error handling were translated in later stages (xnl4v5_grid.h,
+ * xnl4v5_main.h, xnl4v5_io.h, xnl4v5_report.h, xnl4v5.h).
  *
  * Method: the rate of change of action density N_1 at wavenumber k_1 is
  * written as dN_1/dt = 2 int T(k_1, k_3) dk_3, where the function T13 is a
@@ -43,7 +44,7 @@
  *
  * Input and output spectrum: the input is the action density spectrum
  * A(sigma,theta) as a function of radian frequency and direction, as passed
- * to xnl_main by W3SNL2, stored in Fortran (column-major) order
+ * to XNL_MAIN (Xnl::compute) by W3SNL2, stored in Fortran (column-major) order
  * aspec(ik, ia), so that the 1-D index of wavenumber ik and direction ia
  * (both 0-based) is ik + nk * ia. It is converted to N(k,theta) internally
  * and the transfer is converted back, so that xnl is the rate of change of
@@ -51,8 +52,9 @@
  * order of the WW3 spectra.
  *
  * Depth and scale factor with the grid search (SEARCH = 1): the depth
- * (Q_DEPTH) and the scale factor (Q_SCALE) are set by Q_SEARCHGRID in
- * mod_xnl4v5.f90. Bug fixed there on 2026-12-02: when a grid file existed
+ * (Q_DEPTH) and the scale factor (Q_SCALE) are set by Q_SEARCHGRID
+ * (Xnl::search_grid, xnl4v5_control.cpp). Bug fixed there on 2026-12-02 (in
+ * the Fortran code, before its translation): when a grid file existed
  * for the target depth, the depth passed to the kernel was undefined (a
  * value left on the stack) and the scale factor kept the value of the
  * previous call; the transfer was wrong or zero for these depths, depending
@@ -208,84 +210,5 @@ enum class KernelStatus : std::uint8_t {
     std::span<float> transfer, std::span<float> diagonal) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_xnl4v4_cpp -----------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_xnl4v4.
- * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * xnl4v5::compute_q_xnl4v4. Bound in mod_xnl4v5.f90 as
- * BIND(C, name="q_xnl4v4_cpp"). Arguments have the names of the Xnl library
- * variables.
- * @param[in] aspec Action density spectrum (size nkq * naq).
- * @param[in] sigma Radian frequencies (size nkq).
- * @param[in] nkq Number of wavenumbers.
- * @param[in] naq Number of directions.
- * @param[in] q_depth Water depth used in the computation.
- * @param[in] q_grav Acceleration of gravity.
- * @param[in] q_scale Scale factor from the grid search (1 for the grid of
- * the target depth since the bug fix of 2026-12-02, see file description).
- * @param[in] q_k Wavenumbers (size nkq).
- * @param[in] q_dk Wavenumber steps (size nkq).
- * @param[in] q_kpow Filter powers of the wavenumbers (size nkq).
- * @param[in] q_ad Directions in degrees (size naq).
- * @param[in] q_delta Directional step in radians.
- * @param[in] q_deltad Directional step in degrees.
- * @param[in] q_kfac Geometric wavenumber factor.
- * @param[in] qf_frac Filter fraction of the maximum action density.
- * @param[in] qf_dmax Filter maximum directional difference (degrees).
- * @param[in] qf_krat Filter maximum wavenumber ratio.
- * @param[in] iq_filt Filtering switch.
- * @param[in] iq_sym Symmetry switch.
- * @param[in] iq_grid Grid type.
- * @param[in] iq_geom Geometric scaling switch.
- * @param[in] iaq1 First direction of the k1 loop.
- * @param[in] iaq2 Last direction of the k1 loop.
- * @param[in] iaref Reference direction.
- * @param[in] iamax Largest valid direction entry.
- * @param[in] quad_nloc Points per locus (size mkq * maq).
- * @param[in] quad_ik2 k index of k2 (size mkq * maq * klocus).
- * @param[in] quad_ia2 Direction index of k2 (size mkq * maq * klocus).
- * @param[in] quad_ik4 k index of k4 (size mkq * maq * klocus).
- * @param[in] quad_ia4 Direction index of k4 (size mkq * maq * klocus).
- * @param[in] quad_w1k2 Weight 1 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w2k2 Weight 2 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w3k2 Weight 3 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w4k2 Weight 4 of k2 (size mkq * maq * klocus).
- * @param[in] quad_w1k4 Weight 1 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w2k4 Weight 2 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w3k4 Weight 3 of k4 (size mkq * maq * klocus).
- * @param[in] quad_w4k4 Weight 4 of k4 (size mkq * maq * klocus).
- * @param[in] quad_zz Factor along locus (size mkq * maq * klocus).
- * @param[in] mkq First dimension of the QUAD arrays.
- * @param[in] maq Second dimension of the QUAD arrays.
- * @param[in] klocus Third dimension of the QUAD arrays.
- * @param[out] xnl Nonlinear transfer (size nkq * naq).
- * @param[out] diag Diagonal term (size nkq * naq).
- * @return 0 on success, 1 if a locus direction entry exceeds iamax.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-11-25
- * @date Last update: 2026-12-02
- */
-int q_xnl4v4_cpp(const float *aspec, const float *sigma, int nkq, int naq,
-                 float q_depth, float q_grav, float q_scale, const float *q_k,
-                 const float *q_dk, const float *q_kpow, const float *q_ad,
-                 float q_delta, float q_deltad, float q_kfac, float qf_frac,
-                 float qf_dmax, float qf_krat, int iq_filt, int iq_sym,
-                 int iq_grid, int iq_geom, int iaq1, int iaq2, int iaref,
-                 int iamax, const int *quad_nloc, const int *quad_ik2,
-                 const int *quad_ia2, const int *quad_ik4, const int *quad_ia4,
-                 const float *quad_w1k2, const float *quad_w2k2,
-                 const float *quad_w3k2, const float *quad_w4k2,
-                 const float *quad_w1k4, const float *quad_w2k4,
-                 const float *quad_w3k4, const float *quad_w4k4,
-                 const float *quad_zz, int mkq, int maq, int klocus, float *xnl,
-                 float *diag) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_KERNEL_H

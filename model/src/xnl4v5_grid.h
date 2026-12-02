@@ -9,11 +9,11 @@
  * @details Declares the C++20 translation of the computation of the
  * interaction grid of the Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90
  * and serv_xnl4v5.f90), used by WAVEWATCH III (WW3) for the NL2 source term,
- * and its C-compatible interface called from Q_MAKEGRID in mod_xnl4v5.f90.
- * The Xnl library is kept as a separate library (namespace xnl4v5, CMake
- * target xnl4v5_lib). Implementations are in xnl4v5_grid.cpp. The xnl4v5
- * routines use descriptive variable names. The extern "C" interface keeps
- * the Xnl Fortran names for easy cross-referencing with mod_xnl4v5.f90.
+ * called from Xnl::make_grid (xnl4v5_control.cpp, former Q_MAKEGRID). The
+ * Xnl library is kept as a separate library (namespace xnl4v5, CMake target
+ * xnl4v5_lib). Implementations are in xnl4v5_grid.cpp. The xnl4v5 routines
+ * use descriptive variable names; the settings keep the Xnl Fortran names
+ * for easy cross-referencing with mod_xnl4v5.f90.
  *
  * This is the third stage of the translation of the Xnl library. For each
  * reference combination of the wavenumbers k1 and k3 (k1 at the first
@@ -32,8 +32,9 @@
  * translated here. All options of the Fortran code are translated (IQ_LOCUS
  * 0 to 3, IQ_MOD, IQ_LUMP, IQ_GAULEG, IQ_COMPACT, IQ_SYM, IQ_GEOM, IQ_DISP
  * and IQ_CPLE). The setup of the grid (Q_INIT), the selection, reading and
- * writing of the BQF files (Q_CTRGRID, Q_MAKEGRID), logging and error
- * reporting remain in Fortran. The Fortran versions of the translated
+ * writing of the grid files (Q_CTRGRID, Q_MAKEGRID), logging and error
+ * reporting were translated later (xnl4v5_init.h, xnl4v5_io.h,
+ * xnl4v5_control.cpp, xnl4v5_report.h). The Fortran versions of the translated
  * routines, including Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG of
  * serv_xnl4v5.f90, are removed from the WW3 code. Their possible bugs are
  * documented here and in xnl4v5_grid.cpp.
@@ -144,10 +145,10 @@
 
 // --- XnlGridSettings --------------------------------------------------------
 /**
- * @brief Settings of the interaction grid computation (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_GRID_SETTINGS in mod_xnl4v5.f90. The member names are the Xnl Fortran
- * names of the variables.
+ * @brief Settings of the interaction grid computation .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_GRID_SETTINGS
+ * of mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h). The member names are the
+ * Xnl Fortran names of the variables.
  */
 struct XnlGridSettings {
   int nkq;        ///< Number of wavenumbers (NKQ).
@@ -188,9 +189,9 @@ struct XnlGridSettings {
 
 // --- XnlGridStatus ----------------------------------------------------------
 /**
- * @brief Result of the interaction grid computation (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_GRID_STATUS in mod_xnl4v5.f90.
+ * @brief Result of the interaction grid computation .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_GRID_STATUS of
+ * mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h).
  */
 struct XnlGridStatus {
   int error;               ///< 0 success, otherwise xnl4v5::GridError.
@@ -230,53 +231,12 @@ enum class GridError : std::uint8_t {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 [[nodiscard]] XnlGridStatus compute_q_makegrid(
     const XnlGridSettings &settings, std::span<const float> wavenumber,
     std::span<const float> direction_deg, const QuadArrays &quad) noexcept;
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_makegrid_cpp ---------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_makegrid.
- * @details Bound in mod_xnl4v5.f90 as BIND(C, name="q_makegrid_cpp").
- * @param[in] settings Settings (XNL_GRID_SETTINGS).
- * @param[in] q_k Wavenumbers (size nkq).
- * @param[in] q_ad Directions in degrees (size naq).
- * @param[out] quad_nloc Points per locus (size mkq * maq).
- * @param[out] quad_ik2 k index of k2 (size mkq * maq * klocus).
- * @param[out] quad_ia2 Direction index of k2 (size mkq * maq * klocus).
- * @param[out] quad_ik4 k index of k4 (size mkq * maq * klocus).
- * @param[out] quad_ia4 Direction index of k4 (size mkq * maq * klocus).
- * @param[out] quad_w1k2 Weight 1 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w2k2 Weight 2 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w3k2 Weight 3 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w4k2 Weight 4 of k2 (size mkq * maq * klocus).
- * @param[out] quad_w1k4 Weight 1 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w2k4 Weight 2 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w3k4 Weight 3 of k4 (size mkq * maq * klocus).
- * @param[out] quad_w4k4 Weight 4 of k4 (size mkq * maq * klocus).
- * @param[out] quad_zz Factor along locus (size mkq * maq * klocus).
- * @param[out] status Result (XNL_GRID_STATUS).
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-void q_makegrid_cpp(const XnlGridSettings *settings, const float *q_k,
-                    const float *q_ad, int *quad_nloc, int *quad_ik2,
-                    int *quad_ia2, int *quad_ik4, int *quad_ia4,
-                    float *quad_w1k2, float *quad_w2k2, float *quad_w3k2,
-                    float *quad_w4k2, float *quad_w1k4, float *quad_w2k4,
-                    float *quad_w3k4, float *quad_w4k4, float *quad_zz,
-                    XnlGridStatus *status) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_GRID_H

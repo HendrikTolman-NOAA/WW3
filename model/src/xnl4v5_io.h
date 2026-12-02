@@ -89,9 +89,9 @@
 
 // --- XnlGridHeader ----------------------------------------------------------
 /**
- * @brief Settings that determine the interaction grid (C layout).
- * @details Standard-layout structure that matches the BIND(C) derived type
- * XNL_GRID_HEADER in mod_xnl4v5.f90.
+ * @brief Settings that determine the interaction grid .
+ * @details Formerly the C layout of the BIND(C) derived type XNL_GRID_HEADER of
+ * mod_xnl4v5.f90; used by the class Xnl (xnl4v5.h).
  */
 struct XnlGridHeader {
   int nkq;        ///< Number of wavenumbers (NKQ).
@@ -204,63 +204,5 @@ struct GridSpectrum {
                                              std::string_view version);
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-/**
- * @brief Fortran interface to xnl4v5::check_grid_file.
- * @param path File name (not null-terminated).
- * @param path_length Length of path.
- * @param header The current settings (XNL_GRID_HEADER).
- * @param sigma Radian frequencies (size nkq).
- * @param direction_deg Directions in degrees (size naq).
- * @param[out] reason Explanation (blank-padded).
- * @param reason_length Length of reason.
- * @return The status (xnl4v5::GridFileStatus).
- */
-int xnl_grid_file_check_cpp(const char *path, int path_length,
-                            const XnlGridHeader *header, const float *sigma,
-                            const float *direction_deg, char *reason,
-                            int reason_length) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::read_grid_file, into the QUAD storage
- * of the library.
- * @param path File name (not null-terminated).
- * @param path_length Length of path.
- * @param header The current settings (XNL_GRID_HEADER).
- * @param sigma Radian frequencies (size nkq).
- * @param direction_deg Directions in degrees (size naq).
- * @param[out] reason Explanation (blank-padded).
- * @param reason_length Length of reason.
- * @return The status (xnl4v5::GridFileStatus).
- */
-int xnl_grid_file_read_cpp(const char *path, int path_length,
-                           const XnlGridHeader *header, const float *sigma,
-                           const float *direction_deg, char *reason,
-                           int reason_length) noexcept;
-
-/**
- * @brief Fortran interface to xnl4v5::write_grid_file, from the QUAD storage
- * of the library.
- * @param path File name (not null-terminated).
- * @param path_length Length of path.
- * @param header The settings (XNL_GRID_HEADER).
- * @param sigma Radian frequencies (size nkq).
- * @param direction_deg Directions in degrees (size naq).
- * @param version Version of the Xnl library (not null-terminated).
- * @param version_length Length of version.
- * @param[out] reason Explanation (blank-padded).
- * @param reason_length Length of reason.
- * @return The status (xnl4v5::GridFileStatus).
- */
-int xnl_grid_file_write_cpp(const char *path, int path_length,
-                            const XnlGridHeader *header, const float *sigma,
-                            const float *direction_deg, const char *version,
-                            int version_length, char *reason,
-                            int reason_length) noexcept;
-
-} // extern "C"
 
 #endif // XNL4V5_IO_H

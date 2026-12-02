@@ -8,7 +8,7 @@
  * (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the configuration of the Xnl library by
  * G. Ph. van Vledder (Q_SETCONFIG, Q_CHKCONFIG and the computation of KLOCUS
- * in XNL_INIT), with C-compatible interfaces called from mod_xnl4v5.f90.
+ * in XNL_INIT), used by the class Xnl (xnl4v5.h).
  * Fifth stage of the translation of the Xnl library, which is kept as a
  * separate library (namespace xnl4v5, CMake target xnl4v5_lib). The
  * routines, the changes from the Fortran code, and the parts of the WW3 code
@@ -365,7 +365,7 @@ void check_parameters(const XnlConfig &config,
  * @author Code Heritage: Translated from Xnl Q_SETCONFIG by G. Ph. van
  * Vledder.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 bool apply_default_settings(const int iquad, XnlConfig &config) noexcept {
   config.nlocus0 = kDefaultNlocus;
@@ -518,119 +518,4 @@ int compute_klocus(const XnlConfig &config) noexcept {
   return klocus;
 }
 
-namespace {
-
-// --- copy_padded ------------------------------------------------------------
-/**
- * @brief Copies a text into a blank-padded character array.
- * @tparam Size Size of the array.
- * @param text The text (truncated to Size).
- * @param[out] target The array.
- */
-template <std::size_t Size>
-void copy_padded(const std::string_view text,
-                 std::array<char, Size> &target) noexcept {
-  target.fill(' ');
-  std::ranges::copy(text.substr(0, Size), target.begin());
-}
-
-} // namespace
-
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- xnl_default_settings_cpp -----------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::apply_default_settings.
- * @param iquad Type of computation.
- * @param[in,out] config The settings (XNL_CONFIG).
- * @return 0, or 1 for an invalid IQUAD.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-int xnl_default_settings_cpp(const int iquad,
-                             XnlConfig *const config) noexcept {
-  return xnl4v5::apply_default_settings(iquad, *config) ? 0 : 1;
-}
-
-// --- xnl_config_entry_cpp ---------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::apply_config_entry.
- * @param key The key (not null-terminated).
- * @param key_length Length of key.
- * @param value The value.
- * @param[in,out] config The settings (XNL_CONFIG).
- * @return 0, or 1 if GEOM = 1 was changed to 0.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-int xnl_config_entry_cpp(const char *const key, const int key_length,
-                         const float value, XnlConfig *const config) noexcept {
-  const std::string_view key_view(key, static_cast<std::size_t>(key_length));
-  return xnl4v5::apply_config_entry(key_view, value, *config) ==
-                 xnl4v5::ConfigNotice::kGeometricScalingDisabled
-             ? 1
-             : 0;
-}
-
-// --- xnl_check_config_cpp ---------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::check_config.
- * @param config The settings (XNL_CONFIG).
- * @param[out] messages The messages (XNL_CONFIG_MESSAGE).
- * @param max_messages Size of messages.
- * @return The number of messages, at most max_messages.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-int xnl_check_config_cpp(const XnlConfig *const config,
-                         XnlConfigMessage *const messages,
-                         const int max_messages) noexcept {
-  try {
-    const std::vector<xnl4v5::ConfigMessage> found =
-        xnl4v5::check_config(*config);
-    const std::size_t count =
-        std::min(found.size(), static_cast<std::size_t>(max_messages));
-    const std::span<XnlConfigMessage> target(messages, count);
-    for (std::size_t i = 0; i < count; ++i) {
-      XnlConfigMessage &out = target[i];
-      xnl4v5::copy_padded(found[i].name, out.name);
-      xnl4v5::copy_padded(found[i].text, out.text);
-      xnl4v5::copy_padded(found[i].extra, out.extra);
-      out.extra_kind = static_cast<int>(found[i].extra_kind);
-      out.num_values = found[i].num_values;
-      out.values = found[i].values;
-    }
-    return static_cast<int>(count);
-  } catch (...) {
-    return -1;
-  }
-}
-
-// --- xnl_klocus_cpp ---------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_klocus.
- * @param config The settings (XNL_CONFIG).
- * @return KLOCUS.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-int xnl_klocus_cpp(const XnlConfig *const config) noexcept {
-  return xnl4v5::compute_klocus(*config);
-}
-
-} // extern "C"

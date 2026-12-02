@@ -8,8 +8,8 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the WAM depth scaling (Q_DSCALE with
  * Z_STEPS) and of the check of the conservation laws (Q_CHKCONS) of the Xnl
- * library by G. Ph. van Vledder, with C-compatible interfaces called from
- * the corresponding Fortran routines in mod_xnl4v5.f90. Fourth stage of the
+ * library by G. Ph. van Vledder, called from the class Xnl (xnl4v5.cpp).
+ * Fourth stage of the
  * translation of the Xnl library, which is kept as a separate library
  * (namespace xnl4v5, CMake target xnl4v5_lib). The routines, their use, and
  * the parts of the WW3 code that are kept for review are described in
@@ -53,7 +53,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_DSCALE, Q_CHKCONS) and serv_xnl4v5.f90
  * (Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 // Local
@@ -196,86 +196,3 @@ ConservationSums compute_q_chkcons(const std::span<const float> transfer,
 }
 
 } // namespace xnl4v5
-
-// --- C-compatible ABI interfaces for Fortran interoperability ---------------
-extern "C" {
-
-// --- q_dscale_cpp -----------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_dscale (Q_DSCALE).
- * @param n Action density (size nsig * nang).
- * @param sigma Radian frequencies (size nsig).
- * @param angle Directions in radians (size nang).
- * @param nsig Number of frequencies.
- * @param nang Number of directions.
- * @param depth Water depth.
- * @param grav Acceleration of gravity.
- * @return The scale factor (Q_DFAC).
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-float q_dscale_cpp(const float *const n, const float *const sigma,
-                   const float *const angle, const int nsig, const int nang,
-                   const float depth, const float grav) noexcept {
-  const auto num_sigma = static_cast<std::size_t>(nsig);
-  const auto num_angle = static_cast<std::size_t>(nang);
-  return xnl4v5::compute_q_dscale(
-      std::span<const float>(n, num_sigma * num_angle),
-      std::span<const float>(sigma, num_sigma),
-      std::span<const float>(angle, num_angle), depth, grav);
-}
-
-// --- q_chkcons_cpp ----------------------------------------------------------
-/**
- * @brief Fortran interface to xnl4v5::compute_q_chkcons (Q_CHKCONS).
- * @param xnl Transfer rate (size nk * ndir).
- * @param nk Leading dimension of xnl.
- * @param ndir Second dimension of xnl.
- * @param nkq Number of wavenumbers of the Xnl library.
- * @param naq Number of directions of the Xnl library.
- * @param q_delta Directional step in radians.
- * @param q_dk Wavenumber bin widths (size nkq).
- * @param q_k Wavenumbers (size nkq).
- * @param q_sig Radian frequencies (size nkq).
- * @param q_a Directions in radians (size naq).
- * @param[out] sum_e Integral of the energy transfer.
- * @param[out] sum_a Integral of the action transfer.
- * @param[out] sum_mx Integral of the x-momentum transfer.
- * @param[out] sum_my Integral of the y-momentum transfer.
- * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
- * (AI Persona) and Hendrik L. Tolman (C++ translation)
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
- */
-void q_chkcons_cpp(const float *const xnl, const int nk, const int ndir,
-                   const int nkq, const int naq, const float q_delta,
-                   const float *const q_dk, const float *const q_k,
-                   const float *const q_sig, const float *const q_a,
-                   float *const sum_e, float *const sum_a, float *const sum_mx,
-                   float *const sum_my) noexcept {
-  const auto num_k = static_cast<std::size_t>(nkq);
-  const auto num_a = static_cast<std::size_t>(naq);
-  const xnl4v5::ConservationGrid grid{
-      .num_wavenumbers = nkq,
-      .num_directions = naq,
-      .direction_step = q_delta,
-      .wavenumber_step = std::span<const float>(q_dk, num_k),
-      .wavenumber = std::span<const float>(q_k, num_k),
-      .frequency = std::span<const float>(q_sig, num_k),
-      .direction = std::span<const float>(q_a, num_a),
-  };
-  const auto leading = static_cast<std::size_t>(nk);
-  const xnl4v5::ConservationSums sums = xnl4v5::compute_q_chkcons(
-      std::span<const float>(xnl, leading * static_cast<std::size_t>(ndir)),
-      leading, grid);
-  *sum_e = sums.energy;
-  *sum_a = sums.action;
-  *sum_mx = sums.momentum_x;
-  *sum_my = sums.momentum_y;
-}
-
-} // extern "C"

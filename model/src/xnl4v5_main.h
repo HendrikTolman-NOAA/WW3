@@ -27,7 +27,8 @@
  *   scaling), and by Q_SEARCHGRID (IQ_SEARCH = 1) to scale the transfer of
  *   the nearest available grid to the actual depth.
  * - Q_CHKCONS computes the integrals of the transfer for energy, action and
- *   momentum, which should be zero. They are only written to the print file.
+ *   momentum, which should be zero. They are only written to the print output
+ *   (status report).
  *
  * Kept as in the WW3 code (please review, see xnl4v5_main.cpp for details):
  * - Z_STEPS (now in xnl4v5_physics.cpp) leaves the steps undefined for two
@@ -66,7 +67,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_DSCALE, Q_CHKCONS) and serv_xnl4v5.f90
  * (Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 #ifndef XNL4V5_MAIN_H

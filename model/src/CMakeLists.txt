@@ -30,7 +30,8 @@ set_target_properties(ww3_lib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED O
 # translated to C++, kept as a separate library
 add_library(xnl4v5_lib STATIC xnl4v5_kernel.cpp xnl4v5_physics.cpp
             xnl4v5_grid.cpp xnl4v5_main.cpp xnl4v5_config.cpp
-            xnl4v5_init.cpp xnl4v5_messages.cpp xnl4v5_quad.cpp)
+            xnl4v5_init.cpp xnl4v5_report.cpp xnl4v5_quad.cpp
+            xnl4v5_io.cpp)
 set_target_properties(xnl4v5_lib PROPERTIES OUTPUT_NAME "xnl4v5")
 set_target_properties(xnl4v5_lib PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(ww3_lib PUBLIC xnl4v5_lib)
@@ -127,7 +128,17 @@ if(NETCDF)
     set(NetCDF_Fortran_FOUND TRUE)
     message(WARNING "Not searching for NetCDF library - please ensure correct flags are provided by your compiler/wrapper")
   else()
-    find_package(NetCDF REQUIRED COMPONENTS Fortran)
+    # C: grid files of the Xnl library (xnl4v5_io.cpp, NL2)
+    find_package(NetCDF REQUIRED COMPONENTS C Fortran)
+  endif()
+endif()
+
+# Grid files of the Xnl library (NL2) in NetCDF-4. Without NetCDF, the
+# interaction grids are computed for each run and not stored.
+if(NETCDF)
+  target_compile_definitions(xnl4v5_lib PRIVATE XNL4V5_HAVE_NETCDF)
+  if(TARGET NetCDF::NetCDF_C)
+    target_link_libraries(xnl4v5_lib PUBLIC NetCDF::NetCDF_C)
   endif()
 endif()
 

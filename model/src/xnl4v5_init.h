@@ -41,7 +41,8 @@
  *   integrals of Q_CHKCONS (print output).
  * - For the full circle, Q_ANG2 is computed as 360 - Q_DELTA, with Q_DELTA in
  *   radians and from the previous call (zero in the first call), instead of
- *   360 - Q_DELTAD. Q_ANG2 is only written to the print file.
+ *   360 - Q_DELTAD. Q_ANG2 is only written to the print output (status
+ *   report).
  * - For sector grids, the half width of the sector is taken from the first
  *   and last direction of the host model, which XNL_INIT expects in
  *   degrees. WW3 (INSNL2) passes its directions in radians. This has no
@@ -77,7 +78,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_INIT), as included in WAVEWATCH III (WW3) for
  * the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 #ifndef XNL4V5_INIT_H

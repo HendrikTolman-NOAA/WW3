@@ -40,7 +40,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_SETCONFIG, Q_CHKCONFIG and part of XNL_INIT),
  * as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 // Local
@@ -135,7 +135,7 @@ constexpr std::array kRealKeys{
 };
 
 /// Integer keys of Q_SETCONFIG (int(rpar)), except GEOM. INTEG, INTERP, T13,
-/// TRANSF and XDIA are removed.
+/// TRANSF and XDIA are removed, and TEST and TRACE with their output.
 constexpr std::array kIntKeys{
     IntKey{.key = "NLOCUS", .member = &XnlConfig::nlocus0},
     IntKey{.key = "COMPACT", .member = &XnlConfig::iq_compact},
@@ -153,8 +153,6 @@ constexpr std::array kIntKeys{
     IntKey{.key = "SCREEN", .member = &XnlConfig::iq_screen},
     IntKey{.key = "SEARCH", .member = &XnlConfig::iq_search},
     IntKey{.key = "SYM", .member = &XnlConfig::iq_sym},
-    IntKey{.key = "TEST", .member = &XnlConfig::iq_test},
-    IntKey{.key = "TRACE", .member = &XnlConfig::iq_trace},
 };
 
 // --- outside ----------------------------------------------------------------
@@ -305,9 +303,7 @@ void check_grid_options(const XnlConfig &config,
   if (outside(config.iq_sym, 0, 1)) {
     messages.push_back(error("Incorrect value of IQ_SYM /=[0,1]"));
   }
-  if (config.iq_test < 0) {
-    messages.push_back(error("Incorrect value for IQ_TEST, (>=0) "));
-  }
+  // The check of IQ_TEST is removed with IQ_TEST
   // The check of IQ_TRF is removed with IQ_TRF
 }
 
@@ -423,9 +419,9 @@ bool apply_default_settings(const int iquad, XnlConfig &config) noexcept {
  *
  * Kept as in the WW3 code (please review): unknown keys are ignored without
  * a message. This now also holds for the removed keys INTEG, INTERP, T13,
- * TRANSF and XDIA. The key DEPTH has no effect, since XNL_INIT overwrites
- * the depth with the depths from WW3; these are always the WW3 defaults,
- * because WW3 discards the depths of namelist ANL2 (possible bug in
+ * TRANSF, XDIA, TEST and TRACE. The key DEPTH has no effect, since XNL_INIT
+ * overwrites the depth with the depths from WW3; these are always the WW3
+ * defaults, because WW3 discards the depths of namelist ANL2 (possible bug in
  * w3gridmd.F90, see xnl4v5_config.h).
  * @param key The key in upper case, trailing blanks are ignored.
  * @param value The value as read.
@@ -437,7 +433,7 @@ bool apply_default_settings(const int iquad, XnlConfig &config) noexcept {
  * @author Code Heritage: Translated from Xnl Q_SETCONFIG by G. Ph. van
  * Vledder.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 ConfigNotice apply_config_entry(std::string_view key, const float value,
                                 XnlConfig &config) noexcept {

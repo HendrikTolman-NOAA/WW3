@@ -66,6 +66,22 @@ module m_xnldata
 !                             XNL_QUAD_POINTERS)
 !                 02/12/2026  Bug fixed in Q_SEARCHGRID: undefined depth and scale
 !                             factor for the grid of the target depth
+!                 02/12/2026  Grid files in NetCDF-4 (quadNNNNN_bqf.nc), written,
+!                             checked and read in C++ (xnl4v5_io.cpp), BIND(C)
+!                             type XNL_GRID_HEADER; BQF files (quadNNNNN.bqf),
+!                             LUQ_BQF, LUQ_GRD, AQNAME, Q_HEADER and R_HEADER
+!                             removed
+!                 02/12/2026  No output to files or the screen: all output is
+!                             added to the status report (xnl4v5_report.cpp)
+!                             with Q_REPORT, the host model writes it. Units
+!                             LUQ_ERR, LUQ_FIL, LUQ_INT, LUQ_LOC, LUQ_LOG,
+!                             LUQ_PRT, LUQ_TRF, LUQ_TST, LUQ_TXT, LUQ_T13,
+!                             ISCREEN and QF_ERROR removed; buffer Q_OUT and
+!                             channels XNL_OUT_* added
+!                 02/12/2026  Settings IQ_TEST and IQ_TRACE removed, with their
+!                             output (trace of the routines in Q_STACK, test
+!                             output, xnl4v5.tst), as the S and T switch code
+!                             of the converted WW3 source terms
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char, c_ptr, &
 &   c_f_pointer
@@ -74,27 +90,23 @@ implicit none
 character(len=60) q_version    !< version string
 !
 character(len=20) sub_name     !< Name of active subroutine
-character(len=20) qbase        !< base name for I/O files
-character(len=20) qf_error     !< name of file with error messages
+character(len=20) qbase        !< base name for the configuration file
 !
 integer iufind  !< Specifies handling of unit numbers, see Z_FILEIO
-integer iscreen !< identifier for screen, set in XNL_INIT
 !
-!  unit numbers for I/O
+!  unit number for input; the library writes no files (see Q_REPORT)
 !
-integer luq_bqf  !< binary file storing and retrieving precomputed loci
 integer luq_cfg  !< user defined configuration
-integer luq_err  !< file with error messages
-integer luq_fil  !< test output for filtering
-integer luq_grd  !< ASCII file storing and retrieving precomputed loci
-integer luq_int  !< test file for test output of integration
-integer luq_loc  !< statistics about computed loci
-integer luq_log  !< logging
-integer luq_prt  !< general print file for quadruplets
-integer luq_trf  !< testing transformation of loci
-integer luq_tst  !< test file for quadruplets
-integer luq_txt  !< reading (error) text file
-integer luq_t13  !< test of basis integration
+!
+!  channels of the output lines of the status report (xnl4v5_report.h),
+!  the former output files, and the buffer for the lines (see Q_REPORT)
+!
+integer, parameter :: xnl_out_log = 1  !< logging (former xnl4v5.log)
+integer, parameter :: xnl_out_prt = 2  !< print output (former xnl4v5.prt)
+integer, parameter :: xnl_out_scr = 3  !< screen output (former unit 6)
+integer, parameter :: mq_out = 40      !< maximum number of lines of a write
+character(len=256) :: q_out(mq_out) = achar(0) !< lines of a write, unused
+                                       !< lines start with ACHAR(0)
 !------------------------------------------------------------------------------
 !  physical coefficients, to be obtained through interface XNL_INIT
 !------------------------------------------------------------------------------
@@ -187,26 +199,16 @@ integer iq_sym    !< switch to activate use of symmetry reduction
                   !<  == 0, no symmetries are used
                   !<  == 1, symmetry activated (default)
 !
-integer iq_test   !<  test level, output is directed to unit luqtst
-                  !<  == 0, no test output
-                  !<  == 1, output of basic I/O
-                  !<  == 2, extensive test output
-!
-integer iq_trace  !<  trace option
-                  !<  == 0, no trace of subroutine calls
-                  !<  > 0,  maximum number of traces per subroutine
-                  !<  < 0,  as for >0 but now output is send to the screen
+!  IQ_TEST (test level) and IQ_TRACE (trace of the subroutine calls) are
+!  removed (02/12/2026), with their output
 !
 !---------------------------------------------------------------------------------------
 !
 !
 ! grid administration
 !
-character(len=13) aqname       !< name of ASCII grid file
-character(len=13) bqname       !< name of binary quadruplet grid file
-character(len=13) lastquadfile !< name of last retrieved BQF file
-character(len=21) q_header     !< header of Binary Quadruplet File as intended in BQF-file
-character(len=21) r_header     !< header of Binary Quadruplet File as exists in BQF-file
+character(len=16) bqname       !< name of the grid file, quadNNNNN_bqf.nc (NetCDF)
+character(len=16) lastquadfile !< name of the last grid file read or computed
 logical lq_grid                !< flag to make (new) interaction grid
 !
 integer nkq     !< number of wave numbers of quad-grid
@@ -365,6 +367,56 @@ type, bind(c) :: xnl_grid_status
   integer(c_int) :: nlocus       ! number of points on the last locus
 end type xnl_grid_status
 !
+!  Settings that determine the interaction grid, stored in and checked against
+!  the grid files (xnl4v5_io.cpp, structure XnlGridHeader in xnl4v5_io.h)
+!
+type, bind(c) :: xnl_grid_header
+  integer(c_int) :: nkq, naq, nlocus0, klocus, mkq, maq, iq_grid, iq_geom,  &
+&   iq_disp, iq_cple, iq_locus, iq_lump, iq_gauleg, iq_mod, iq_compact,      &
+&   iq_sym
+  real(c_float) :: depth, q_grav, qk_tail
+end type xnl_grid_header
+!
+!  Grid files (NetCDF-4), status: 0 valid, 1 missing, 2 other settings,
+!  3 unreadable or write error, 4 library built without NetCDF
+!
+interface
+  integer(c_int) function xnl_grid_file_check_cpp(path, path_length,       &
+&   header, sigma, direction_deg, reason, reason_length)                   &
+&   bind(c, name="xnl_grid_file_check_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*)
+    integer(c_int), value, intent(in) :: path_length, reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_check_cpp
+  integer(c_int) function xnl_grid_file_read_cpp(path, path_length,        &
+&   header, sigma, direction_deg, reason, reason_length)                   &
+&   bind(c, name="xnl_grid_file_read_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*)
+    integer(c_int), value, intent(in) :: path_length, reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_read_cpp
+  integer(c_int) function xnl_grid_file_write_cpp(path, path_length,       &
+&   header, sigma, direction_deg, version, version_length, reason,         &
+&   reason_length) bind(c, name="xnl_grid_file_write_cpp")
+    use, intrinsic :: iso_c_binding
+    import :: xnl_grid_header
+    character(kind=c_char), intent(in) :: path(*), version(*)
+    integer(c_int), value, intent(in) :: path_length, version_length,      &
+&     reason_length
+    type(xnl_grid_header), intent(in) :: header
+    real(c_float), intent(in) :: sigma(*), direction_deg(*)
+    character(kind=c_char), intent(out) :: reason(*)
+  end function xnl_grid_file_write_cpp
+end interface
+!
 !  Dimensions of and pointers to the QUAD arrays, which are owned by C++
 !  (xnl4v5_quad.cpp, structure XnlQuadPointers in xnl4v5_quad.h)
 !
@@ -384,10 +436,12 @@ interface
   end function xnl_quad_allocate_cpp
 end interface
 !
-!  Message log of the Xnl library (xnl4v5_messages.cpp, declared in
-!  xnl4v5_messages.h). Q_ERROR adds the messages, the host model reads them
-!  with XNL_MESSAGE_COUNT, XNL_MESSAGE_GET and XNL_MESSAGE_LINE, and clears
-!  the log with XNL_MESSAGE_CLEAR
+!  Status report of the Xnl library (xnl4v5_report.cpp, declared in
+!  xnl4v5_report.h). Q_ERROR adds the messages (warnings and errors), Q_REPORT
+!  the output lines. The host model reads the messages with XNL_MESSAGE_COUNT,
+!  XNL_MESSAGE_GET and XNL_MESSAGE_LINE, the output lines with
+!  XNL_OUTPUT_COUNT and XNL_OUTPUT_GET, and clears the report with
+!  XNL_REPORT_CLEAR
 !
 interface
   subroutine xnl_message_add_cpp(severity, name, name_length, text,         &
@@ -422,9 +476,25 @@ interface
     integer(c_int), value, intent(in) :: index, line_index, line_length
     character(kind=c_char), intent(out) :: line(*)
   end subroutine xnl_message_line_get_cpp
-  subroutine xnl_message_clear_cpp() bind(c, name="xnl_message_clear_cpp")
+  subroutine xnl_output_add_cpp(channel, line, line_length)                 &
+&   bind(c, name="xnl_output_add_cpp")
     use, intrinsic :: iso_c_binding
-  end subroutine xnl_message_clear_cpp
+    integer(c_int), value, intent(in) :: channel, line_length
+    character(kind=c_char), intent(in) :: line(*)
+  end subroutine xnl_output_add_cpp
+  integer(c_int) function xnl_output_count_cpp()                            &
+&   bind(c, name="xnl_output_count_cpp")
+    use, intrinsic :: iso_c_binding
+  end function xnl_output_count_cpp
+  integer(c_int) function xnl_output_get_cpp(index, line, line_length)      &
+&   bind(c, name="xnl_output_get_cpp")
+    use, intrinsic :: iso_c_binding
+    integer(c_int), value, intent(in) :: index, line_length
+    character(kind=c_char), intent(out) :: line(*)
+  end function xnl_output_get_cpp
+  subroutine xnl_report_clear_cpp() bind(c, name="xnl_report_clear_cpp")
+    use, intrinsic :: iso_c_binding
+  end subroutine xnl_report_clear_cpp
 end interface
 !
 !  Input and scalar results of the C++ setup of the spectral grid
@@ -463,7 +533,7 @@ type, bind(c) :: xnl_config
   integer(c_int) :: nlocus0, id_facmax, iq_filt, iq_gauleg, iq_locus,       &
 &   iq_lump, iq_make, iq_mod, iq_compact, iq_search, iq_sym, iq_geom,       &
 &   iq_dscale, iq_disp, iq_cple, iq_grid, iq_log, iq_prt, iq_screen,        &
-&   iq_test, iq_trace, nkq, naq, klocus
+&   nkq, naq, klocus
   real(c_float) :: qf_krat, qf_dmax, qf_frac, q_sector, q_depth, q_dstep,   &
 &   fqmin, fqmax, qf_tail
 end type xnl_config
@@ -574,8 +644,7 @@ config%iq_sym = iq_sym;         config%iq_geom = iq_geom
 config%iq_dscale = iq_dscale;   config%iq_disp = iq_disp
 config%iq_cple = iq_cple;       config%iq_grid = iq_grid
 config%iq_log = iq_log;         config%iq_prt = iq_prt
-config%iq_screen = iq_screen;   config%iq_test = iq_test
-config%iq_trace = iq_trace;     config%nkq = nkq
+config%iq_screen = iq_screen;   config%nkq = nkq
 config%naq = naq;               config%klocus = klocus
 config%qf_krat = qf_krat;       config%qf_dmax = qf_dmax
 config%qf_frac = qf_frac;       config%q_sector = q_sector
@@ -603,8 +672,7 @@ iq_sym = config%iq_sym;         iq_geom = config%iq_geom
 iq_dscale = config%iq_dscale;   iq_disp = config%iq_disp
 iq_cple = config%iq_cple;       iq_grid = config%iq_grid
 iq_log = config%iq_log;         iq_prt = config%iq_prt
-iq_screen = config%iq_screen;   iq_test = config%iq_test
-iq_trace = config%iq_trace;     nkq = config%nkq
+iq_screen = config%iq_screen;   nkq = config%nkq
 naq = config%naq;               klocus = config%klocus
 qf_krat = config%qf_krat;       qf_dmax = config%qf_dmax
 qf_frac = config%qf_frac;       q_sector = config%q_sector
@@ -681,20 +749,81 @@ call xnl_message_line_get_cpp(index, line_index, line, len(line))
 end subroutine xnl_message_line
 !------------------------------------------------------------------------------
 !>
-!> @brief Remove all messages from the message log.
+!> @brief Number of output lines in the status report.
 !>
-!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 01-Dec-2026
+!> @returns Number of output lines.
 !>
-subroutine xnl_message_clear()
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+integer function xnl_output_count()
 implicit none
-call xnl_message_clear_cpp()
-end subroutine xnl_message_clear
+xnl_output_count = xnl_output_count_cpp()
+end function xnl_output_count
 !------------------------------------------------------------------------------
 !>
-!> @brief Add an additional line to the last message of the message log.
+!> @brief Get an output line of the status report.
 !>
-!> @details The line is not written to the error file; the callers write it
-!>  there as before.
+!> @param[in]  index   Index of the line (1 to XNL_OUTPUT_COUNT()).
+!> @param[out] channel Channel: XNL_OUT_LOG, XNL_OUT_PRT or XNL_OUT_SCR
+!>                     (the former files xnl4v5.log, xnl4v5.prt and the
+!>                     screen).
+!> @param[out] line    The line.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+subroutine xnl_output_get(index, channel, line)
+implicit none
+integer, intent(in) :: index
+integer, intent(out) :: channel
+character(len=*), intent(out) :: line
+channel = xnl_output_get_cpp(index, line, len(line))
+end subroutine xnl_output_get
+!------------------------------------------------------------------------------
+!>
+!> @brief Remove all messages and output lines from the status report.
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+subroutine xnl_report_clear()
+implicit none
+call xnl_report_clear_cpp()
+end subroutine xnl_report_clear
+subroutine xnl_grid_header_get(header, depth)
+!------------------------------------------------------------------------------
+!>
+!> @brief Settings that determine the interaction grid, for the grid files.
+!>
+!> @param[out] header Settings (XNL_GRID_HEADER).
+!> @param[in]  depth  Depth of the grid (S_DEPTH of Q_CTRGRID).
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+implicit none
+type(xnl_grid_header), intent(out) :: header
+real, intent(in) :: depth
+header%nkq        = nkq
+header%naq        = naq
+header%nlocus0    = nlocus0
+header%klocus     = size(quad_zz,3)
+header%mkq        = size(quad_nloc,1)
+header%maq        = size(quad_nloc,2)
+header%iq_grid    = iq_grid
+header%iq_geom    = iq_geom
+header%iq_disp    = iq_disp
+header%iq_cple    = iq_cple
+header%iq_locus   = iq_locus
+header%iq_lump    = iq_lump
+header%iq_gauleg  = iq_gauleg
+header%iq_mod     = iq_mod
+header%iq_compact = iq_compact
+header%iq_sym     = iq_sym
+header%depth      = depth
+header%q_grav     = q_grav
+header%qk_tail    = qk_tail
+end subroutine xnl_grid_header_get
+!------------------------------------------------------------------------------
+!>
+!> @brief Add an additional line to the last message of the status report.
 !>
 !> @param[in] line The line.
 !>
@@ -705,6 +834,30 @@ implicit none
 character(len=*), intent(in) :: line
 call xnl_message_line_cpp(line, len_trim(line))
 end subroutine q_message_line
+!------------------------------------------------------------------------------
+!>
+!> @brief Add the lines of the buffer Q_OUT to the status report.
+!>
+!> @details Replaces the output to the files and the screen: each former
+!>  WRITE(unit,fmt) is a WRITE(Q_OUT,fmt) with the same format, followed by
+!>  a call of Q_REPORT with the channel of the former unit. The lines written
+!>  (one per record) are added to the report, without trailing blanks, and
+!>  reset to ACHAR(0) for the next write.
+!>
+!> @param[in] channel Channel (XNL_OUT_LOG, XNL_OUT_PRT or XNL_OUT_SCR).
+!>
+!> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
+!>
+subroutine q_report(channel)
+implicit none
+integer, intent(in) :: channel
+integer :: i
+do i = 1, mq_out
+  if(q_out(i)(1:1) == achar(0)) exit
+  call xnl_output_add_cpp(channel, q_out(i), len_trim(q_out(i)))
+  q_out(i) = achar(0)
+end do
+end subroutine q_report
 !----------------------------------------------------------------------------------
 
 !>  
@@ -775,6 +928,8 @@ implicit none
 !     13/06/2003   Test parameters moved to Q_SETCONFIG
 !     04/09/2003   Routine Q_SETVERSION added
 !     04/07/2025   Remove labelled statements
+!     02/12/2026   No files opened, output added to the status report
+!                  (Q_REPORT); lines with unit numbers removed
 !
 !  1. Purpose:
 !
@@ -784,8 +939,7 @@ implicit none
 !  2. Method
 !
 !     Set version number
-!     Set unit unit numbers
-!     Open quad related files
+!     Set unit number of the configuration file
 !     Optionally reset configuration by a back door option
 !     Compute integration spaces for given water depths
 !
@@ -817,7 +971,8 @@ integer, intent(out) ::  ierr          ! Error indicator. If no errors are detec
 !     1       Invalid value of iquad
 !     2       Invalid value of iq_grid
 !     3       Incompatability between iq_grid and input directions
-!     4       Error in deleting *.ERR file
+!     4       Error in deleting *.ERR file (not used since 02/12/2026,
+!             no error file)
 !     5       Error generated by Q_SETCONFIG
 !     6       Error generated by Q_CHKCFG
 !     7       Error generated by Q_CTRGRID
@@ -847,7 +1002,6 @@ integer, intent(out) ::  ierr          ! Error indicator. If no errors are detec
 !
 ! Local parameters
 !
-integer iuerr     !< error indicator
 integer idepth    !< index over water depths
 integer igrid     !< status of quadruplet grid file
 integer ia,ik     !< counters
@@ -865,16 +1019,14 @@ call q_setversion ! set version number
 q_mindepth = 0.1               ! Set minimum water depth
 q_maxdepth = 2000              ! Set maximum water depth
 q_dstep    = 0.1               ! Set minimum step for coding depth files
-iscreen    = 6                 ! Identifier for screen output (UNIX=0, WINDOWS=6)
 iufind     = 1                 ! search for unit numbers automatically
 !----------------------------------------------------------------------------
 ! Initialisations
 !
 ierr     = 0                 ! set error condition
 iq_stack   = 0                 ! initialize stack for tracing subroutines
-qbase      = 'xnl4v5'          ! Base name for quadruplet files
-qf_error   = 'xnl5_errors.txt' ! Text file with error messages
-lastquadfile = 'quad?????.bqf' ! Initialize name of last retrieved quad file
+qbase      = 'xnl4v5'          ! Base name for the configuration file
+lastquadfile = 'quad?????_bqf.nc' ! Initialize name of last retrieved quad file
 !
 !  set values of physical quantities
 !  and store them in quad data area
@@ -882,9 +1034,7 @@ lastquadfile = 'quad?????.bqf' ! Initialize name of last retrieved quad file
 q_grav    = x_grav        ! gravitational acceleration
 qf_tail   = pftail        ! Power of parametric spectral tail
 iq_type   = iquad         ! Type of method to compute transfer
-iq_prt    = 0             ! Print output on, to file /qbase/.prt
-iq_test   = 0             ! test level
-iq_trace  = 0             ! level of subroutine trace
+iq_prt    = 0             ! Print output on (print lines of the report)
 iq_log    = 0             ! Set logging of q_routines off
 iq_grid   = iqgrid        ! Grid type for computation of nonlinear transfer
 iq_screen = 0             ! enable output to screen
@@ -939,57 +1089,37 @@ end if
 q_dird1 = dird(1)
 q_dird2 = dird(ndir)
 !
-! assign unit numbers for QUAD related files
+! assign unit number of the configuration file
 !
 ! If IUFIND=0, fixed prespecified unit numbers must be given
 !    IUFIND=1, the numbers are searched automatically
 !
+! the library writes no files: the error, log, print and test files and the
+! screen output are replaced by the status report (Q_REPORT, Q_ERROR)
+!
 if(iufind==0) then
-  luq_err = 103
-  luq_tst = 104
-  luq_int = 105
-  luq_log = 106
-  luq_prt = 107
   luq_cfg = 108
-  luq_bqf = 109
-  luq_grd = 110
-  luq_txt = 111
-  luq_loc = 112
-  luq_trf = 113
-  luq_t13 = 114
-  luq_fil = 117
 end if
 !
-! delete old Error file, if it exists
+write(q_out,'(a)') '---------------------------------------------------------------'
+call q_report(xnl_out_prt)
+write(q_out,'(a)') trim(q_version)
+call q_report(xnl_out_prt)
+write(q_out,'(a)') 'Solution of Boltzmann integral using Webb/Resio/Tracy method'
+call q_report(xnl_out_prt)
+write(q_out,'(a)') '---------------------------------------------------------------'
+call q_report(xnl_out_prt)
+write(q_out,*)
+call q_report(xnl_out_prt)
+write(q_out,'(a)') 'Initialisation'
+call q_report(xnl_out_prt)
+write(q_out,*)
+call q_report(xnl_out_prt)
 !
-call z_fileio(trim(qbase)//'.err','DF',iufind,luq_err,iuerr)
-if(iuerr/=0) then
-  call q_error('e','FILEIO','Problem in deleting error file *.ERR')
-  ierr = 4
-  return
+if(iproc >=0) then
+  write(q_out,'(a,i5)') '(MPI) processor number:',iproc
+  call q_report(xnl_out_prt)
 end if
-!
-! create new files, first create logging file
-!
-call z_fileio(trim(qbase)//'.log','UF',iufind,luq_log,iuerr) ! logging
-call z_fileio(trim(qbase)//'.prt','UF',iufind,luq_prt,iuerr) ! general print file
-call z_fileio(trim(qbase)//'.tst','UF',iufind,luq_tst,iuerr) ! test output
-!
-!
-write(luq_log,'(2a,i4)') 'XNL_INIT: ',trim(qbase)//'.log connected to :',luq_log
-write(luq_log,'(2a,i4)') 'XNL_INIT: ',trim(qbase)//'.prt connected to :',luq_prt
-write(luq_log,'(2a,i4)') 'XNL_INIT: ',trim(qbase)//'.tst connected to :',luq_tst
-!
-!
-write(luq_prt,'(a)') '---------------------------------------------------------------'
-write(luq_prt,'(a)') trim(q_version)
-write(luq_prt,'(a)') 'Solution of Boltzmann integral using Webb/Resio/Tracy method'
-write(luq_prt,'(a)') '---------------------------------------------------------------'
-write(luq_prt,*)
-write(luq_prt,'(a)') 'Initialisation'
-write(luq_prt,*)
-!
-if(iproc >=0) write(luq_prt,'(a,i5)') '(MPI) processor number:',iproc
 !---------------------------------------------------------------------------------
 !   Reset configuration from file, using a backdoor
 !---------------------------------------------------------------------------------
@@ -1030,7 +1160,6 @@ do idepth=1,ndepth
 !
   if(q_depth < q_mindepth) then
     call q_error('w','DEPTH','Invalid depth')
-    write(luq_err,'(a,e12.5,f10.2)') 'Incorrect depth & minimum:',q_depth,q_mindepth
     write(line,'(a,e12.5,f10.2)') 'Incorrect depth & minimum:',q_depth,q_mindepth
     call q_message_line(line)
   else
@@ -1043,7 +1172,8 @@ do idepth=1,ndepth
   end if
 !
   if(iquad==1 .and. ndepth > 0) then
-    write(luq_prt,'(a)') 'XNL_INIT: For deep water only one grid suffices'
+    write(q_out,'(a)') 'XNL_INIT: For deep water only one grid suffices'
+    call q_report(xnl_out_prt)
     exit
   end if
 end do
@@ -1196,9 +1326,11 @@ call q_stack('+xnl_main')
 i_qmain = i_qmain + 1
 !
 if(iq_prt>=1) then
-  write(luq_prt,*)
-  write(luq_prt,'(a,i4,f16.3,i4)') 'XNL_MAIN: Input arguments: iquad depth iproc:',&
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4,f16.3,i4)') 'XNL_MAIN: Input arguments: iquad depth iproc:',&
 &  iquad,depth,iproc
+  call q_report(xnl_out_prt)
 end if
 !
 ! initialisations for error handling
@@ -1244,7 +1376,10 @@ else
     !
         xnl = xnl*q_dfac
     !
-        if(iq_prt >=1) write(luq_prt,'(a,f7.4)') 'XNL_MAIN depth scale factor:',q_dfac
+        if(iq_prt >=1) then
+          write(q_out,'(a,f7.4)') 'XNL_MAIN depth scale factor:',q_dfac
+          call q_report(xnl_out_prt)
+        end if
       end if
     end if
   end if
@@ -1257,17 +1392,22 @@ if(ierr==0) then
   call q_chkcons(xnl,nsig,ndir,sum_e,sum_a,sum_mx,sum_my)
 !
   if(iq_prt >= 1) then
-    write(luq_prt,'(a)')        'XNL_MAIN: Conservation checks'
-    write(luq_prt,'(a,4e13.5)') 'XNL_MAIN: E/A/MOMX/MOMY:',sum_e,sum_a,sum_mx,sum_my
+    write(q_out,'(a)')        'XNL_MAIN: Conservation checks'
+    call q_report(xnl_out_prt)
+    write(q_out,'(a,4e13.5)') 'XNL_MAIN: E/A/MOMX/MOMY:',sum_e,sum_a,sum_mx,sum_my
+    call q_report(xnl_out_prt)
   end if
 end if
 !
 ierr = iq_err
 !
 if(iq_log >= 1) then
-  write(luq_log,*)
-  write(luq_log,'(a,i4)') 'XNL_MAIN: Number of warnings:',iq_warn
-  write(luq_log,'(a,i4)') 'XNL_MAIN: Number of errors  :',iq_err
+  write(q_out,*)
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'XNL_MAIN: Number of warnings:',iq_warn
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'XNL_MAIN: Number of errors  :',iq_err
+  call q_report(xnl_out_log)
 end if
 !
 !!i_qlast = iquad
@@ -1389,8 +1529,11 @@ call c_f_pointer(qp%w3k4, quad_w3k4, (/ mkq, maq, klocus /))
 call c_f_pointer(qp%w4k4, quad_w4k4, (/ mkq, maq, klocus /))
 call c_f_pointer(qp%zz,   quad_zz,   (/ mkq, maq, klocus /))
 !
-if(iq_log >=1) write(luq_log,'(a,4i4)') &
+if(iq_log >=1) then
+  write(q_out,'(a,4i4)') &
 &  'Q_ALLOCATE:  mkq maq mlocus klocus:',mkq,maq,mlocus,klocus
+  call q_report(xnl_out_log)
+end if
 !
 !  the work arrays of the loci are kept in C++ (xnl4v5_grid.cpp)
 !
@@ -1432,13 +1575,20 @@ if (allocated(nk1d))  deallocate (nk1d)   ;     allocate (nk1d(nkq))
 !! if (allocated(qnl))   deallocate (qnl)    ;     allocate (qnl(nkq,naq))
 !
 if(iq_log >=1) then
-  write(luq_log,'(a)')    'Q_ALLOCATE: size of arrays'
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: mkq  :',mkq
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: maq  :',maq
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: nkq  :',nkq
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: naq  :',naq
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: mlocus:',mlocus
-  write(luq_log,'(a,i4)') 'Q_ALLOCATE: klocus:',klocus
+  write(q_out,'(a)')    'Q_ALLOCATE: size of arrays'
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: mkq  :',mkq
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: maq  :',maq
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: nkq  :',nkq
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: naq  :',naq
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: mlocus:',mlocus
+  call q_report(xnl_out_log)
+  write(q_out,'(a,i4)') 'Q_ALLOCATE: klocus:',klocus
+  call q_report(xnl_out_log)
 end if
 !
 call q_stack('-q_allocate')
@@ -1538,13 +1688,10 @@ do imsg = 1, nmsg
   call q_error('e',trim(xnl_chars(messages(imsg)%name)),trim(xnl_chars(messages(imsg)%text)))
   select case(messages(imsg)%extra_kind)
   case(1)
-    write(luq_err,'(1x,a,2i4)') trim(xnl_chars(messages(imsg)%extra)), &
-&     messages(imsg)%values(1:messages(imsg)%num_values)
     write(line,'(1x,a,2i4)') trim(xnl_chars(messages(imsg)%extra)), &
 &     messages(imsg)%values(1:messages(imsg)%num_values)
     call q_message_line(line)
   case(2)
-    write(luq_err,'(a)') trim(xnl_chars(messages(imsg)%extra))
     call q_message_line(xnl_chars(messages(imsg)%extra))
   end select
 end do
@@ -1742,6 +1889,9 @@ implicit none
 !     04/07/2025  Remove labelled statements
 !     01/12/2026  Possible bugs in the check of an existing BQF file documented
 !                 (see Remarks), including the crash after a READBQF warning
+!     02/12/2026  Grid files in NetCDF-4 (quadNNNNN_bqf.nc), checked and read
+!                 in C++ (xnl4v5_io.cpp) with a check of all grid settings;
+!                 the possible bugs of 01/12/2026 are fixed (see Remarks)
 !
 !  1. Purpose:
 !
@@ -1766,6 +1916,9 @@ integer, intent(out) :: igrid
 !     Q_STACK
 !     Q_ERROR
 !     Q_MAKEGRID
+!     XNL_GRID_HEADER_GET
+!     xnl_grid_file_check_cpp (C++, xnl4v5_io.cpp)
+!     xnl_grid_file_read_cpp  (C++, xnl4v5_io.cpp)
 !
 !  7. Remarks
 !
@@ -1777,57 +1930,53 @@ integer, intent(out) :: igrid
 !     The maximum number of points on the locus, as stored in the BQF file
 !     is read from the header and stored in the variable NLOCUS
 !
-!     Possible bugs in the check of an existing BQF file (kept as in WW3,
-!     documented 01/12/2026, not tested):
-!     - The header (Q_HEADER) contains NAQ, NKQ, NLOCUS0, IQ_GRID, IQ_GEOM,
-!       IQ_DISP, IQ_CPLE, IQ_LOCUS and IQ_INTERP only. The other settings
-!       that change the grid are not checked: IQ_LUMP, IQ_GAULEG, IQ_MOD,
-!       IQ_COMPACT, IQ_SYM, the spectral tail (QK_TAIL, from PFTAIL in
-!       XNL_INIT, used in the tail factors of QUAD_ZZ) and the gravity
-!       (Q_GRAV). After a change of these settings, an existing BQF file
-!       with the same name is reused.
-!     - If such a change also changes the size of the QUAD arrays (KLOCUS,
-!       with IQ_LUMP or IQ_GAULEG), the arrays are read without a check of
-!       IOSTAT, so that a read error stops the program, and a too large
-!       record is read only in part.
-!     - The radian frequencies are compared with an absolute tolerance of
-!       0.01 rad/s, so that grids with nearly equal frequencies are not
-!       distinguished.
-!     - Possible bug (tested 01/12/2026): if the header of an existing BQF
-!       file cannot be read (READBQF warning), the file is deleted with
-!       Z_FILEIO, which sets LUQ_BQF to -1 (IUFIND = 1), and the file is
-!       then closed again with CLOSE(LUQ_BQF). This crashes the program
-!       (segmentation fault with gfortran), so that a corrupt BQF file is
-!       not regenerated as intended. Also in the original Fortran code.
-!     - Q_MAKEGRID writes IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
-!       is read here as IZ_CPLE. The values are not used (IQ_GEOM, IQ_DISP
-!       and IQ_CPLE are checked through the header).
+!     Since 02/12/2026 the grid file is a NetCDF-4 file quadNNNNN_bqf.nc,
+!     written by Q_MAKEGRID and checked and read in C++ (xnl4v5_io.cpp).
+!     Old (unformatted) BQF files are not read and not removed. The status
+!     of the file (ISTAT) is 0 valid, 1 missing, 2 settings differ,
+!     3 unreadable, 4 NetCDF not available. With status 3 a READBQF
+!     warning is given and the grid is generated again; with status 4 a
+!     NONETCDF warning is given and the grid is generated in memory only.
+!
+!     Possible bugs of the check of the old BQF file, documented 01/12/2026,
+!     fixed 02/12/2026 by the NetCDF grid file (the fixes do not change the
+!     results for a valid file):
+!     - The header (Q_HEADER) contained NAQ, NKQ, NLOCUS0, IQ_GRID, IQ_GEOM,
+!       IQ_DISP, IQ_CPLE, IQ_LOCUS and IQ_INTERP only, so that a file made
+!       with other values of IQ_LUMP, IQ_GAULEG, IQ_MOD, IQ_COMPACT, IQ_SYM,
+!       QK_TAIL or Q_GRAV was reused. Fixed: all settings that change the
+!       grid are stored as attributes and checked (integers exactly,
+!       Q_GRAV and QK_TAIL bitwise).
+!     - The QUAD arrays were read without a check of IOSTAT, so that a read
+!       error stopped the program, and a too large record was read only in
+!       part. Fixed: all NetCDF calls and the sizes of the variables are
+!       checked; an error gives status 3.
+!     - The radian frequencies were compared with an absolute tolerance of
+!       0.01 rad/s. Fixed: relative tolerance of 1.E-5; the directions are
+!       compared within 0.01 degrees and the depth (IQ_DISP>1) within 0.09 m.
+!     - After a READBQF warning the file was deleted with Z_FILEIO, which
+!       set LUQ_BQF to -1, and then closed again with CLOSE(LUQ_BQF), which
+!       crashed the program (segmentation fault with gfortran). Fixed: no
+!       Fortran units are used; an unreadable file is replaced by a new
+!       file (written to a temporary file and renamed).
+!     - Q_MAKEGRID wrote IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
+!       was read as IZ_CPLE. Fixed: IQ_CPLE is stored as an attribute.
 !
 !  8. Structure
 !
-!     Make header of grid file
+!     Make header of grid file (settings of the grid)
 !     Construct name of grid file
-!     Check existence of grid file
-!     if grid file exists
-!       read header
-!       check header
-!       read first data block
-!       check first data block
-!       - directions
-!       - wave numbers
-!       - depth
-!       set status of grid file
-!     else
-!       set status of grid file
-!     end if
+!     Check grid file in C++ (existence, settings, directions,
+!       radian frequencies, depth)
+!     set status of grid file
 !
 !     set status of generating/reading grid file
 !
 !     if make new grid
 !       compute grid parameters
-!       write grid parameters to file
+!       write grid file (C++)
 !     else
-!       read grid parameters from file
+!       read grid parameters from file (C++)
 !     end if
 !
 !
@@ -1837,19 +1986,13 @@ integer, intent(out) :: igrid
 !-------------------------------------------------------------------------------
 !     Local variables
 !
-integer iaz,ikz,jaz,jkz                ! counters for checking header of BQF file
-integer iz_geom,iz_disp,iz_cple        ! values as read in BQF file
+integer istat                          ! status of the grid file (C++)
+type(xnl_grid_header) :: header        ! settings of the grid (C++)
+character(len=160) reason              ! explanation of the status
 character(len=80) line                 ! additional line of a message
-integer naz                            ! number of directions in BQF file
-integer nkz                            ! number of wave numbers in BQF file
-integer idep,jdep                      ! coding for depth in BQF file
-!
-logical lbqf                           ! flag for existence of BQF file
-real s_depth                           ! (stepped) depth
+integer idep,jdep                      ! coded depth
+real s_depth                           ! depth of the grid
 real q_depth_saved                     ! save input water depth, needed after call to Q_MAKEGRID
-real z_depth                           ! water depth in BQF file
-real, allocatable :: z_ad(:),z_sig(:)  ! directions and radian frequencies of grid in BQF file
-integer ierr,iuerr                     ! error variables
 !------------------------------------------------------------------------------
 !
 call q_stack('+q_ctrgrid')
@@ -1859,26 +2002,20 @@ call q_stack('+q_ctrgrid')
 !
 q_depth_saved = q_depth
 !
-!  generate header of BQF file
-!
-q_header = '000000000000000000000'
-!           123456789012345678901
-!                    1         2
-write(q_header,'(3i3.3,6i2.2)') naq,nkq,nlocus0,&
-&  iq_grid,iq_geom,iq_disp,iq_cple,iq_locus,1   ! 1: former IQ_INTERP (bi-linear)
-!
 if(iq_prt>=2) then
-  write(luq_prt,'(2a)')    'Q_CTRGRID: header info:',trim(q_header)
-  write(luq_prt,'(a,3i5)') 'Q_CTRGRID: naq nkq nlocus0:',naq,nkq,nlocus0
-  write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_grid,iq_geom,iq_disp:',iq_grid,iq_geom,iq_disp
-  write(luq_prt,'(a,3i3)') 'Q_CTRGRID: iq_cple,iq_locus,iq_interp:',iq_cple,iq_locus,1
+  write(q_out,'(a,3i5)') 'Q_CTRGRID: naq nkq nlocus0:',naq,nkq,nlocus0
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,3i3)') 'Q_CTRGRID: iq_grid,iq_geom,iq_disp:',iq_grid,iq_geom,iq_disp
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,3i3)') 'Q_CTRGRID: iq_cple,iq_locus,iq_interp:',iq_cple,iq_locus,1
+  call q_report(xnl_out_prt)
 end if
 !
 !------------------------------------------------------------------------------
 ! construct name of grid file
 !
 if(iq_disp==1) then
-  bqname = 'quad99999.bqf'
+  bqname = 'quad99999_bqf.nc'
   s_depth = q_maxdepth
 !
 elseif(iq_disp==2) then
@@ -1894,12 +2031,11 @@ elseif(iq_disp==2) then
   s_depth = real(idep)*q_dstep
 !
 !
-  bqname = 'quad00000.bqf'
+  bqname = 'quad00000_bqf.nc'
   write(bqname(5:9),'(i5.5)') min(int(q_maxdepth*10),jdep)
 !
 else
   call q_error('e','DISPER','Incorrect value for IQ_DISP')
-  write(luq_err,'(a,i4)') 'IQ_DISP=',iq_disp
   write(line,'(a,i4)') 'IQ_DISP=',iq_disp
   call q_message_line(line)
   call q_stack('-q_ctrgrid')
@@ -1913,228 +2049,130 @@ end if
 !-------------------------------------------------------------------------------------------
 !
 if(lastquadfile==bqname) then
-  if(iq_screen>0) write(iscreen,'(2a)')   'Q_CTRGRID: Rereading of bqfile skipped: ',lastquadfile
+  if(iq_screen>0) then
+    write(q_out,'(2a)')   'Q_CTRGRID: Rereading of bqfile skipped: ',lastquadfile
+    call q_report(xnl_out_scr)
+  end if
   igrid = 0
   call q_stack('-q_ctrgrid')
   return
 end if
 !-------------------------------------------------------------------------------------------
 if(iq_prt >= 2) then
-  write(luq_prt,'(2a)') 'Q_CTRGRID: Header line of grid file:',trim(q_header)
-  write(luq_prt,'(2a)') 'Q_CTRGRID: Name of BINARY grid file:',trim(bqname)
+  write(q_out,'(2a)') 'Q_CTRGRID: Name of grid file:',trim(bqname)
+  call q_report(xnl_out_prt)
 end if
 !------------------------------------------------------------------------------
 !
-!  check if binary data file exists
+!  check the grid file in C++ (xnl4v5_io.cpp): all settings of the grid, the
+!  spectral grid and the depth (replaces the header check of the BQF file)
 !
-call z_fileio(bqname,'OU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
+call xnl_grid_header_get(header, s_depth)
+istat = xnl_grid_file_check_cpp(bqname, len_trim(bqname), header, q_sig,  &
+&  q_ad, reason, len(reason))
+if(itask==2 .and. iq_make==2) istat = 1
 !
-if(iq_prt >= 2) write(luq_prt,'(2a,2x,2i4)') &
-& 'Q_CTRGRID:  bqname:',trim(bqname),luq_bqf,iuerr
-!
-if(itask==2 .and. iq_make==2) luq_bqf=-1
-!
-!  if the file exists,
-!     read header information
-!     check header of file
-!  end
-!
-!  If header is incorrect, set flag IQ_GRID to TRUE for generating new grid
-!
-if(luq_bqf > 0 .and. iuerr ==0) then
+select case(istat)
+case(0)
   if(iq_prt >= 2) then
-    write(luq_prt,'(2a)')   'Q_CTRGRID: Binary grid file detected: ',trim(bqname)
-    write(luq_prt,'(a,i4)') 'Q_CTRGRID: Connected to unit:',luq_bqf
+    write(q_out,'(2a)') 'Q_CTRGRID: Valid grid file detected: ',trim(bqname)
+    call q_report(xnl_out_prt)
   end if
-!
-!
-! grid file exists, unless proven otherwise
-!---------------------------------------------------------------------------------
-!
   lq_grid = .false.
   igrid   = 0
-  ! possible bug: the header does not contain all settings of the grid
-  ! (see Remarks)
-  read(luq_bqf,iostat=ierr) r_header
-  if(ierr/=0) then
-    call q_error('w','READBQF','Read error for header in BQF file')
-    write(luq_err,'(a)') 'BQF file deleted'
-    call q_message_line('BQF file deleted')
-    call z_fileio(bqname,'DU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
-    igrid = 3
-    lq_grid = .true.
-  else
-    read(r_header,'(6x,i3)') nlocus
-!
+case(2)
+  if(iq_prt >= 2) then
+    write(q_out,'(2a)') 'Q_CTRGRID: Settings of grid file differ: ',trim(reason)
+    call q_report(xnl_out_prt)
+    write(q_out,'(a)')  'Q_CTRGRID: A new grid will be generated'
+    call q_report(xnl_out_prt)
   end if
-!-----------------------------------------------------------------------------
-!   check header of grid file
-!-----------------------------------------------------------------------------
-!
-  if(trim(r_header)/=trim(q_header).and. .not.lq_grid) then
-    lq_grid = .true.
-    igrid   = 2
-    if(iq_prt >=2) then
-      write(luq_prt,'(a,1x,a)') &
-&     'Q_CTRGRID: Header in binary quad file         :',trim(r_header)
-      write(luq_prt,'(a,1x,a)') &
-&     'Q_CTRGRID: Expected header of binary quad file:',trim(q_header)
-      write(luq_prt,'(a)') 'Q_CTRGRID: The file headers disagree'
-      write(luq_prt,'(a)') 'Q_CTRGRID: A new grid will be generated'
-    end if
-  end if
-!------------------------------------------------------------------------------
-!  check other parts of binary grid file
-!
-  if(.not.lq_grid) then
-    read(luq_bqf) naz,nkz
-    allocate (z_sig(nkz),z_ad(naz))
-    read(luq_bqf) z_sig
-    read(luq_bqf) z_ad
-    read(luq_bqf) iz_geom,iz_disp,iz_cple
-    read(luq_bqf) z_depth
-!
-    if(iq_prt >=2) then
-      write(luq_prt,'(a)')    'Q_CTRGRID: Contents of BQF file'
-      write(luq_prt,'(2a)')   'Q_CTRGRID: Header:',trim(r_header)
-      write(luq_prt,'(a,i4)') 'Q_CTRGRID: NK:',nkz
-      write(luq_prt,'(a,i4)') 'Q_CTRGRID: NA:',naz
-    end if
-  end if
-!---------------------------------------------------------------------------------------
-! check spectral interaction grid and depth for consistency
-!---------------------------------------------------------------------------------------
-  if(.not. lq_grid) then
-    do iaz = 1,naz
-      if(abs(q_ad(iaz)-z_ad(iaz)) > 0.01) then
-        write(luq_prt,'(a)') 'Q_CTRGRID: Directions do not agree'
-        do jaz=1,naz
-          write(luq_prt,'(1x,a,i4,2f10.3)') 'iaz q_ad z_ad:',jaz,q_ad(jaz),z_ad(jaz)
-        end do
-        lq_grid = .true.
-        igrid = 2
-        exit
-      end if
-    end do
-  end if
-!
-  if(.not. lq_grid) then
-    do ikz = 1,nkz
-      if(abs(q_sig(ikz)-z_sig(ikz)) > 0.01) then
-        write(luq_prt,'(a)') 'Q_CTRGRID: Wave numbers do not agree'
-        do jkz=1,nkz
-          write(luq_prt,'(1x,a,i4,2f10.3)') 'ikz q_k z_sig:',jkz,q_sig(jkz),z_sig(jkz)
-        end do
-        lq_grid = .true.
-        igrid = 2
-        exit
-      end if
-    end do
-  end if
-!
-!  compare water depths
-!
-  if(abs(z_depth-s_depth) > 0.09 .and. iq_disp > 1 .and. .not. lq_grid) then
-    write(luq_prt,'(a)') 'Q_CTRGRID: Water depths do not agree'
-    write(luq_prt,'(a,2f16.2)') 'Q_CTRGRID: q_depth z_depth:',q_depth,z_depth
-    lq_grid = .true.
-    igrid = 2
-  end if
-!
-  if(lq_grid) then
-    ! possible bug: LUQ_BQF is -1 after the deletion of a corrupt file
-    ! (READBQF), and this CLOSE crashes (see Remarks)
-    close(luq_bqf)
-    if(iq_log >= 1) write(luq_log,'(a)') 'Q_CTRGRID: Existing BQF-file invalid, it will be closed'
-  end if
-!
-else
   lq_grid = .true.
-  igrid = 1
-end if
+  igrid   = 2
+case(3)
+  call q_error('w','READBQF','Read error in grid file '//trim(bqname))
+  call q_message_line(trim(reason))
+  call q_message_line('A new grid file will be generated')
+  lq_grid = .true.
+  igrid   = 3
+case default
+  lq_grid = .true.
+  igrid   = 1
+end select
 !------------------------------------------------------------------------------
 if(itask==1) then
-  if(luq_bqf>0) call z_fclose(luq_bqf)
-  if (allocated(z_ad)) deallocate(z_ad,z_sig)
   call q_stack('-q_ctrgrid')
   return
 end if
 !-----------------------------------------------------------------------------
+!  read the grid file in C++ if it is valid; a read error after a successful
+!  check leads to a new grid
+!
+if(.not. lq_grid .and. iq_make/=2 .and. iq_make/=3) then
+  if(iq_screen >= 1) then
+    write(q_out,'(2a)') 'Q_CTRGRID: Reading existing grid: ',trim(bqname)
+    call q_report(xnl_out_scr)
+  end if
+  if(iq_prt >= 1) then
+    write(q_out,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_log >= 1) then
+    write(q_out,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
+    call q_report(xnl_out_log)
+  end if
+!
+  istat = xnl_grid_file_read_cpp(bqname, len_trim(bqname), header, q_sig, &
+&   q_ad, reason, len(reason))
+  if(istat == 0) then
+    nlocus = nlocus0
+    lastquadfile = bqname
+  else
+    call q_error('w','READBQF','Read error in grid file '//trim(bqname))
+    call q_message_line(trim(reason))
+    call q_message_line('A new grid file will be generated')
+    lq_grid = .true.
+  end if
+end if
+!-----------------------------------------------------------------------------
 !  if lq_grid==true  a new grid has to be generated
-!                    if not, read the grid information into memory
 !  or iq_make==2     always make an interaction grid
 !  or iq_make==3     as 2, plus stop after making grid
 !
 if(lq_grid .or. iq_make==2 .or. iq_make==3) then
 !
-  if(luq_bqf>0) call z_fclose(luq_bqf)
-  call z_fileio(bqname,'UU',iufind,luq_bqf,iuerr)   ! binary quadruplet file
-!
   if(iq_log >= 1) then
-    write(luq_log,*)
-    write(luq_log,'(a)') 'Q_CTRGRID: New grid will be generated'
-    write(luq_log,'(a,a)') 'Q_CTRGRID: Name of BQF file:',trim(bqname)
-    write(luq_log,'(a,i4)') 'Q_CTRGRID: '//trim(bqname)//' connected to :',luq_bqf
+    write(q_out,*)
+    call q_report(xnl_out_log)
+    write(q_out,'(a)') 'Q_CTRGRID: New grid will be generated'
+    call q_report(xnl_out_log)
+    write(q_out,'(a,a)') 'Q_CTRGRID: Name of grid file:',trim(bqname)
+    call q_report(xnl_out_log)
   end if
 !
-  if(iq_screen >= 1) write(iscreen,'(2a)') &
+  if(iq_screen >= 1) then
+    write(q_out,'(2a)') &
 & 'Q_CTRGRID: Generating wave number grid for quadruplet interactions: ',trim(bqname)
+    call q_report(xnl_out_scr)
+  end if
 !
   q_depth = s_depth
   call q_makegrid
   q_depth = q_depth_saved
 !
   if(iq_err /=0) then
-    lastquadfile = 'quad_err_.bqf'
-    if (allocated(z_ad)) deallocate(z_ad,z_sig)
+    lastquadfile = 'quad_err__bqf.nc'
     call q_stack('-q_ctrgrid')
     return
   end if
 !
   igrid = 0
 !
-  close(luq_bqf)
-!
-  if(iq_log >=1) then
-    write(luq_log,'(a,i4)') 'Q_CTRGRID: '//trim(bqname)//' disconnected from:',luq_bqf
+  if(iq_screen >=1) then
+    write(q_out,'(a)') 'Q_CTRGRID: Grid generation completed succesfully'
+    call q_report(xnl_out_scr)
   end if
-!
-  if(iq_screen >=1) write(iscreen,'(a)') 'Q_CTRGRID: Grid generation completed succesfully'
-!----------------------------------------------------------------------------------------
-!
-!  check of header and spectral grid succesfull
-!  such that data can be read from BQF file
-!----------------------------------------------------------------------------------------
-!
-else
-  if(iq_screen >= 1) write(iscreen,'(2a)') 'Q_CTRGRID: Reading existing grid: ',trim(bqname)
-  if(iq_prt >= 1)    write(luq_prt,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
-  if(iq_log >= 1)    write(luq_log,'(2a)')  'Q_CTRGRID: Existing grid will be read:',trim(bqname)
-!
-  ! possible bug: the QUAD arrays are read without IOSTAT (see Remarks)
-  read(luq_bqf) quad_nloc
-  read(luq_bqf) quad_ik2
-  read(luq_bqf) quad_ia2
-  read(luq_bqf) quad_ik4
-  read(luq_bqf) quad_ia4
-  read(luq_bqf) quad_w1k2
-  read(luq_bqf) quad_w2k2
-  read(luq_bqf) quad_w3k2
-  read(luq_bqf) quad_w4k2
-  read(luq_bqf) quad_w1k4
-  read(luq_bqf) quad_w2k4
-  read(luq_bqf) quad_w3k4
-  read(luq_bqf) quad_w4k4
-  read(luq_bqf) quad_zz
-!
-  lastquadfile = bqname
-!
-  close(luq_bqf)
-!
-
 end if
-!
-if (allocated(z_ad)) deallocate(z_ad,z_sig)
 !
 call q_stack('-q_ctrgrid')
 !
@@ -2286,6 +2324,11 @@ implicit none
 !           01/12/2026   Message added to the message log of the host model
 !                        (xnl4v5_messages.cpp); STOP after more than 10
 !                        warnings removed
+!           02/12/2026   No error file (xnl4v5.err) and screen output: the
+!                        message, with the trace, is only added to the
+!                        status report (xnl4v5_report.cpp). The explanation
+!                        of the error from the file xnl5_errors.txt removed
+!                        (the file is not distributed with WW3)
 !     0.05  26/11/1999   Layout modified
 !     0.06  30/11/1999   Extra output added, also to screen
 !     4.01  08/08/2002   Upgrade to release 4
@@ -2323,45 +2366,22 @@ character(len=*), intent(in) :: err_msg      !  Optional additional error messag
 !     No call is made to subroutine q_trace to avoid
 !     infinite recursion
 !
-character(len=80) qline ! Input line from file with error messges
-integer ntext           ! number of text line
-integer iend            ! indicator for end of line
-integer iutxt           ! unit number for text file
-integer iuerr           ! indicator for error
-integer j_stack         ! counter in printing stack
-integer ispace          ! indicates that first character of line is space
-character(len=256) trace ! trace of routines for the message log
+!     The host model prints the messages of the status report (in WW3,
+!     W3SNL2M of w3snl2md.F90), formerly written to the file xnl4v5.err
 !
-call z_fileio(trim(qbase)//'.err','UF',iufind,luq_err,iuerr)   ! error messages
+integer j_stack         ! counter in the stack
+character(len=256) trace ! trace of routines for the status report
 !
-! logging of unit number
-!
-if(iq_log >= 1) write(luq_log,'(a,i4)') &
-& 'Q_ERROR: '//trim(qbase)//'.ERR connected to unit:',luq_err
-!
-!  write general information, when the first error or
-!
-if(iq_warn ==0 .and. iq_err==0)  then
-  write(luq_err,'(a)') q_version
-  write(luq_err,'(a)')'--------------------------------------------------'
-end if
-!
-!  check type of error
+!  count the warnings and errors
 !
 if(index('wW',err_type) > 0) then
   iq_warn = iq_warn + 1
-  write(luq_err,'(a,i4)') 'Warning or non-terminating error:',iq_warn
-  write(luq_err,'(a,a)')  'Name of error:',trim(err_name)
-!
 elseif(index('eE',err_type) > 0) then
   iq_err = iq_err + 1
-  write(luq_err,'(a,i4)') 'Terminating error:',iq_err
-  write(luq_err,'(a,a)')  'Name of error:',trim(err_name)
-  write(*,'(1x,a,i4)') 'Terminating error:',iq_err
-  write(*,'(1x,a,a)')  'Name of error:',trim(err_name)
 end if
 !
-!  add the message to the message log for the host model
+!  add the message to the status report for the host model, with the stack
+!  of subroutines to trace the location where the error occurred
 !
 trace = ' '
 do j_stack=1,iq_stack
@@ -2379,87 +2399,8 @@ else
 &   len_trim(err_msg), trace, len_trim(trace))
 end if
 !
-!  search explanation of error message in the file
-!  QF_ERROR, set in XNL_INIT
-!
-ntext = len_trim(err_name)
-!
-if(ntext > 0) then
-  call z_fileio(qf_error,'OF',iufind,luq_txt,iutxt)
-!
-  if(iutxt < 0) then
-    if(iq_log > 0) write(luq_log,'(3a)') &
-&   'Q_ERROR: File ',trim(qf_error),' does not exist in current directory'
-!
-  else
-    if(iq_log >= 1) write(luq_log,'(a,i4)') &
-&   'Q_ERROR: File Q_ERROR.TXT connected to unit:',luq_txt
-    iend=0
-!
-!   scan all lines in the text file with error messages
-!
-    do while (iend==0)
-      read(luq_txt,'(a)',iostat=iend) qline
-      if(iend==0) then
-!
-!  check code word exists in text file
-!
-        if(qline(1:ntext) == err_name(1:ntext)) then
-          write(luq_err,*)
-          write(luq_err,'(a)') 'Explanation of error, and recommended action'
-          write(luq_err,'(a)') '--------------------------------------------'
-          write(luq_err,'(a)') trim(qline)
-!
-!  read following lines until end of file or a non-space in column 1
-!
-          ispace = 1
-          do while (ispace ==1)
-            read(luq_txt,'(a)',iostat=iend) qline
-!
-!  check conditions
-!
-            if(iend==0) then
-              if(qline(1:1) == ' ') then
-                write(luq_err,'(a)') trim(qline)
-              else
-                ispace = 0
-              end if
-            else
-              ispace = 0
-            end if
-          end do
-        end if
-      end if
-    end do
-!
-!  close text file with error messages
-!
-    close(luq_txt)
-    if(iq_log >= 1) write(luq_log,'(3a,i4)') &
-&   'Q_ERROR: File ',trim(qf_error),'  disconnected from unit:',luq_txt
-  end if
-end if
-!
-if(len_trim(err_msg) > 0) then
-  write(luq_err,*)
-  write(luq_err,'(a)') 'Additional message from point of occurrence:'
-  write(luq_err,'(a)') trim(err_msg)
-  write(luq_err,*)
-end if
-!
-!  print stack of subroutines to trace the location where the
-!  error occurred
-!
-write(luq_err,'(a)') 'Trace of error'
-write(luq_err,'(a)') '--------------'
-do j_stack=1,iq_stack
-  write(luq_err,'(1x,i4,2x,a)') j_stack,trim(cstack(j_stack))
-end do
-!
-write(luq_err,*)
-!
 !  the STOP after more than 10 warnings is removed (01/12/2026), the warnings
-!  are reported to the host model through the message log
+!  are reported to the host model through the status report
 !
 return
 end subroutine
@@ -2619,61 +2560,98 @@ iamax    = result%iamax
 !  print output, as before
 !
 if(iq_prt >=2) then
-  write(luq_prt,*)
-  write(luq_prt,'(a,f6.1)') 'Q_INIT:  E(f)_tail: ',qf_tail
-  write(luq_prt,'(a,f6.1)') 'Q_INIT:  N(k)_tail: ',qk_tail
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f6.1)') 'Q_INIT:  E(f)_tail: ',qf_tail
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f6.1)') 'Q_INIT:  N(k)_tail: ',qk_tail
+  call q_report(xnl_out_prt)
 end if
 !
 if(iq_prt>=2) then
-  write(luq_prt,*)
-  write(luq_prt,'(a)') 'Basic wave numbers, frequencies'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') 'Basic wave numbers, frequencies'
+  call q_report(xnl_out_prt)
   do ikq=1,nkq
-    write(luq_prt,'(a,i4,3f10.5,e12.4)') 'Q_INIT: ikq f sigma k k^p:', &
+    write(q_out,'(a,i4,3f10.5,e12.4)') 'Q_INIT: ikq f sigma k k^p:', &
 &    ikq,q_f(ikq),q_sig(ikq),q_k(ikq),q_kpow(ikq)
+    call q_report(xnl_out_prt)
   end do
-  write(luq_prt,*)
-  write(luq_prt,'(a)') 'Extended wave numbers and spacing'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') 'Extended wave numbers and spacing'
+  call q_report(xnl_out_prt)
 end if
 !
 if(iq_prt >= 2) then
-  write(luq_prt,*)
-  write(luq_prt,'(a)') 'Q_INIT: Additional information'
-  write(luq_prt,'(a,f8.1)')  'Q_depth (m):',q_depth
-  write(luq_prt,'(a,i3)')    'Number of frequencies:',nkq
-  write(luq_prt,'(a,f8.4)')  'Geometric f-spacing factor:',q_ffac
-  write(luq_prt,'(a,f8.4)')  'Geometric k-spacing factor:',q_kfac
-  write(luq_prt,'(a,2f8.3)') 'fmin fmax (Hz):',fqmin,fqmax
-  write(luq_prt,'(a,2f8.3)') 'kmin kmax (Hz):',kqmin,kqmax
-  write(luq_prt,*)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') 'Q_INIT: Additional information'
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f8.1)')  'Q_depth (m):',q_depth
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i3)')    'Number of frequencies:',nkq
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f8.4)')  'Geometric f-spacing factor:',q_ffac
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f8.4)')  'Geometric k-spacing factor:',q_kfac
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,2f8.3)') 'fmin fmax (Hz):',fqmin,fqmax
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,2f8.3)') 'kmin kmax (Hz):',kqmin,kqmax
+  call q_report(xnl_out_prt)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
-  write(luq_prt,*) '     i      f         df       sig      dsig       k         dk         cg'
+  write(q_out,*) '     i      f         df       sig      dsig       k         dk         cg'
+  call q_report(xnl_out_prt)
 !
   do ikq=1,nkq
-    write(luq_prt,'(1x,i4,7f10.4)') &
+    write(q_out,'(1x,i4,7f10.4)') &
  &  ikq,q_f(ikq),q_df(ikq),q_sig(ikq),q_dsig(ikq),q_k(ikq),q_dk(ikq),q_cg(ikq)
+    call q_report(xnl_out_prt)
   end do
 end if
 !
-if(iq_prt >= 2) write(luq_prt,'(a,i4)') &
+if(iq_prt >= 2) then
+  write(q_out,'(a,i4)') &
 &  'Q_INIT: Index of first direction for reference:',iaref
+  call q_report(xnl_out_prt)
+end if
 !
-if(iq_prt >= 2) write(luq_prt,'(a,2i4)') &
+if(iq_prt >= 2) then
+  write(q_out,'(a,2i4)') &
 &  'Q_INIT: Range of indices for loop over directions:',iaq1,iaq2
+  call q_report(xnl_out_prt)
+end if
 !
 if(iq_grid==1 .or. iq_grid==2) then
-  if(iq_prt>0) write(luq_prt,'(a)') 'Q_INIT: take care of q_dird1 and check if sector is OK'
+  if(iq_prt>0) then
+    write(q_out,'(a)') 'Q_INIT: take care of q_dird1 and check if sector is OK'
+    call q_report(xnl_out_prt)
+  end if
 end if
 !
 if(iq_prt >= 2) then
-  write(luq_prt,'(a,3f10.3)')     'Q_INIT: d(1),d(n),dsector:',q_dird1,q_dird2,q_sector
-  write(luq_prt,'(a,f6.2,a)')     'Q_INIT: Angular step     :',q_deltad,' degrees'
-  write(luq_prt,'(a,2f8.2,i4,a)') 'Q_INIT: ang1 ang2 nang   :',q_ang1,q_ang2,naq,' degrees'
-  write(luq_prt,'(a,i4)')         'Q_INIT: #Angles on circle:',ncirc
-  write(luq_prt,*)
+  write(q_out,'(a,3f10.3)')     'Q_INIT: d(1),d(n),dsector:',q_dird1,q_dird2,q_sector
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f6.2,a)')     'Q_INIT: Angular step     :',q_deltad,' degrees'
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,2f8.2,i4,a)') 'Q_INIT: ang1 ang2 nang   :',q_ang1,q_ang2,naq,' degrees'
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)')         'Q_INIT: #Angles on circle:',ncirc
+  call q_report(xnl_out_prt)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
   do iaq=1,naq
-    write(luq_prt,'(a,i4,f10.4,f10.2)') 'Q_INIT: iaq q_a q_ad:',iaq,q_a(iaq),q_ad(iaq)
-    if(iaq==naq) write(luq_prt,*)
+    write(q_out,'(a,i4,f10.4,f10.2)') 'Q_INIT: iaq q_a q_ad:',iaq,q_a(iaq),q_ad(iaq)
+    call q_report(xnl_out_prt)
+    if(iaq==naq) then
+      write(q_out,*)
+      call q_report(xnl_out_prt)
+    end if
   end do
 end if
 !-------------------------------------------------------------------------
@@ -2736,6 +2714,11 @@ implicit none
 !     04/07/2025  Remove labelled statements
 !     01/12/2026  Computation of the grid moved to C++ (Q_MAKEGRID_CPP,
 !                 xnl4v5_grid.cpp), QUAD arrays initialized to zero
+!     02/12/2026  Grid file written in NetCDF-4 (quadNNNNN_bqf.nc) by C++
+!                 (xnl4v5_io.cpp), replacing the BQF file; a write error is a
+!                 warning (WRITEBQF), the grid in memory is used
+!     02/12/2026  Output added to the status report (Q_REPORT); the test
+!                 output of LASTQUADFILE (IQ_TEST) removed
 !
 !  1. Purpose:
 !
@@ -2776,10 +2759,12 @@ implicit none
 !     defined in the BQF file. Test, screen and trace output inside the
 !     loops (IQ_TEST, IQ_SCREEN, IQ_TRACE) is no longer produced.
 !
-!     Kept as in the former Q_MODIFY (possible bug): for an interpolation
-!     error, the messages of Z_INTP1 are written to LUQ_ERR before Q_ERROR
-!     opens the error file. If the error file was not opened before, this
-!     write fails or goes to an unnamed file, depending on IUFIND.
+!     Possible bug of the former Q_MODIFY, fixed 02/12/2026: for an
+!     interpolation error, the messages of Z_INTP1 were written to LUQ_ERR
+!     before Q_ERROR opened the error file. If the error file was not opened
+!     before, this write failed or went to an unnamed file, depending on
+!     IUFIND. The messages are now only additional lines of the message in
+!     the status report (no error file).
 !
 !  8. Structure
 !
@@ -2792,7 +2777,10 @@ implicit none
 integer nztot1,nztot2        ! total number of zero and non-zero points on locus
 integer i                    ! counter
 !
-logical lwrite   ! indicator if binary interaction grid has been written successfully
+logical lwrite   ! indicator if the interaction grid has been computed successfully
+integer istat    ! status of writing the grid file (C++)
+type(xnl_grid_header) :: header  ! settings of the grid, for the grid file
+character(len=160) reason        ! explanation of a write error
 logical failed   ! indicates if the calculation failed
 !
 type(xnl_grid_settings) :: settings   ! settings of Q_MAKEGRID_CPP
@@ -2872,14 +2860,10 @@ case(1,2)
 case(3)
   call q_stack('+q_cmplocus')
   call q_error('e','LOCUS','Severe problem in POLAR2')
-  write(luq_err,'(a)') 'Q_CMPLOCUS: ratio > 1.5'
   call q_message_line('Q_CMPLOCUS: ratio > 1.5')
   call q_stack('-q_cmplocus')
 case(4)
   call q_stack('+q_modify')
-  do i=1,7
-    if(status%intp(i) > 0) write(luq_err,*) 'Z_INTP1 '//trim(intp_name(i))//', ierr=',status%intp(i)
-  end do
   ! possible bug (kept): the error is counted twice, here and in Q_ERROR,
   ! as in the former Q_MODIFY
   iq_err = iq_err + 1
@@ -2897,58 +2881,35 @@ end select
 !
 if (.not. failed) then
   !------------------------------------------------------------------------------
-  !  Write locus information to binary file
+  !  write the grid file (NetCDF-4) in C++ (xnl4v5_io.cpp); if it cannot be
+  !  written, the grid in memory is used for this run
   !------------------------------------------------------------------------------
   !
-  write(luq_bqf) q_header
-  !
-  !------------------------------------------------------------------------------
-  ! spectral interaction grid
-  !------------------------------------------------------------------------------
-  !
-  write(luq_bqf) naq,nkq
-  write(luq_bqf) q_sig
-  write(luq_bqf) q_ad
-  ! possible bug: the third value is read as IQ_CPLE in Q_CTRGRID (not used)
-  write(luq_bqf) iq_geom,iq_disp,iq_geom
-  write(luq_bqf) q_depth
-  !
-  !------------------------------------------------------------------------------
-  ! interaction grid
-  !------------------------------------------------------------------------------
-  !
-  write(luq_bqf) quad_nloc
-  write(luq_bqf) quad_ik2
-  write(luq_bqf) quad_ia2
-  write(luq_bqf) quad_ik4
-  write(luq_bqf) quad_ia4
-  write(luq_bqf) quad_w1k2
-  write(luq_bqf) quad_w2k2
-  write(luq_bqf) quad_w3k2
-  write(luq_bqf) quad_w4k2
-  write(luq_bqf) quad_w1k4
-  write(luq_bqf) quad_w2k4
-  write(luq_bqf) quad_w3k4
-  write(luq_bqf) quad_w4k4
-  write(luq_bqf) quad_zz
-  !
+  call xnl_grid_header_get(header, q_depth)
+  istat = xnl_grid_file_write_cpp(bqname, len_trim(bqname), header, q_sig, &
+&   q_ad, q_version, len_trim(q_version), reason, len(reason))
+  if(istat == 4) then
+    call q_error('w','NONETCDF','Grid file not written, built without NetCDF')
+  elseif(istat /= 0) then
+    call q_error('w','WRITEBQF','Grid file '//trim(bqname)//' could not be written')
+    call q_message_line(trim(reason))
+  end if
   !
   lwrite = .true.
   lastquadfile = bqname
   !
-  if(iq_screen >= 1 .and. iq_test>=1) write(iscreen,'(2a)') 'q_makegrid: LASTQUADFILE: ',lastquadfile
 end if
 !
-! check if BQF file has been written succesfully
-! if not, deleted both the AQFILE and BQFILE
-!
 if(.not. lwrite) then
-  close(luq_bqf,status='delete')
   if(iq_log > 0) then
-    write(luq_log,*)
-    write(luq_log,*) 'Q_MAKEGRID: Grid files ',trim(aqname),' and ',trim(bqname),' deleted'
-    write(luq_log,*) 'Q_MAKEGRID: Since an error occurred during the generation'
-    write(luq_log,*) 'Q_MAKEGRID: of the interaction grid'
+    write(q_out,*)
+    call q_report(xnl_out_log)
+    write(q_out,*) 'Q_MAKEGRID: Grid file ',trim(bqname),' not written'
+    call q_report(xnl_out_log)
+    write(q_out,*) 'Q_MAKEGRID: Since an error occurred during the generation'
+    call q_report(xnl_out_log)
+    write(q_out,*) 'Q_MAKEGRID: of the interaction grid'
+    call q_report(xnl_out_log)
   end if
 end if
 !-------------------------------------------------------------------------------
@@ -2956,10 +2917,14 @@ end if
 !
 if(iq_prt >=1) then
   if(iq_compact==0) nztot1 = nztot2
-  write(luq_prt,'(a,i10)') 'Total number of points on loci        :',nztot2
-  write(luq_prt,'(a,i10)') 'Total number of stored points on locus:',nztot1
-  write(luq_prt,'(a,i10)') 'Total number of zero points on locus  :',nztot2-nztot1
-  write(luq_prt,'(a,f8.2)') 'Reduction factor (%):',real(nztot2-nztot1)/real(nztot2)*100.
+  write(q_out,'(a,i10)') 'Total number of points on loci        :',nztot2
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i10)') 'Total number of stored points on locus:',nztot1
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i10)') 'Total number of zero points on locus  :',nztot2-nztot1
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f8.2)') 'Reduction factor (%):',real(nztot2-nztot1)/real(nztot2)*100.
+  call q_report(xnl_out_prt)
 end if
 !
 call q_stack('-q_makegrid')
@@ -3093,9 +3058,11 @@ icpp = xnl_default_settings_cpp(iquad, config)
 call xnl_config_put(config)
 !
 if(icpp /= 0) then
-  if(iq_screen>0) write(iscreen,'(a,i4)') 'Q_SETCONFIG: iquad=',iquad
+  if(iq_screen>0) then
+    write(q_out,'(a,i4)') 'Q_SETCONFIG: iquad=',iquad
+    call q_report(xnl_out_scr)
+  end if
   call q_error('e','IQUAD','No valid value of iquad has been given, default settings')
-  write(luq_err,'(a,i4)') 'Q_SETCONFIG: Value of IQUAD:',iquad
   write(line,'(a,i4)') 'Q_SETCONFIG: Value of IQUAD:',iquad
   call q_message_line(line)
   call q_stack('-q_setconfig')
@@ -3111,9 +3078,12 @@ end if
 call z_fileio(trim(qbase)//'.cfg','OF',iufind,luq_cfg,iuerr)
 if(luq_cfg > 0) then
   if(iq_log >= 1) then
-    write(luq_log,*)
-    write(luq_log,'(a)') 'Q_SETCONFIG: Configuration file '//trim(qbase)//'.cfg has been found'
-    write(luq_log,'(a,i4)') 'Q_SETCONFIG: '//trim(qbase)//'.cfg connected to :',luq_cfg
+    write(q_out,*)
+    call q_report(xnl_out_log)
+    write(q_out,'(a)') 'Q_SETCONFIG: Configuration file '//trim(qbase)//'.cfg has been found'
+    call q_report(xnl_out_log)
+    write(q_out,'(a,i4)') 'Q_SETCONFIG: '//trim(qbase)//'.cfg connected to :',luq_cfg
+    call q_report(xnl_out_log)
   end if
 !
   iend = 0
@@ -3126,8 +3096,14 @@ if(luq_cfg > 0) then
     if(iend==0) then   ! process the command in C++
       icpp = xnl_config_entry_cpp(cpar, len(cpar), rpar, config)
       if(icpp == 1) then
-        if(config%iq_screen>0) write(iscreen,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
-        if(config%iq_prt>=1)   write(luq_prt,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
+        if(config%iq_screen>0) then
+          write(q_out,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
+          call q_report(xnl_out_scr)
+        end if
+        if(config%iq_prt>=1) then
+          write(q_out,'(a)') 'Q_SETCONFIG: geometric scaling disabled'
+          call q_report(xnl_out_prt)
+        end if
       end if
     end if
   end do
@@ -3136,14 +3112,19 @@ if(luq_cfg > 0) then
 !
   close(luq_cfg)
 !
-  if(iq_log >= 1) write(luq_log,'(a,i4)') &
+  if(iq_log >= 1) then
+    write(q_out,'(a,i4)') &
 & 'Q_SETCONFIG: '//trim(qbase)//'.cfg disconnected from :',luq_cfg
+    call q_report(xnl_out_log)
+  end if
 !
 else
 !  iq_prt = 1
   if(iq_log >= 1) then
-    write(luq_log,*)
-    write(luq_log,'(a)') 'Q_SETCONFIG: Configuration file '//trim(qbase)//'.CFG has not been found'
+    write(q_out,*)
+    call q_report(xnl_out_log)
+    write(q_out,'(a)') 'Q_SETCONFIG: Configuration file '//trim(qbase)//'.CFG has not been found'
+    call q_report(xnl_out_log)
   end if
 end if
 !
@@ -3279,7 +3260,10 @@ call q_ctrgrid(1,igrid)
 !
 !
 if(igrid==0) then
-  if(iq_screen>=1) write(iscreen,'(a)') 'Q_SEARCHGRID: grid accepted, read whole database'
+  if(iq_screen>=1) then
+    write(q_out,'(a)') 'Q_SEARCHGRID: grid accepted, read whole database'
+    call q_report(xnl_out_scr)
+  end if
 !
   call q_ctrgrid(2,igrid)
   !
@@ -3338,7 +3322,10 @@ do id = idepth+1,id_upper
     exit
   end if
 end do
-if(iq_prt>=1) write(luq_prt,*)
+if(iq_prt>=1) then
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+end if
 !------------------------------------------------------------------------------
 !
 !  determine nearest grid
@@ -3357,8 +3344,10 @@ else
 end if
 !
 if(iq_prt>=1) then
-  write(luq_prt,'(a,3f8.2)') 'Q_SEARCHGRID: d_lower d_target d_upper      :',d_lower,s_depth,d_upper
-  write(luq_prt,'(a,2f8.2)') 'Q_SEARCHGRID: r_lower r_upper               :',r_lower,r_upper
+  write(q_out,'(a,3f8.2)') 'Q_SEARCHGRID: d_lower d_target d_upper      :',d_lower,s_depth,d_upper
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,2f8.2)') 'Q_SEARCHGRID: r_lower r_upper               :',r_lower,r_upper
+  call q_report(xnl_out_prt)
 end if
 !------------------------------------------------------------------------------
 !  select nearest valid grid
@@ -3393,16 +3382,20 @@ call q_dscale(a,q_sig,q_a,nkq,naq,q_depth,q_grav,dfac2)
 q_scale = dfac1/dfac2
 !
 if(iq_prt>=1) then
-  write(luq_prt,'(a,2f8.4)') 'Q_SEARCHGRID: target and nearest scale factors:',dfac1,dfac2
-  write(luq_prt,'(a,f8.4)')  'Q_SEARCHGRID: compound scale factor           :',q_scale
+  write(q_out,'(a,2f8.4)') 'Q_SEARCHGRID: target and nearest scale factors:',dfac1,dfac2
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f8.4)')  'Q_SEARCHGRID: compound scale factor           :',q_scale
+  call q_report(xnl_out_prt)
 end if
 !
 !  Read BQF for nearest valid water depth
 !
 call q_ctrgrid(2,igrid)
 if(iq_prt>=2) then
-  write(luq_prt,'(a,f12.2)') 'Q_SEARCHGRID: Q_CTRGRID called with depth:',q_depth
-  write(luq_prt,'(a,i4)') 'Q_SEARCHGRID: igrid of nearest grid operation:',igrid
+  write(q_out,'(a,f12.2)') 'Q_SEARCHGRID: Q_CTRGRID called with depth:',q_depth
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)') 'Q_SEARCHGRID: igrid of nearest grid operation:',igrid
+  call q_report(xnl_out_prt)
 end if
 !
 !  restore water depth
@@ -3475,6 +3468,9 @@ implicit none
 !     08/08/2002  Upgrade to release 4
 !     11/06/2003  Extra check on output to print or test file
 !     04/07/2025  Remove labelled statements
+!     02/12/2026  Trace output (IQ_TRACE) removed, as the S switch code
+!                 of the converted WW3 source terms; the module name of a
+!                 STACKNAME error only as additional line of the message
 !
 !  1. Purpose:
 !
@@ -3517,12 +3513,8 @@ character(len=*), intent(in) :: mod_name    ! module name
 character(len=1) mod_task       ! task to do
 integer mod_len                 ! length of mod_name
 !
-!!\A
-if(iq_trace > 0) then
-  if(iq_prt>0)  write(luq_prt,'(2a)') 'TRACE -> ',trim(mod_name)
-  if(iq_test>0) write(luq_tst,'(2a)') 'TRACE -> ',trim(mod_name)
-  if(iq_screen >= 2) write(iscreen,'(2a)') 'TRACE -> ',trim(mod_name)
-end if
+!  the trace output (IQ_TRACE) is removed (02/12/2026); the stack is kept
+!  for the trace of the messages in Q_ERROR
 !
 !  split MOD_NAME in two parts
 !
@@ -3549,7 +3541,6 @@ elseif(mod_task(1:1) == '-') then
   if(mod_name(2:mod_len) == cstack(iq_stack)) then
     iq_stack = iq_stack - 1
   else
-    write(luq_err,'(a)') 'Module name:',mod_name
     call q_error('e','STACKNAME',' ')
     call q_message_line('Module name: '//trim(mod_name))
     return
@@ -3595,6 +3586,8 @@ implicit none
 !                 Parameter iq_space removed
 !     16/06/2003  Switch IQ_SYM added
 !     04/07/2025  Remove labelled statements
+!     02/12/2026  Output added to the status report (Q_REPORT); the lines
+!                 of IQ_TEST and IQ_TRACE removed with these settings
 !
 !  1. Purpose:
 !
@@ -3640,128 +3633,278 @@ call q_stack('+q_summary')
 !  to print file
 !
 if (iq_prt > 0) then
-  write(luq_prt,*)
-  write(luq_prt,'(a)') 'Summary of settings for QUAD computation'
-  write(luq_prt,'(a)') '------------------------------------------------'
-  write(luq_prt,'(a,i4)')     'Number of wave numbers          :',nkq
-  write(luq_prt,'(a,i4)')     'Number of directions            :',naq
-  write(luq_prt,'(a,f10.5)')  'Minimum frequency (Hz)          :',fqmin
-  write(luq_prt,'(a,f10.5)')  'Maximum frequency (Hz)          :',fqmax
-  write(luq_prt,'(a,f10.2)')  'Water depth (m)                 :',q_depth
-  write(luq_prt,'(a,i4)')     'Preferred number of locus points:',nlocus0
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') 'Summary of settings for QUAD computation'
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') '------------------------------------------------'
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)')     'Number of wave numbers          :',nkq
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)')     'Number of directions            :',naq
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f10.5)')  'Minimum frequency (Hz)          :',fqmin
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f10.5)')  'Maximum frequency (Hz)          :',fqmax
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f10.2)')  'Water depth (m)                 :',q_depth
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)')     'Preferred number of locus points:',nlocus0
+  call q_report(xnl_out_prt)
 !
-  write(luq_prt,*)
-  write(luq_prt,'(a,f10.3)') 'Gravitational acceleration:',q_grav
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,f10.3)') 'Gravitational acceleration:',q_grav
+  call q_report(xnl_out_prt)
 !  write(luq_prt,'(a,f10.3)') 'Density of water          :',q_rhow
 !  write(luq_prt,'(a,f10.2)') 'Power spectral tail E(f)  :',qf_tail
 !  write(luq_prt,'(a,f10.2)') 'Power spectral tail N(k)  :',qk_tail
 !
-  write(luq_prt,*)
-  if(iq_type==1) write(luq_prt,'(a)') 'IQUAD = 1: Deep water'
-  if(iq_type==2) write(luq_prt,'(a)') 'IQUAD = 2: Deep water & WAM depth scaling'
-  if(iq_type==3) write(luq_prt,'(a)') 'IQUAD = 3: Direct finite depth calculation'
-  write(luq_prt,*)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_type==1) then
+    write(q_out,'(a)') 'IQUAD = 1: Deep water'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_type==2) then
+    write(q_out,'(a)') 'IQUAD = 2: Deep water & WAM depth scaling'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_type==3) then
+    write(q_out,'(a)') 'IQUAD = 3: Direct finite depth calculation'
+    call q_report(xnl_out_prt)
+  end if
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
-  write(luq_prt,'(a,f5.2)') 'Step size in m of BQF coding:',q_dstep
-  write(luq_prt,*)
+  write(q_out,'(a,f5.2)') 'Step size in m of BQF coding:',q_dstep
+  call q_report(xnl_out_prt)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
-  if(iq_grid==1) write(luq_prt,'(a)') 'Symmetric sector grid'
-  if(iq_grid==2) write(luq_prt,'(a)') 'Non-symmetric sector grid'
-  if(iq_grid==3) write(luq_prt,'(a)') 'Non-symmetric full circle grid'
+  if(iq_grid==1) then
+    write(q_out,'(a)') 'Symmetric sector grid'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_grid==2) then
+    write(q_out,'(a)') 'Non-symmetric sector grid'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_grid==3) then
+    write(q_out,'(a)') 'Non-symmetric full circle grid'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_compact==0) write(luq_prt,'(a)') 'No compacting of data along locus'
-  if(iq_compact==1) write(luq_prt,'(a)') 'Compact data along locus by eliminating zero contributions'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_compact==0) then
+    write(q_out,'(a)') 'No compacting of data along locus'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_compact==1) then
+    write(q_out,'(a)') 'Compact data along locus by eliminating zero contributions'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_dscale==0) write(luq_prt,'(a)') 'No WAM depth scaling'
-  if(iq_dscale==1) write(luq_prt,'(a)') 'WAM depth scaling of transfer'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_dscale==0) then
+    write(q_out,'(a)') 'No WAM depth scaling'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_dscale==1) then
+    write(q_out,'(a)') 'WAM depth scaling of transfer'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_screen==0) write(luq_prt,'(a)') 'No output to screen'
-  if(iq_screen>=1) write(luq_prt,'(a)') 'Intermediate output to screen'
-  if(iq_screen>=2) write(luq_prt,'(a)') 'Intermediate output to screen + subroutine tracing'
-  write(luq_prt,*)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_screen==0) then
+    write(q_out,'(a)') 'No output to screen'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_screen>=1) then
+    write(q_out,'(a)') 'Intermediate output to screen'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_screen>=2) then
+    write(q_out,'(a)') 'Intermediate output to screen + subroutine tracing'
+    call q_report(xnl_out_prt)
+  end if
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
-  write(luq_prt,*)
-  if(iq_search==0) write(luq_prt,'(a)') 'No search is carried out for nearest QUAD grid'
-  if(iq_search==1) write(luq_prt,'(a)') 'A search is carried out for nearest QUAD grid'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_search==0) then
+    write(q_out,'(a)') 'No search is carried out for nearest QUAD grid'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_search==1) then
+    write(q_out,'(a)') 'A search is carried out for nearest QUAD grid'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_gauleg==0) write(luq_prt,'(a)')    'Rectangular integration'
-  if(iq_gauleg>0)  write(luq_prt,'(a,i4)') 'Gauss-Legendre integration with N=',iq_gauleg
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_gauleg==0) then
+    write(q_out,'(a)')    'Rectangular integration'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_gauleg>0) then
+    write(q_out,'(a,i4)') 'Gauss-Legendre integration with N=',iq_gauleg
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_cple==1) write(luq_prt,'(a)') 'Deep water coupling coefficient of Webb'
-  if(iq_cple==2) write(luq_prt,'(a)') 'Finite depth coupling coefficient of H&H'
-  if(iq_cple==3) write(luq_prt,'(a)') 'Finite depth coupling coefficient of Gorman'
-  if(iq_cple==4) write(luq_prt,'(a)') 'Deep water coefficient of Zakharov'
-  if(iq_cple==5) write(luq_prt,'(a)') 'Finite depth coefficient of Zakharov'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_cple==1) then
+    write(q_out,'(a)') 'Deep water coupling coefficient of Webb'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_cple==2) then
+    write(q_out,'(a)') 'Finite depth coupling coefficient of H&H'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_cple==3) then
+    write(q_out,'(a)') 'Finite depth coupling coefficient of Gorman'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_cple==4) then
+    write(q_out,'(a)') 'Deep water coefficient of Zakharov'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_cple==5) then
+    write(q_out,'(a)') 'Finite depth coefficient of Zakharov'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_disp==1) write(luq_prt,'(a)') 'Deep water dispersion relation'
-  if(iq_disp==2) write(luq_prt,'(a)') 'Finite depth linear dispersion relation'
-  if(iq_disp==3) write(luq_prt,'(a)') 'Non linear finite depth dispersion'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_disp==1) then
+    write(q_out,'(a)') 'Deep water dispersion relation'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_disp==2) then
+    write(q_out,'(a)') 'Finite depth linear dispersion relation'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_disp==3) then
+    write(q_out,'(a)') 'Non linear finite depth dispersion'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_filt==0) write(luq_prt,'(a)') 'Filtering of quadruplets off'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_filt==0) then
+    write(q_out,'(a)') 'Filtering of quadruplets off'
+    call q_report(xnl_out_prt)
+  end if
   if(iq_filt==1) then
-     write(luq_prt,'(a)') 'Filtering of quadruplets on'
-     write(luq_prt,*)
-     write(luq_prt,'(a,f8.2)')  'Maximum ratio of k1 and k3        :',qf_krat
-     write(luq_prt,'(a,f8.2)')  'Maximum directional difference    :',qf_dmax
-     write(luq_prt,'(a,e12.3)') 'Fraction of maximum energy density:',qf_frac
+     write(q_out,'(a)') 'Filtering of quadruplets on'
+     call q_report(xnl_out_prt)
+     write(q_out,*)
+     call q_report(xnl_out_prt)
+     write(q_out,'(a,f8.2)')  'Maximum ratio of k1 and k3        :',qf_krat
+     call q_report(xnl_out_prt)
+     write(q_out,'(a,f8.2)')  'Maximum directional difference    :',qf_dmax
+     call q_report(xnl_out_prt)
+     write(q_out,'(a,e12.3)') 'Fraction of maximum energy density:',qf_frac
+     call q_report(xnl_out_prt)
   end if
 !
 !  write(luq_prt,*)
 !  if(iq_geom==0) write(luq_prt,'(a)') 'Only directional scaling of loci'
 !  if(iq_geom==1) write(luq_prt,'(a)') 'Geometric scaling of loci using R-T method'
 !
-  write(luq_prt,*)
-  if(iq_locus==1) write(luq_prt,'(a)') 'Compute locus with polar method with fixed k-step'
-  if(iq_locus==2) write(luq_prt,'(a)') 'Compute locus with polar method using adaptive k-step'
-  if(iq_locus==3) write(luq_prt,'(a)') 'Compute locus with polar method using geometric k-step'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_locus==1) then
+    write(q_out,'(a)') 'Compute locus with polar method with fixed k-step'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_locus==2) then
+    write(q_out,'(a)') 'Compute locus with polar method using adaptive k-step'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_locus==3) then
+    write(q_out,'(a)') 'Compute locus with polar method using geometric k-step'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_sym==0)  write(luq_prt,'(a)') 'Handling of symmetries disabled'
-  if(iq_sym==1)  write(luq_prt,'(a)') 'Handling of symmetries enabled'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_sym==0) then
+    write(q_out,'(a)') 'Handling of symmetries disabled'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_sym==1) then
+    write(q_out,'(a)') 'Handling of symmetries enabled'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_make==1) write(luq_prt,'(a)') 'Make quadruplet grid when necessary'
-  if(iq_make==2) write(luq_prt,'(a)') 'Always make quadruplet grid'
-  if(iq_make==3) write(luq_prt,'(a)') 'Stop after generation of quadruplet grid'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_make==1) then
+    write(q_out,'(a)') 'Make quadruplet grid when necessary'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_make==2) then
+    write(q_out,'(a)') 'Always make quadruplet grid'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_make==3) then
+    write(q_out,'(a)') 'Stop after generation of quadruplet grid'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  write(luq_prt,'(a)') 'Apply bi-linear interpotion to retrieve action density'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)') 'Apply bi-linear interpotion to retrieve action density'
+  call q_report(xnl_out_prt)
 !
-  write(luq_prt,*)
-  if(iq_lump==0) write(luq_prt,'(a)') 'Lumping of coefficients along locus disabled'
-  if(iq_lump>0)  write(luq_prt,'(a)') 'Lumping of coefficients along locus enabled'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_lump==0) then
+    write(q_out,'(a)') 'Lumping of coefficients along locus disabled'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_lump>0) then
+    write(q_out,'(a)') 'Lumping of coefficients along locus enabled'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_mod==0) write(luq_prt,'(a)') '?X? Spacing of point along locus as initially computed'
-  if(iq_mod==1) write(luq_prt,'(a)') 'Equidistant spacing of points along locus'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  if(iq_mod==0) then
+    write(q_out,'(a)') '?X? Spacing of point along locus as initially computed'
+    call q_report(xnl_out_prt)
+  end if
+  if(iq_mod==1) then
+    write(q_out,'(a)') 'Equidistant spacing of points along locus'
+    call q_report(xnl_out_prt)
+  end if
 !
-  write(luq_prt,*)
-  if(iq_trace==0) write(luq_prt,'(a)') 'Subroutine tracing disabled'
-  if(iq_trace>0)  write(luq_prt,'(a)') 'Subroutine tracing enabled'
 !
 !
 !
 !
-  write(luq_prt,*)
+  write(q_out,*)
+  call q_report(xnl_out_prt)
 !
 !  if(iq_disp==1 .and. iq_start==2) then
 !    write(luqprt,'(a)') 'Start point for locus according to Resio&Tracy'
 !  else
 !    write(luqprt,'(a)') 'Start point for locus equal to k3'
 !  end if
-  write(luq_prt,*)
-  write(luq_prt,'(a,i4)') 'Level of printed output        :',iq_prt
-  write(luq_prt,'(a,i4)') 'Level of logging output        :',iq_log
-  write(luq_prt,'(a,i4)') 'Level of test output           :',iq_test
-  write(luq_prt,'(a,i4)') 'Level of trace output          :',iq_trace
-  write(luq_prt,'(a)')   '----------------------------------------------'
+  write(q_out,*)
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)') 'Level of printed output        :',iq_prt
+  call q_report(xnl_out_prt)
+  write(q_out,'(a,i4)') 'Level of logging output        :',iq_log
+  call q_report(xnl_out_prt)
+  write(q_out,'(a)')   '----------------------------------------------'
+  call q_report(xnl_out_prt)
 end if
 !
 call q_stack('-q_summary')
@@ -3943,7 +4086,10 @@ end if
 !--------------------------------------------------------------------------
 !  generate basic grid of loci and store loci in memory and to datafile
 !--------------------------------------------------------------------------
-if(iq_screen >= 1) write(iscreen,'(a)') 'Q_XNL4V4: Checking interaction grid '
+if(iq_screen >= 1) then
+  write(q_out,'(a)') 'Q_XNL4V4: Checking interaction grid '
+  call q_report(xnl_out_scr)
+end if
 !
 if(iq_search==0 .or. iq_type/=3) then
   call q_init
@@ -4018,7 +4164,10 @@ if(icpp /= 0) then
   return
 end if
 !
-if(iq_screen>=2) write(iscreen,'(a)') 'Q_XNL4V4: Main computation ended'
+if(iq_screen>=2) then
+  write(q_out,'(a)') 'Q_XNL4V4: Main computation ended'
+  call q_report(xnl_out_scr)
+end if
 !
 call q_stack('-q_xnl4v4')
 !

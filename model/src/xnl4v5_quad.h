@@ -11,21 +11,22 @@
  * ma)), the number of points on the locus, and for each point the grid
  * indices and bilinear weights of k2 and k4 and the factor Z (dimensions (mk,
  * ma, nl)). They are computed by xnl4v5_grid.cpp, read and written in the
- * BQF files, and used by the kernel (xnl4v5_kernel.cpp).
+ * grid files quadNNNNN_bqf.nc (xnl4v5_io.cpp, formerly the BQF files), and
+ * used by the kernel (xnl4v5_kernel.cpp).
  *
  * The arrays are owned by C++ (QuadStorage). The storage replaces the
  * allocation in Q_ALLOCATE of mod_xnl4v5.f90 (translated from the Xnl library
  * by G. Ph. van Vledder). The Fortran code accesses the arrays through
- * pointers (C_F_POINTER) as long as it still reads and writes the BQF files
- * and calls the kernel and grid computation. The library has a single
- * storage (quad_storage), as the Xnl library keeps its state in a Fortran
- * module; it becomes part of an Xnl instance with the C++ driver.
+ * pointers (C_F_POINTER) as long as it still controls the grid files
+ * (Q_CTRGRID, Q_SEARCHGRID) and calls the kernel and grid computation. The
+ * library has a single storage (quad_storage), as the Xnl library keeps its
+ * state in a Fortran module; it becomes part of an Xnl instance with the C++
+ * driver.
  *
  * Changes from the Fortran code: the arrays are initialized at allocation
  * (QUAD_NLOC to -1, all other values to zero), instead of being undefined.
  * The grid computation sets the same values before it fills the arrays, and
- * reading a BQF file overwrites all values, so that the results do not
- * change.
+ * reading a grid file sets all values, so that the results do not change.
  *
  * Attribution: the dimensions follow Q_ALLOCATE of the original Xnl library
  * (GurboQuad version 5.03), 1999-2003, Gerbrant Ph. van Vledder, ALKYON

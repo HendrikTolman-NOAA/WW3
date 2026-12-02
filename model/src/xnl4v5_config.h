@@ -22,12 +22,13 @@
  *   in Fortran (list-directed READ), since file input and output are kept
  *   outside of the computational code.
  * - The check of the settings (Q_CHKCONFIG, check_config). The messages are
- *   returned, and written to the error file by Q_ERROR in Fortran as before.
+ *   returned, and added to the status report (xnl4v5_report.h) by Q_ERROR
+ *   in Fortran.
  * - The number of points on a locus in the QUAD arrays (KLOCUS, XNL_INIT,
  *   compute_klocus).
- * The summary of the settings (Q_SUMMARY), the error and stack
- * administration (Q_ERROR, Q_STACK) and all file output remain in Fortran,
- * until the design of the logging for WAVEWATCH IV.
+ * The summary of the settings (Q_SUMMARY) and the error and stack
+ * administration (Q_ERROR, Q_STACK) remain in Fortran until the C++ driver;
+ * their output is added to the status report (xnl4v5_report.h).
  *
  * Changes from the Fortran code:
  * - The settings IQ_INTEG, IQ_INTERP, IQ_T13, IQ_TRF and IQ_XDIA, which were
@@ -35,6 +36,10 @@
  *   INTERP, T13, TRANSF, XDIA) and checks. These keys are now ignored as
  *   unknown keys. IQ_INTERP was always 1 (bi-linear interpolation, the only
  *   method of the kernel). The value 1 is kept in the header of the BQF files.
+ * - The settings IQ_TEST and IQ_TRACE are removed with their keys (TEST,
+ *   TRACE), their check and their output (test file xnl4v5.tst, trace of the
+ *   routines), as the S and T switch code of the converted WAVEWATCH III
+ *   source terms. These keys are now ignored as unknown keys.
  * - Bug fixed: the check of IQ_INTEG tested IQ_MAKE > 3 instead of
  *   IQ_INTEG > 3, so that an invalid IQ_MAKE above 3 gave an extra error
  *   "Invalid value for iq_integ". This check is removed with IQ_INTEG.
@@ -54,8 +59,8 @@
  *   (NDEPTH depths, geometric from 640 m to 10 m). Together with the key
  *   DEPTH, which has no effect, the user cannot set the depths of the
  *   interaction grids. To be addressed in WAVEWATCH IV.
- * - The keys TEST, TRACE and SCREEN no longer produce output inside the
- *   computations that were translated to C++.
+ * - The key SCREEN no longer produces output inside the computations that
+ *   were translated to C++.
  * - Unknown keys are ignored without a message. GEOM = 1 is changed to 0
  *   (geometric scaling is disabled), with a message only for screen or print
  *   output.
@@ -92,7 +97,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_SETCONFIG, Q_CHKCONFIG and part of XNL_INIT),
  * as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 #ifndef XNL4V5_CONFIG_H
@@ -132,8 +137,6 @@ struct XnlConfig {
   int iq_log;     ///< Level of logging output (LOGGING).
   int iq_prt;     ///< Level of print output (PRINT).
   int iq_screen;  ///< Level of screen output (SCREEN).
-  int iq_test;    ///< Level of test output (TEST).
-  int iq_trace;   ///< Level of trace output (TRACE).
   int nkq;        ///< Number of wavenumbers (NKQ).
   int naq;        ///< Number of directions (NAQ).
   int klocus;     ///< Current value of KLOCUS (used in the check).
@@ -154,7 +157,7 @@ struct XnlConfig {
  * @details Standard-layout structure that matches the BIND(C) derived type
  * XNL_CONFIG_MESSAGE in mod_xnl4v5.f90. Texts are blank-padded, as Fortran
  * character variables. The message is reported with Q_ERROR('e', name,
- * text), followed by an extra line in the error file for extra_kind 1
+ * text), followed by an additional line of the message for extra_kind 1
  * (format (1x,a,2i4) with extra and the num_values values) and 2 (format (a)
  * with extra).
  */

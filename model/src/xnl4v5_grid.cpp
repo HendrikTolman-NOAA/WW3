@@ -64,7 +64,7 @@
  * Z_INTP1, Z_POLYAREA, Y_GAULEG), as included in WAVEWATCH III (WW3) for the
  * NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 // Local
@@ -1625,9 +1625,9 @@ void lump_locus(GridContext &context, const LocusSpacing &spacing,
  * @brief Redistribution of the points along the locus (Q_MODIFY with IQ_MOD
  * = 1).
  * @details Kept as in the WW3 code (please review): for the straight locus
- * (|q| < 1e-5), the interpolation errors are not checked (the Fortran code
- * writes them to the error file without an error; this message is not
- * reproduced).
+ * (|q| < 1e-5), the interpolation errors are not checked (the original
+ * Fortran code wrote them to the error file without an error; this message
+ * is not reproduced).
  * @param[in,out] context Context with the raw locus; the modified locus and
  * NLOCUS are set.
  * @return kSuccess or kInterpolation.

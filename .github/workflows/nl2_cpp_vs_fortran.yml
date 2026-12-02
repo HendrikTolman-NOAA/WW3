@@ -25,10 +25,12 @@ on:
       - 'model/src/xnl4v5_config.h'
       - 'model/src/xnl4v5_init.cpp'
       - 'model/src/xnl4v5_init.h'
-      - 'model/src/xnl4v5_messages.cpp'
-      - 'model/src/xnl4v5_messages.h'
+      - 'model/src/xnl4v5_report.cpp'
+      - 'model/src/xnl4v5_report.h'
       - 'model/src/xnl4v5_quad.cpp'
       - 'model/src/xnl4v5_quad.h'
+      - 'model/src/xnl4v5_io.cpp'
+      - 'model/src/xnl4v5_io.h'
       - 'model/src/w3snl2md.F90'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
@@ -48,10 +50,12 @@ on:
       - 'model/src/xnl4v5_config.h'
       - 'model/src/xnl4v5_init.cpp'
       - 'model/src/xnl4v5_init.h'
-      - 'model/src/xnl4v5_messages.cpp'
-      - 'model/src/xnl4v5_messages.h'
+      - 'model/src/xnl4v5_report.cpp'
+      - 'model/src/xnl4v5_report.h'
       - 'model/src/xnl4v5_quad.cpp'
       - 'model/src/xnl4v5_quad.h'
+      - 'model/src/xnl4v5_io.cpp'
+      - 'model/src/xnl4v5_io.h'
       - 'model/src/w3snl2md.F90'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl2_cpp_vs_fortran.yml'
@@ -224,12 +228,11 @@ jobs:
           ./bin/test.comp $tst work_${sw} work_${sw}_ftn | tee comp_all.txt
           # Build products (build/, exe/) always differ between the two builds
           # (different source paths and mod_xnl4v5.f90), so only model output is checked.
-          # The interaction grid files (*.bqf) are excluded: in the Fortran
-          # reference, the QUAD arrays are allocated without initialization and
-          # only filled up to QUAD_NLOC points per locus, so the unused slots
-          # hold leftover memory that differs between builds (the C++ code sets
-          # them to zero). These slots are never read.
-          grep -vE "(^|Warning: )(build|exe)/|\.bqf " comp_all.txt > comp.txt || true
+          # The interaction grid files are excluded: the C++ code writes NetCDF
+          # files (quadNNNNN_bqf.nc), the Fortran reference binary files
+          # (quadNNNNN.bqf). The model output is compared; the grid files are
+          # checked by the library-level tests.
+          grep -vE "(^|Warning: )(build|exe)/|(\.bqf|_bqf\.nc) " comp_all.txt > comp.txt || true
           nsame=$(grep -c " is identical" comp.txt || true)
           ndiff=$(grep -c " is different" comp.txt || true)
           echo "Identical model output files: $nsame, different: $ndiff"

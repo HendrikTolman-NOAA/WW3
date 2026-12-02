@@ -64,6 +64,8 @@ module m_xnldata
 !                 02/12/2026  QUAD arrays owned by C++ (xnl4v5_quad.cpp), module
 !                             arrays are contiguous pointers (BIND(C) type
 !                             XNL_QUAD_POINTERS)
+!                 02/12/2026  Bug fixed in Q_SEARCHGRID: undefined depth and scale
+!                             factor for the grid of the target depth
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char, c_ptr, &
 &   c_f_pointer
@@ -3185,7 +3187,8 @@ implicit none
 !     09/09/2003  factor ID_FACMAX introduced and extra test output created
 !                 Input water depth saved for output
 !     04/07/2025  Remove labelled statements
-!     02/12/2026  Possible bug documented: undefined depth (see Remarks)
+!     02/12/2026  Bug fixed: undefined depth and scale factor for the grid of
+!                 the target depth (see Remarks)
 !
 !  1. Purpose:
 !
@@ -3219,16 +3222,18 @@ integer, intent(out) :: igrid  !  status of grid checking
 !
 !  7. Remarks
 !
-!     Possible bug (tested 02/12/2026): if a grid exists for the requested
-!     depth (first test), Q_DEPTH is "restored" with S_DEPTH before S_DEPTH
-!     is set, so that the depth passed to the kernel is undefined (a value
-!     left on the stack). In tests with SEARCH = 1, the transfer was wrong
-!     or zero for these depths, depending on the compiler and optimization,
-!     in the original Fortran code and the C++ version alike. Also, Q_SCALE
-!     is not set in this case and keeps the value of the previous call.
-!     With S_DEPTH = DEPTH set first (test only), the Fortran and C++ results
-!     are bitwise identical at -O1 and -O3. SEARCH = 1 can only be set in the
-!     configuration file xnl4v5.cfg; WW3 does not use it by default.
+!     Bug fixed (02/12/2026): if a grid exists for the requested depth
+!     (first test), Q_DEPTH was "restored" with S_DEPTH before S_DEPTH was
+!     set, so that the depth passed to the kernel was undefined (a value
+!     left on the stack), and Q_SCALE kept the value of the previous call.
+!     In tests with SEARCH = 1, the transfer was wrong or zero for these
+!     depths, depending on the compiler and optimization. S_DEPTH is now set
+!     first, and Q_SCALE = 1 for the grid of the target depth.
+!     Because the original code used an undefined value, results with
+!     SEARCH = 1 are not bitwise identical to those of the original Fortran
+!     code for these depths (with the same fix applied to the original code,
+!     they are). Results without SEARCH (the WW3 default; SEARCH = 1 can only
+!     be set in xnl4v5.cfg) are not affected.
 !
 !
 !  8. Structure
@@ -3258,6 +3263,11 @@ call q_stack('+q_searchgrid')
 !
 eps = 0.0001
 !
+!  bug fixed (02/12/2026): save the target depth before the first test, it
+!  is used below to restore Q_DEPTH (was undefined, see Remarks)
+!
+s_depth = depth
+!
 !------------------------------------------------------------------------------
 !  check if a depth exists for current grid
 !------------------------------------------------------------------------------
@@ -3273,10 +3283,11 @@ if(igrid==0) then
 !
   call q_ctrgrid(2,igrid)
   !
-  !  restore water depth
-  !  possible bug (tested 02/12/2026): S_DEPTH is not yet set here (it is set
-  !  below), so that Q_DEPTH is undefined for the kernel (see Remarks)
+  !  restore water depth (S_DEPTH is set above, bug fixed 02/12/2026), and
+  !  no scaling for the grid of the target depth (bug fixed 02/12/2026,
+  !  Q_SCALE kept the value of the previous call)
   q_depth = s_depth
+  q_scale = 1.
   call q_stack('-q_searchgrid')
   return
 end if

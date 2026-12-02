@@ -1823,6 +1823,9 @@ implicit none
 !     04/07/2025  Remove labelled statements
 !     01/12/2026  Possible bugs in the check of an existing BQF file documented
 !                 (see Remarks), including the crash after a READBQF warning
+!     02/12/2026  Grid files in NetCDF-4 (quadNNNNN_bqf.nc), checked and read
+!                 in C++ (xnl4v5_io.cpp) with a check of all grid settings;
+!                 the possible bugs of 01/12/2026 are fixed (see Remarks)
 !
 !  1. Purpose:
 !
@@ -1847,6 +1850,9 @@ integer, intent(out) :: igrid
 !     Q_STACK
 !     Q_ERROR
 !     Q_MAKEGRID
+!     XNL_GRID_HEADER_GET
+!     xnl_grid_file_check_cpp (C++, xnl4v5_io.cpp)
+!     xnl_grid_file_read_cpp  (C++, xnl4v5_io.cpp)
 !
 !  7. Remarks
 !
@@ -1858,57 +1864,53 @@ integer, intent(out) :: igrid
 !     The maximum number of points on the locus, as stored in the BQF file
 !     is read from the header and stored in the variable NLOCUS
 !
-!     Possible bugs in the check of an existing BQF file (kept as in WW3,
-!     documented 01/12/2026, not tested):
-!     - The header (Q_HEADER) contains NAQ, NKQ, NLOCUS0, IQ_GRID, IQ_GEOM,
-!       IQ_DISP, IQ_CPLE, IQ_LOCUS and IQ_INTERP only. The other settings
-!       that change the grid are not checked: IQ_LUMP, IQ_GAULEG, IQ_MOD,
-!       IQ_COMPACT, IQ_SYM, the spectral tail (QK_TAIL, from PFTAIL in
-!       XNL_INIT, used in the tail factors of QUAD_ZZ) and the gravity
-!       (Q_GRAV). After a change of these settings, an existing BQF file
-!       with the same name is reused.
-!     - If such a change also changes the size of the QUAD arrays (KLOCUS,
-!       with IQ_LUMP or IQ_GAULEG), the arrays are read without a check of
-!       IOSTAT, so that a read error stops the program, and a too large
-!       record is read only in part.
-!     - The radian frequencies are compared with an absolute tolerance of
-!       0.01 rad/s, so that grids with nearly equal frequencies are not
-!       distinguished.
-!     - Possible bug (tested 01/12/2026): if the header of an existing BQF
-!       file cannot be read (READBQF warning), the file is deleted with
-!       Z_FILEIO, which sets LUQ_BQF to -1 (IUFIND = 1), and the file is
-!       then closed again with CLOSE(LUQ_BQF). This crashes the program
-!       (segmentation fault with gfortran), so that a corrupt BQF file is
-!       not regenerated as intended. Also in the original Fortran code.
-!     - Q_MAKEGRID writes IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
-!       is read here as IZ_CPLE. The values are not used (IQ_GEOM, IQ_DISP
-!       and IQ_CPLE are checked through the header).
+!     Since 02/12/2026 the grid file is a NetCDF-4 file quadNNNNN_bqf.nc,
+!     written by Q_MAKEGRID and checked and read in C++ (xnl4v5_io.cpp).
+!     Old (unformatted) BQF files are not read and not removed. The status
+!     of the file (ISTAT) is 0 valid, 1 missing, 2 settings differ,
+!     3 unreadable, 4 NetCDF not available. With status 3 a READBQF
+!     warning is given and the grid is generated again; with status 4 a
+!     NONETCDF warning is given and the grid is generated in memory only.
+!
+!     Possible bugs of the check of the old BQF file, documented 01/12/2026,
+!     fixed 02/12/2026 by the NetCDF grid file (the fixes do not change the
+!     results for a valid file):
+!     - The header (Q_HEADER) contained NAQ, NKQ, NLOCUS0, IQ_GRID, IQ_GEOM,
+!       IQ_DISP, IQ_CPLE, IQ_LOCUS and IQ_INTERP only, so that a file made
+!       with other values of IQ_LUMP, IQ_GAULEG, IQ_MOD, IQ_COMPACT, IQ_SYM,
+!       QK_TAIL or Q_GRAV was reused. Fixed: all settings that change the
+!       grid are stored as attributes and checked (integers exactly,
+!       Q_GRAV and QK_TAIL bitwise).
+!     - The QUAD arrays were read without a check of IOSTAT, so that a read
+!       error stopped the program, and a too large record was read only in
+!       part. Fixed: all NetCDF calls and the sizes of the variables are
+!       checked; an error gives status 3.
+!     - The radian frequencies were compared with an absolute tolerance of
+!       0.01 rad/s. Fixed: relative tolerance of 1.E-5; the directions are
+!       compared within 0.01 degrees and the depth (IQ_DISP>1) within 0.09 m.
+!     - After a READBQF warning the file was deleted with Z_FILEIO, which
+!       set LUQ_BQF to -1, and then closed again with CLOSE(LUQ_BQF), which
+!       crashed the program (segmentation fault with gfortran). Fixed: no
+!       Fortran units are used; an unreadable file is replaced by a new
+!       file (written to a temporary file and renamed).
+!     - Q_MAKEGRID wrote IQ_GEOM, IQ_DISP, IQ_GEOM, while the third value
+!       was read as IZ_CPLE. Fixed: IQ_CPLE is stored as an attribute.
 !
 !  8. Structure
 !
-!     Make header of grid file
+!     Make header of grid file (settings of the grid)
 !     Construct name of grid file
-!     Check existence of grid file
-!     if grid file exists
-!       read header
-!       check header
-!       read first data block
-!       check first data block
-!       - directions
-!       - wave numbers
-!       - depth
-!       set status of grid file
-!     else
-!       set status of grid file
-!     end if
+!     Check grid file in C++ (existence, settings, directions,
+!       radian frequencies, depth)
+!     set status of grid file
 !
 !     set status of generating/reading grid file
 !
 !     if make new grid
 !       compute grid parameters
-!       write grid parameters to file
+!       write grid file (C++)
 !     else
-!       read grid parameters from file
+!       read grid parameters from file (C++)
 !     end if
 !
 !

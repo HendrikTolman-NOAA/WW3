@@ -43,10 +43,20 @@
  * file is written again. Files are written to a temporary name and renamed,
  * so that an interrupted write does not leave a corrupt file.
  *
- * Changes from the Fortran code: the file format, the complete check of the
- * settings, the relative tolerance of the frequencies, and the handling of
- * unreadable files (previously a crash, see Q_CTRGRID). These change when an
- * existing file is reused, but not the computed grid or the transfer.
+ * Changes from the Fortran code: the file format, and fixes of the possible
+ * bugs of the BQF check documented in Q_CTRGRID:
+ * - the header did not contain iq_lump, iq_gauleg, iq_mod, iq_compact,
+ *   iq_sym, qk_tail and q_grav, so that a file made with other values was
+ *   reused (fixed: all settings are checked);
+ * - the QUAD arrays were read without a check of IOSTAT (fixed: all NetCDF
+ *   calls and the sizes of the variables are checked);
+ * - the radian frequencies were compared with an absolute tolerance of 0.01
+ *   rad/s (fixed: relative tolerance of 1e-5);
+ * - an unreadable file crashed the program after the READBQF warning (fixed:
+ *   the file is replaced by a newly computed grid);
+ * - IQ_GEOM was written where IZ_CPLE was read (fixed: iq_cple is stored).
+ * These fixes change when an existing file is reused, but not the computed
+ * grid or the transfer for a valid file.
  *
  * Without NetCDF (CMake option NETCDF off, macro XNL4V5_HAVE_NETCDF not
  * defined), the functions return kNoNetcdf, and the grid is computed for

@@ -78,6 +78,10 @@ module m_xnldata
 !                             LUQ_PRT, LUQ_TRF, LUQ_TST, LUQ_TXT, LUQ_T13,
 !                             ISCREEN and QF_ERROR removed; buffer Q_OUT and
 !                             channels XNL_OUT_* added
+!                 02/12/2026  Settings IQ_TEST and IQ_TRACE removed, with their
+!                             output (trace of the routines in Q_STACK, test
+!                             output, xnl4v5.tst), as the S and T switch code
+!                             of the converted WW3 source terms
 !------------------------------------------------------------------------------------
 use, intrinsic :: iso_c_binding, only: c_int, c_float, c_char, c_ptr, &
 &   c_f_pointer
@@ -99,8 +103,7 @@ integer luq_cfg  !< user defined configuration
 !
 integer, parameter :: xnl_out_log = 1  !< logging (former xnl4v5.log)
 integer, parameter :: xnl_out_prt = 2  !< print output (former xnl4v5.prt)
-integer, parameter :: xnl_out_tst = 3  !< test output (former xnl4v5.tst)
-integer, parameter :: xnl_out_scr = 4  !< screen output (former unit 6)
+integer, parameter :: xnl_out_scr = 3  !< screen output (former unit 6)
 integer, parameter :: mq_out = 40      !< maximum number of lines of a write
 character(len=256) :: q_out(mq_out) = achar(0) !< lines of a write, unused
                                        !< lines start with ACHAR(0)
@@ -196,15 +199,8 @@ integer iq_sym    !< switch to activate use of symmetry reduction
                   !<  == 0, no symmetries are used
                   !<  == 1, symmetry activated (default)
 !
-integer iq_test   !<  test level, output is directed to unit luqtst
-                  !<  == 0, no test output
-                  !<  == 1, output of basic I/O
-                  !<  == 2, extensive test output
-!
-integer iq_trace  !<  trace option
-                  !<  == 0, no trace of subroutine calls
-                  !<  > 0,  maximum number of traces per subroutine
-                  !<  < 0,  as for >0 but now output is send to the screen
+!  IQ_TEST (test level) and IQ_TRACE (trace of the subroutine calls) are
+!  removed (02/12/2026), with their output
 !
 !---------------------------------------------------------------------------------------
 !
@@ -537,7 +533,7 @@ type, bind(c) :: xnl_config
   integer(c_int) :: nlocus0, id_facmax, iq_filt, iq_gauleg, iq_locus,       &
 &   iq_lump, iq_make, iq_mod, iq_compact, iq_search, iq_sym, iq_geom,       &
 &   iq_dscale, iq_disp, iq_cple, iq_grid, iq_log, iq_prt, iq_screen,        &
-&   iq_test, iq_trace, nkq, naq, klocus
+&   nkq, naq, klocus
   real(c_float) :: qf_krat, qf_dmax, qf_frac, q_sector, q_depth, q_dstep,   &
 &   fqmin, fqmax, qf_tail
 end type xnl_config
@@ -648,8 +644,7 @@ config%iq_sym = iq_sym;         config%iq_geom = iq_geom
 config%iq_dscale = iq_dscale;   config%iq_disp = iq_disp
 config%iq_cple = iq_cple;       config%iq_grid = iq_grid
 config%iq_log = iq_log;         config%iq_prt = iq_prt
-config%iq_screen = iq_screen;   config%iq_test = iq_test
-config%iq_trace = iq_trace;     config%nkq = nkq
+config%iq_screen = iq_screen;   config%nkq = nkq
 config%naq = naq;               config%klocus = klocus
 config%qf_krat = qf_krat;       config%qf_dmax = qf_dmax
 config%qf_frac = qf_frac;       config%q_sector = q_sector
@@ -677,8 +672,7 @@ iq_sym = config%iq_sym;         iq_geom = config%iq_geom
 iq_dscale = config%iq_dscale;   iq_disp = config%iq_disp
 iq_cple = config%iq_cple;       iq_grid = config%iq_grid
 iq_log = config%iq_log;         iq_prt = config%iq_prt
-iq_screen = config%iq_screen;   iq_test = config%iq_test
-iq_trace = config%iq_trace;     nkq = config%nkq
+iq_screen = config%iq_screen;   nkq = config%nkq
 naq = config%naq;               klocus = config%klocus
 qf_krat = config%qf_krat;       qf_dmax = config%qf_dmax
 qf_frac = config%qf_frac;       q_sector = config%q_sector
@@ -770,9 +764,9 @@ end function xnl_output_count
 !> @brief Get an output line of the status report.
 !>
 !> @param[in]  index   Index of the line (1 to XNL_OUTPUT_COUNT()).
-!> @param[out] channel Channel: XNL_OUT_LOG, XNL_OUT_PRT, XNL_OUT_TST or
-!>                     XNL_OUT_SCR (the former files xnl4v5.log, xnl4v5.prt,
-!>                     xnl4v5.tst and the screen).
+!> @param[out] channel Channel: XNL_OUT_LOG, XNL_OUT_PRT or XNL_OUT_SCR
+!>                     (the former files xnl4v5.log, xnl4v5.prt and the
+!>                     screen).
 !> @param[out] line    The line.
 !>
 !> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
@@ -850,8 +844,7 @@ end subroutine q_message_line
 !>  (one per record) are added to the report, without trailing blanks, and
 !>  reset to ACHAR(0) for the next write.
 !>
-!> @param[in] channel Channel (XNL_OUT_LOG, XNL_OUT_PRT, XNL_OUT_TST or
-!>                    XNL_OUT_SCR).
+!> @param[in] channel Channel (XNL_OUT_LOG, XNL_OUT_PRT or XNL_OUT_SCR).
 !>
 !> @author Hendrik L. Tolman, Aldgisl (AI persona) @date 02-Dec-2026
 !>
@@ -1042,8 +1035,6 @@ q_grav    = x_grav        ! gravitational acceleration
 qf_tail   = pftail        ! Power of parametric spectral tail
 iq_type   = iquad         ! Type of method to compute transfer
 iq_prt    = 0             ! Print output on (print lines of the report)
-iq_test   = 0             ! test level
-iq_trace  = 0             ! level of subroutine trace
 iq_log    = 0             ! Set logging of q_routines off
 iq_grid   = iqgrid        ! Grid type for computation of nonlinear transfer
 iq_screen = 0             ! enable output to screen
@@ -2726,6 +2717,8 @@ implicit none
 !     02/12/2026  Grid file written in NetCDF-4 (quadNNNNN_bqf.nc) by C++
 !                 (xnl4v5_io.cpp), replacing the BQF file; a write error is a
 !                 warning (WRITEBQF), the grid in memory is used
+!     02/12/2026  Output added to the status report (Q_REPORT); the test
+!                 output of LASTQUADFILE (IQ_TEST) removed
 !
 !  1. Purpose:
 !
@@ -2905,10 +2898,6 @@ if (.not. failed) then
   lwrite = .true.
   lastquadfile = bqname
   !
-  if(iq_screen >= 1 .and. iq_test>=1) then
-    write(q_out,'(2a)') 'q_makegrid: LASTQUADFILE: ',lastquadfile
-    call q_report(xnl_out_scr)
-  end if
 end if
 !
 if(.not. lwrite) then
@@ -3479,9 +3468,9 @@ implicit none
 !     08/08/2002  Upgrade to release 4
 !     11/06/2003  Extra check on output to print or test file
 !     04/07/2025  Remove labelled statements
-!     02/12/2026  Trace added to the status report (Q_REPORT); the module
-!                 name of a STACKNAME error only as additional line of the
-!                 message
+!     02/12/2026  Trace output (IQ_TRACE) removed, as the S switch code
+!                 of the converted WW3 source terms; the module name of a
+!                 STACKNAME error only as additional line of the message
 !
 !  1. Purpose:
 !
@@ -3524,21 +3513,8 @@ character(len=*), intent(in) :: mod_name    ! module name
 character(len=1) mod_task       ! task to do
 integer mod_len                 ! length of mod_name
 !
-!!\A
-if(iq_trace > 0) then
-  if(iq_prt>0) then
-    write(q_out,'(2a)') 'TRACE -> ',trim(mod_name)
-    call q_report(xnl_out_prt)
-  end if
-  if(iq_test>0) then
-    write(q_out,'(2a)') 'TRACE -> ',trim(mod_name)
-    call q_report(xnl_out_tst)
-  end if
-  if(iq_screen >= 2) then
-    write(q_out,'(2a)') 'TRACE -> ',trim(mod_name)
-    call q_report(xnl_out_scr)
-  end if
-end if
+!  the trace output (IQ_TRACE) is removed (02/12/2026); the stack is kept
+!  for the trace of the messages in Q_ERROR
 !
 !  split MOD_NAME in two parts
 !
@@ -3610,6 +3586,8 @@ implicit none
 !                 Parameter iq_space removed
 !     16/06/2003  Switch IQ_SYM added
 !     04/07/2025  Remove labelled statements
+!     02/12/2026  Output added to the status report (Q_REPORT); the lines
+!                 of IQ_TEST and IQ_TRACE removed with these settings
 !
 !  1. Purpose:
 !
@@ -3907,16 +3885,6 @@ if (iq_prt > 0) then
     call q_report(xnl_out_prt)
   end if
 !
-  write(q_out,*)
-  call q_report(xnl_out_prt)
-  if(iq_trace==0) then
-    write(q_out,'(a)') 'Subroutine tracing disabled'
-    call q_report(xnl_out_prt)
-  end if
-  if(iq_trace>0) then
-    write(q_out,'(a)') 'Subroutine tracing enabled'
-    call q_report(xnl_out_prt)
-  end if
 !
 !
 !
@@ -3934,10 +3902,6 @@ if (iq_prt > 0) then
   write(q_out,'(a,i4)') 'Level of printed output        :',iq_prt
   call q_report(xnl_out_prt)
   write(q_out,'(a,i4)') 'Level of logging output        :',iq_log
-  call q_report(xnl_out_prt)
-  write(q_out,'(a,i4)') 'Level of test output           :',iq_test
-  call q_report(xnl_out_prt)
-  write(q_out,'(a,i4)') 'Level of trace output          :',iq_trace
   call q_report(xnl_out_prt)
   write(q_out,'(a)')   '----------------------------------------------'
   call q_report(xnl_out_prt)

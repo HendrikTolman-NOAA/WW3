@@ -387,7 +387,7 @@ void xnl_message_line_get_cpp(const int index, const int line_index,
 // --- xnl_output_add_cpp -----------------------------------------------------
 /**
  * @brief Adds an output line to the report (Q_REPORT).
- * @param channel 1 log, 2 print, 3 test, 4 screen (other values: print).
+ * @param channel 1 log, 2 print, 3 screen (other values: print).
  * @param line The line (not null-terminated, trailing blanks are removed).
  * @param line_length Length of line.
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
@@ -403,9 +403,6 @@ void xnl_output_add_cpp(const int channel, const char *const line,
     target = xnl4v5::Channel::kLog;
     break;
   case 3:
-    target = xnl4v5::Channel::kTest;
-    break;
-  case 4:
     target = xnl4v5::Channel::kScreen;
     break;
   default:
@@ -442,8 +439,8 @@ int xnl_output_count_cpp() noexcept {
  * @param index 1-based index of the line.
  * @param[out] line The line (blank for an invalid index).
  * @param line_length Length of the buffer line.
- * @return The channel of the line (1 log, 2 print, 3 test, 4 screen), 0 for
- * an invalid index.
+ * @return The channel of the line (1 log, 2 print, 3 screen), 0 for an
+ * invalid index.
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-02

@@ -14,21 +14,22 @@
  *   in mod_xnl4v5.f90), with its name, message, additional lines and the
  *   trace of the Xnl routines. These replace the error file xnl4v5.err.
  * - Output lines: the lines that the Xnl library wrote to its log file
- *   (xnl4v5.log), print file (xnl4v5.prt), test file (xnl4v5.tst) and the
- *   screen, each with its channel. The text is formatted as before; the
- *   switches LOGGING, PRINT, TEST, TRACE and SCREEN (xnl4v5.cfg) still
- *   select which lines are added.
+ *   (xnl4v5.log), print file (xnl4v5.prt) and the screen, each with its
+ *   channel. The text is formatted as before; the switches LOGGING, PRINT
+ *   and SCREEN (xnl4v5.cfg) still select which lines are added.
  *
  * In WAVEWATCH III, W3SNL2M (w3snl2md.F90) reads the report after XNL_INIT
  * (INSNL2) and XNL_MAIN (W3SNL2): it prints the messages to NDSE and stops
- * the model after an error, writes the log, print and test lines to the files
- * xnl4v5.log, xnl4v5.prt and xnl4v5.tst, and the screen lines to NDSO.
+ * the model after an error, writes the log and print lines to the files
+ * xnl4v5.log and xnl4v5.prt, and the screen lines to NDSO.
  *
  * Changes from the Fortran code: trailing blanks of the lines are removed;
  * the lines with the unit numbers of the files, the unconditional screen
  * output of terminating errors, and the explanation of errors from the file
  * xnl5_errors.txt (not distributed with WAVEWATCH III, so never used) are
- * removed.
+ * removed. The settings TEST and TRACE are removed with their output (the
+ * test file xnl4v5.tst and the trace of the routines), as the S and T switch
+ * code of the converted WAVEWATCH III source terms.
  *
  * The Xnl library is kept as a separate library (namespace xnl4v5, CMake
  * target xnl4v5_lib). The report is a single report of the library,
@@ -87,8 +88,7 @@ struct Message {
 enum class Channel : std::uint8_t {
   kLog = 1,    ///< Logging (former xnl4v5.log, switch LOGGING).
   kPrint = 2,  ///< Print output (former xnl4v5.prt, switch PRINT).
-  kTest = 3,   ///< Test output (former xnl4v5.tst, switches TEST, TRACE).
-  kScreen = 4, ///< Screen output (former unit 6, switch SCREEN).
+  kScreen = 3, ///< Screen output (former unit 6, switch SCREEN).
 };
 
 // --- OutputLine -------------------------------------------------------------
@@ -250,7 +250,7 @@ void xnl_message_line_get_cpp(int index, int line_index, char *line,
 
 /**
  * @brief Adds an output line to the report (Q_REPORT).
- * @param channel 1 log, 2 print, 3 test, 4 screen (other values: print).
+ * @param channel 1 log, 2 print, 3 screen (other values: print).
  * @param line The line (not null-terminated, trailing blanks are removed).
  * @param line_length Length of line.
  */
@@ -268,8 +268,8 @@ int xnl_output_count_cpp() noexcept;
  * @param index 1-based index of the line.
  * @param[out] line The line (blank for an invalid index).
  * @param line_length Length of the buffer line.
- * @return The channel of the line (1 log, 2 print, 3 test, 4 screen), 0 for
- * an invalid index.
+ * @return The channel of the line (1 log, 2 print, 3 screen), 0 for an
+ * invalid index.
  */
 int xnl_output_get_cpp(int index, char *line, int line_length) noexcept;
 

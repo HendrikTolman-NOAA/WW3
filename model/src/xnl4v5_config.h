@@ -36,6 +36,10 @@
  *   INTERP, T13, TRANSF, XDIA) and checks. These keys are now ignored as
  *   unknown keys. IQ_INTERP was always 1 (bi-linear interpolation, the only
  *   method of the kernel). The value 1 is kept in the header of the BQF files.
+ * - The settings IQ_TEST and IQ_TRACE are removed with their keys (TEST,
+ *   TRACE), their check and their output (test file xnl4v5.tst, trace of the
+ *   routines), as the S and T switch code of the converted WAVEWATCH III
+ *   source terms. These keys are now ignored as unknown keys.
  * - Bug fixed: the check of IQ_INTEG tested IQ_MAKE > 3 instead of
  *   IQ_INTEG > 3, so that an invalid IQ_MAKE above 3 gave an extra error
  *   "Invalid value for iq_integ". This check is removed with IQ_INTEG.
@@ -55,8 +59,8 @@
  *   (NDEPTH depths, geometric from 640 m to 10 m). Together with the key
  *   DEPTH, which has no effect, the user cannot set the depths of the
  *   interaction grids. To be addressed in WAVEWATCH IV.
- * - The keys TEST, TRACE and SCREEN no longer produce output inside the
- *   computations that were translated to C++.
+ * - The key SCREEN no longer produces output inside the computations that
+ *   were translated to C++.
  * - Unknown keys are ignored without a message. GEOM = 1 is changed to 0
  *   (geometric scaling is disabled), with a message only for screen or print
  *   output.
@@ -133,8 +137,6 @@ struct XnlConfig {
   int iq_log;     ///< Level of logging output (LOGGING).
   int iq_prt;     ///< Level of print output (PRINT).
   int iq_screen;  ///< Level of screen output (SCREEN).
-  int iq_test;    ///< Level of test output (TEST).
-  int iq_trace;   ///< Level of trace output (TRACE).
   int nkq;        ///< Number of wavenumbers (NKQ).
   int naq;        ///< Number of directions (NAQ).
   int klocus;     ///< Current value of KLOCUS (used in the check).

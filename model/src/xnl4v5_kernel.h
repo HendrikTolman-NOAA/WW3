@@ -50,6 +50,19 @@
  * A(sigma,theta), stored in the same order. Note that this is the transposed
  * order of the WW3 spectra.
  *
+ * Depth and scale factor with the grid search (SEARCH = 1): the depth
+ * (Q_DEPTH) and the scale factor (Q_SCALE) are set by Q_SEARCHGRID in
+ * mod_xnl4v5.f90. Bug fixed there on 2026-12-02: when a grid file existed
+ * for the target depth, the depth passed to the kernel was undefined (a
+ * value left on the stack) and the scale factor kept the value of the
+ * previous call; the transfer was wrong or zero for these depths, depending
+ * on the compiler and optimization. The depth is now the target depth and
+ * the scale factor 1. Because the original code used an undefined value,
+ * the results with SEARCH = 1 at these depths are no longer bitwise
+ * identical to those of the original Fortran code (they are with the same
+ * fix applied to it). Results without SEARCH (the WW3 default) are not
+ * affected.
+ *
  * Attribution: original Xnl library (GurboQuad version 5.03), 1999-2003,
  * Gerbrant Ph. van Vledder, ALKYON Hydraulic Consultancy & Research. No
  * separate copyright statement was included in the original source. The
@@ -75,7 +88,7 @@
  * (Z_CMPCG, Z_WNUMB), as included in WAVEWATCH III (WW3) for the NL2 source
  * term (w3snl2md.F90 by Hendrik L. Tolman and G. Ph. van Vledder).
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 
 #ifndef XNL4V5_KERNEL_H
@@ -149,7 +162,8 @@ struct KernelSettings {
   float filter_fraction;      ///< Fraction of the maximum density (QF_FRAC).
   float filter_max_direction; ///< Largest |theta1 - theta3| (QF_DMAX).
   float filter_max_k_ratio;   ///< Largest k ratio of k1 and k3 (QF_KRAT).
-  float grid_scale;           ///< Scale factor from the grid search (Q_SCALE).
+  float grid_scale;           ///< Scale factor of the grid search (Q_SCALE),
+                              ///< see the SEARCH note in the file description.
 };
 
 // --- KernelStatus -----------------------------------------------------------
@@ -170,7 +184,8 @@ enum class KernelStatus : std::uint8_t {
  * nk * na, aspec), see file description.
  * @param[in] radian_frequency Radian frequencies (size nk, sigma).
  * @param[in] num_directions Number of directions na (NAQ).
- * @param[in] depth Water depth used in the computation (Q_DEPTH).
+ * @param[in] depth Water depth used in the computation (Q_DEPTH; with
+ * SEARCH = 1 as set by Q_SEARCHGRID, see file description).
  * @param[in] gravity Acceleration of gravity (Q_GRAV).
  * @param[in] grid Wavenumber and direction grid.
  * @param[in] interactions Precomputed loci.
@@ -183,7 +198,7 @@ enum class KernelStatus : std::uint8_t {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 [[nodiscard]] KernelStatus compute_q_xnl4v4(
     std::span<const float> action_density,
@@ -210,7 +225,8 @@ extern "C" {
  * @param[in] naq Number of directions.
  * @param[in] q_depth Water depth used in the computation.
  * @param[in] q_grav Acceleration of gravity.
- * @param[in] q_scale Scale factor from the grid search.
+ * @param[in] q_scale Scale factor from the grid search (1 for the grid of
+ * the target depth since the bug fix of 2026-12-02, see file description).
  * @param[in] q_k Wavenumbers (size nkq).
  * @param[in] q_dk Wavenumber steps (size nkq).
  * @param[in] q_kpow Filter powers of the wavenumbers (size nkq).
@@ -253,7 +269,7 @@ extern "C" {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 int q_xnl4v4_cpp(const float *aspec, const float *sigma, int nkq, int naq,
                  float q_depth, float q_grav, float q_scale, const float *q_k,

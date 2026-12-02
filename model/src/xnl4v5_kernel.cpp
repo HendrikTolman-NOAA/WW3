@@ -64,7 +64,7 @@
  * (Z_CMPCG, Z_WNUMB), as included in WAVEWATCH III (WW3) for the NL2 source
  * term (w3snl2md.F90 by Hendrik L. Tolman and G. Ph. van Vledder).
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 
 // Local
@@ -789,7 +789,7 @@ bool is_computed(const KernelContext &context, const int ik1, const int ia1,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from Xnl Q_XNL4V4 by G. Ph. van Vledder.
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 void add_contribution(const KernelContext &context, const int ik1,
                       const int ia1, const int ik3, const int ia3,
@@ -798,6 +798,9 @@ void add_contribution(const KernelContext &context, const int ik1,
                       const std::span<float> diagonal) noexcept {
   const KernelSettings &settings = context.settings;
   const bool symmetry = settings.use_symmetry == 1;
+  // grid_scale: scale factor of the grid search (Q_SCALE); for the grid of
+  // the target depth, it kept the value of the previous call before the bug
+  // fix of 2026-12-02 in Q_SEARCHGRID (now 1, see xnl4v5_kernel.h)
   float t13 = t13_result.t13 * settings.grid_scale;
   float diag_k1 = t13_result.diag_k1 * settings.grid_scale;
   float diag_k3 = t13_result.diag_k3 * settings.grid_scale;
@@ -1013,9 +1016,13 @@ extern "C" {
  * @param[in] sigma Radian frequencies (size nkq).
  * @param[in] nkq Number of wavenumbers.
  * @param[in] naq Number of directions.
- * @param[in] q_depth Water depth used in the computation.
+ * @param[in] q_depth Water depth used in the computation (with SEARCH = 1
+ * set by Q_SEARCHGRID; undefined before the bug fix of 2026-12-02, see
+ * xnl4v5_kernel.h).
  * @param[in] q_grav Acceleration of gravity.
- * @param[in] q_scale Scale factor from the grid search.
+ * @param[in] q_scale Scale factor from the grid search (1 for the grid of
+ * the target depth since the bug fix of 2026-12-02 in Q_SEARCHGRID, see
+ * xnl4v5_kernel.h).
  * @param[in] q_k Wavenumbers (size nkq).
  * @param[in] q_dk Wavenumber steps (size nkq).
  * @param[in] q_kpow Filter powers of the wavenumbers (size nkq).
@@ -1059,7 +1066,7 @@ extern "C" {
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-25
- * @date Last update: 2026-11-26
+ * @date Last update: 2026-12-02
  */
 int q_xnl4v4_cpp(const float *const aspec, const float *const sigma,
                  const int nkq, const int naq, const float q_depth,

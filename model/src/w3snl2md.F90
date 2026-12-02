@@ -40,7 +40,8 @@ MODULE W3SNL2MD
   !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
   !/    02-Dec-2026 : Write Xnl status report (W3SNL2M)   ( version X.XX )
   !/    02-Dec-2026 : S, T, T0 and T1 switch code removed ( version X.XX )
-  !/    02-Dec-2026 : Xnl library in C++ (xnl4v5_capi.h)  ( version X.XX )
+  !/    02-Dec-2026 : Xnl library in C++ (xnl4v5.h)       ( version X.XX )
+  !/    02-Dec-2026 : INSNL2 and W3SNL2 in C++ (NL2_ww3)  ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -75,8 +76,9 @@ MODULE W3SNL2MD
   !
   !  4. Subroutines and functions used :
   !
-  !     See subroutine. The Xnl library is called through its C
-  !     interface (xnl4v5_capi.h), with the BIND(C) interfaces below.
+  !     See subroutine. The computations of INSNL2 and W3SNL2 are done
+  !     in C++ (NL2_ww3.h), with the BIND(C) interfaces below; the C++
+  !     code calls the Xnl library (model/src/xnl4v5/xnl4v5.h).
   !
   !  5. Remarks :
   !
@@ -107,77 +109,74 @@ MODULE W3SNL2MD
   INTEGER, PRIVATE, PARAMETER :: XNL_OUT_LOG = 1, XNL_OUT_PRT = 2,  &
        XNL_OUT_SCR = 3
   !/
-  !/ C interface of the Xnl library (xnl4v5_capi.h)
+  !/ C interface of the NL2 routines in C++ (NL2_ww3.h)
   !/
   INTERFACE
-    SUBROUTINE XNL_CONFIG_ENTRY_ADD_CPP ( KEY, KEY_LENGTH, VALUE )   &
-         BIND(C, NAME='xnl_config_entry_add_cpp')
+    SUBROUTINE NL2_CONFIG_ENTRY_ADD_CPP ( KEY, KEY_LENGTH, VALUE )   &
+         BIND(C, NAME='nl2_config_entry_add_cpp')
       IMPORT :: C_INT, C_FLOAT, C_CHAR
       CHARACTER(KIND=C_CHAR), INTENT(IN) :: KEY(*)
       INTEGER(C_INT), VALUE, INTENT(IN)  :: KEY_LENGTH
       REAL(C_FLOAT), VALUE, INTENT(IN)   :: VALUE
-    END SUBROUTINE XNL_CONFIG_ENTRY_ADD_CPP
-    INTEGER(C_INT) FUNCTION XNL_INIT_CPP ( SIGMA, DIRD, NSIGMA,     &
-         NDIR, PFTAIL, X_GRAV, DEPTH, NDEPTH, IQUAD, IQGRID, IPROC, &
-         CONFIG_FOUND ) BIND(C, NAME='xnl_init_cpp')
+    END SUBROUTINE NL2_CONFIG_ENTRY_ADD_CPP
+    INTEGER(C_INT) FUNCTION INSNL2_CPP ( SIG, TH, NK, NTH, NLTAIL,  &
+         GRAV, DPTHNL, NDPTHS, IQTPE, IAPROC, CFGFOUND )            &
+         BIND(C, NAME='insnl2_cpp')
       IMPORT :: C_INT, C_FLOAT
-      REAL(C_FLOAT), INTENT(IN)          :: SIGMA(*), DIRD(*),     &
-           DEPTH(*)
-      INTEGER(C_INT), VALUE, INTENT(IN)  :: NSIGMA, NDIR, NDEPTH,  &
-           IQUAD, IQGRID, IPROC, CONFIG_FOUND
-      REAL(C_FLOAT), VALUE, INTENT(IN)   :: PFTAIL, X_GRAV
-    END FUNCTION XNL_INIT_CPP
-    INTEGER(C_INT) FUNCTION XNL_MAIN_CPP ( ASPEC, SIGMA, ANGLE,     &
-         NSIG, NDIR, DEPTH, IQUAD, XNL, DIAG, IPROC )               &
-         BIND(C, NAME='xnl_main_cpp')
+      REAL(C_FLOAT), INTENT(IN)          :: SIG(*), TH(*), DPTHNL(*)
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: NK, NTH, NDPTHS, IQTPE, &
+           IAPROC, CFGFOUND
+      REAL(C_FLOAT), VALUE, INTENT(IN)   :: NLTAIL, GRAV
+    END FUNCTION INSNL2_CPP
+    INTEGER(C_INT) FUNCTION W3SNL2_CPP ( A, CG, DEPTH, NTH, NK, SIG, &
+         TH, IQTPE, IAPROC, S, D ) BIND(C, NAME='w3snl2_cpp')
       IMPORT :: C_INT, C_FLOAT
-      REAL(C_FLOAT), INTENT(IN)          :: ASPEC(*), SIGMA(*),    &
-           ANGLE(*)
-      INTEGER(C_INT), VALUE, INTENT(IN)  :: NSIG, NDIR, IQUAD,     &
-           IPROC
+      REAL(C_FLOAT), INTENT(IN)          :: A(*), CG(*), SIG(*),    &
+           TH(*)
+      INTEGER(C_INT), VALUE, INTENT(IN)  :: NTH, NK, IQTPE, IAPROC
       REAL(C_FLOAT), VALUE, INTENT(IN)   :: DEPTH
-      REAL(C_FLOAT), INTENT(OUT)         :: XNL(*), DIAG(*)
-    END FUNCTION XNL_MAIN_CPP
-    INTEGER(C_INT) FUNCTION XNL_MESSAGE_COUNT_CPP ( )               &
-         BIND(C, NAME='xnl_message_count_cpp')
+      REAL(C_FLOAT), INTENT(OUT)         :: S(*), D(*)
+    END FUNCTION W3SNL2_CPP
+    INTEGER(C_INT) FUNCTION NL2_MESSAGE_COUNT_CPP ( )               &
+         BIND(C, NAME='nl2_message_count_cpp')
       IMPORT :: C_INT
-    END FUNCTION XNL_MESSAGE_COUNT_CPP
-    INTEGER(C_INT) FUNCTION XNL_MESSAGE_GET_CPP ( INDEX, SEVERITY,  &
+    END FUNCTION NL2_MESSAGE_COUNT_CPP
+    INTEGER(C_INT) FUNCTION NL2_MESSAGE_GET_CPP ( INDEX, SEVERITY,  &
          NAME, NAME_LENGTH, TEXT, TEXT_LENGTH, TRACE, TRACE_LENGTH )&
-         BIND(C, NAME='xnl_message_get_cpp')
+         BIND(C, NAME='nl2_message_get_cpp')
       IMPORT :: C_INT, C_CHAR
       INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, NAME_LENGTH,    &
            TEXT_LENGTH, TRACE_LENGTH
       INTEGER(C_INT), INTENT(OUT)        :: SEVERITY
       CHARACTER(KIND=C_CHAR), INTENT(OUT) :: NAME(*), TEXT(*),     &
            TRACE(*)
-    END FUNCTION XNL_MESSAGE_GET_CPP
-    SUBROUTINE XNL_MESSAGE_LINE_GET_CPP ( INDEX, LINE_INDEX, LINE,  &
-         LINE_LENGTH ) BIND(C, NAME='xnl_message_line_get_cpp')
+    END FUNCTION NL2_MESSAGE_GET_CPP
+    SUBROUTINE NL2_MESSAGE_LINE_GET_CPP ( INDEX, LINE_INDEX, LINE,  &
+         LINE_LENGTH ) BIND(C, NAME='nl2_message_line_get_cpp')
       IMPORT :: C_INT, C_CHAR
       INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, LINE_INDEX,     &
            LINE_LENGTH
       CHARACTER(KIND=C_CHAR), INTENT(OUT) :: LINE(*)
-    END SUBROUTINE XNL_MESSAGE_LINE_GET_CPP
-    INTEGER(C_INT) FUNCTION XNL_OUTPUT_COUNT_CPP ( )                &
-         BIND(C, NAME='xnl_output_count_cpp')
+    END SUBROUTINE NL2_MESSAGE_LINE_GET_CPP
+    INTEGER(C_INT) FUNCTION NL2_OUTPUT_COUNT_CPP ( )                &
+         BIND(C, NAME='nl2_output_count_cpp')
       IMPORT :: C_INT
-    END FUNCTION XNL_OUTPUT_COUNT_CPP
-    INTEGER(C_INT) FUNCTION XNL_OUTPUT_GET_CPP ( INDEX, LINE,       &
-         LINE_LENGTH ) BIND(C, NAME='xnl_output_get_cpp')
+    END FUNCTION NL2_OUTPUT_COUNT_CPP
+    INTEGER(C_INT) FUNCTION NL2_OUTPUT_GET_CPP ( INDEX, LINE,       &
+         LINE_LENGTH ) BIND(C, NAME='nl2_output_get_cpp')
       IMPORT :: C_INT, C_CHAR
       INTEGER(C_INT), VALUE, INTENT(IN)  :: INDEX, LINE_LENGTH
       CHARACTER(KIND=C_CHAR), INTENT(OUT) :: LINE(*)
-    END FUNCTION XNL_OUTPUT_GET_CPP
-    SUBROUTINE XNL_REPORT_CLEAR_CPP ( )                             &
-         BIND(C, NAME='xnl_report_clear_cpp')
-    END SUBROUTINE XNL_REPORT_CLEAR_CPP
+    END FUNCTION NL2_OUTPUT_GET_CPP
+    SUBROUTINE NL2_REPORT_CLEAR_CPP ( )                             &
+         BIND(C, NAME='nl2_report_clear_cpp')
+    END SUBROUTINE NL2_REPORT_CLEAR_CPP
   END INTERFACE
   !/
-  PRIVATE :: XNL_CONFIG_ENTRY_ADD_CPP, XNL_INIT_CPP, XNL_MAIN_CPP,  &
-       XNL_MESSAGE_COUNT_CPP, XNL_MESSAGE_GET_CPP,                  &
-       XNL_MESSAGE_LINE_GET_CPP, XNL_OUTPUT_COUNT_CPP,              &
-       XNL_OUTPUT_GET_CPP, XNL_REPORT_CLEAR_CPP, C_INT, C_FLOAT,     &
+  PRIVATE :: NL2_CONFIG_ENTRY_ADD_CPP, INSNL2_CPP, W3SNL2_CPP,      &
+       NL2_MESSAGE_COUNT_CPP, NL2_MESSAGE_GET_CPP,                  &
+       NL2_MESSAGE_LINE_GET_CPP, NL2_OUTPUT_COUNT_CPP,              &
+       NL2_OUTPUT_GET_CPP, NL2_REPORT_CLEAR_CPP, C_INT, C_FLOAT,     &
        C_CHAR
   !/
 CONTAINS
@@ -216,6 +215,7 @@ CONTAINS
     !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/    02-Dec-2026 : S, T, T0 and T1 switch code removed ( version X.XX )
     !/    02-Dec-2026 : Xnl library in C++ (xnl_main_cpp)   ( version X.XX )
+    !/    02-Dec-2026 : Computation in C++ (w3snl2_cpp)     ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -239,9 +239,10 @@ CONTAINS
     !
     !      Name      Type  Module     Description
     !     ----------------------------------------------------------------
-    !      xnl_main_cpp
-    !                Func. C++        Main Xnl routine (XNL_MAIN,
-    !                                 xnl4v5_capi.h).
+    !      w3snl2_cpp
+    !                Func. C++        Conversion of the spectrum, Xnl
+    !                                 library (XNL_MAIN) and conversion
+    !                                 of the results (NL2_ww3.h).
     !      W3SNL2M   Subr. W3SNL2MD   Write the Xnl status report.
     !     ----------------------------------------------------------------
     !
@@ -305,41 +306,22 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IK, ITH, IERR = 0
-    REAL                    :: A2(NK,NTH), S2(NK,NTH), D2(NK,NTH)
+    INTEGER                 :: IERR = 0
     !/
     !/ ------------------------------------------------------------------- /
     !/
-    ! 1.  Convert input spectrum ----------------------------------------- *
-    !     (Action sigma spectrum, reversed indices)
+    ! 1.  Convert input spectrum, call exact interaction routines, -------- *
+    !     and pack results in proper format, in C++ (NL2_ww3.cpp)
+    !     (S and D are only set without errors)
     !
-    DO IK=1, NK
-      DO ITH=1, NTH
-        A2(IK,ITH) = A(ITH,IK) / CG(IK)
-      END DO
-    END DO
-    !
-    ! 2.  Call exact interaction routines -------------------------------- *
-    !
-    IERR = XNL_MAIN_CPP ( A2, SIG(1:NK), TH, NK, NTH, DEPTH, IQTPE, &
-         S2, D2, IAPROC )
+    IERR = W3SNL2_CPP ( A, CG, DEPTH, NTH, NK, SIG(1:NK), TH, IQTPE, &
+         IAPROC, S, D )
     !
     ! Print warnings and errors of the Xnl library
     !
     CALL W3SNL2M ( 'W3SNL2' )
     !
-    IF ( IERR .EQ. 0 ) THEN
-      !
-      ! 3.  Pack results in proper format ---------------------------------- *
-      !
-      DO IK=1, NK
-        DO ITH=1, NTH
-          S(ITH,IK) = S2(IK,ITH) * CG(IK)
-          D(ITH,IK) = D2(IK,ITH)
-        END DO
-      END DO
-      !
-    ELSE
+    IF ( IERR .NE. 0 ) THEN
       IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) IERR
       CALL EXTCDE ( 1 )
       !
@@ -381,6 +363,7 @@ CONTAINS
     !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
     !/    02-Dec-2026 : S and T switch code removed         ( version X.XX )
     !/    02-Dec-2026 : Xnl library in C++, xnl4v5.cfg read ( version X.XX )
+    !/    02-Dec-2026 : Computation in C++ (insnl2_cpp)     ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -396,11 +379,11 @@ CONTAINS
     !
     !      Name      Type  Module      Description
     !     ----------------------------------------------------------------
-    !      xnl_config_entry_add_cpp
-    !                Subr. C++         Entry of xnl4v5.cfg (xnl4v5_capi.h).
-    !      xnl_init_cpp
-    !                Func. C++         Xnl initialization routine
-    !                                  (XNL_INIT, xnl4v5_capi.h).
+    !      nl2_config_entry_add_cpp
+    !                Subr. C++         Entry of xnl4v5.cfg (NL2_ww3.h).
+    !      insnl2_cpp
+    !                Func. C++         Initialization of the Xnl library
+    !                                  (XNL_INIT, NL2_ww3.h).
     !      W3SNL2M   Subr. W3SNL2MD    Write the Xnl status report.
     !     ----------------------------------------------------------------
     !
@@ -446,16 +429,16 @@ CONTAINS
     !/
     !/ Local parameters
     !/
-    INTEGER                 :: IGRD, IERR, IUCFG, IEND, ICFG
-    REAL                    :: XGRAV, RPAR
+    INTEGER                 :: IERR, IUCFG, IEND, ICFG
+    REAL                    :: RPAR
     CHARACTER(LEN=10)       :: CPAR
     !/
     !/ ------------------------------------------------------------------- /
     !/
     ! 1.  Set necessary values : ----------------------------------------- *
     !
-    XGRAV  = GRAV
-    IGRD   = 3
+    ! The gravity is GRAV of module CONSTANTS; the full circle IGRD = 3 is
+    ! set in C++ (NL2_ww3.cpp)
     !
     ! 2.  Configuration file of the Xnl library : ------------------------ *
     !     (KEY value pairs, read as in Q_SETCONFIG of the library)
@@ -468,7 +451,7 @@ CONTAINS
       DO
         READ (IUCFG,*,IOSTAT=IEND) CPAR, RPAR
         IF ( IEND .NE. 0 ) EXIT
-        CALL XNL_CONFIG_ENTRY_ADD_CPP ( CPAR, LEN(CPAR), RPAR )
+        CALL NL2_CONFIG_ENTRY_ADD_CPP ( CPAR, LEN(CPAR), RPAR )
       END DO
       CLOSE ( IUCFG )
     END IF
@@ -477,9 +460,9 @@ CONTAINS
     !
     ! Possible bug (documented 01-Dec-2026): xnl_init expects the
     ! directions in degrees, TH is in radians. No effect for the full
-    ! circle (IGRD = 3) used here (see xnl4v5_init.h).
-    IERR = XNL_INIT_CPP ( SIG(1:NK), TH, NK, NTH, NLTAIL, XGRAV,     &
-         DPTHNL, NDPTHS, IQTPE, IGRD, IAPROC, ICFG )
+    ! circle (IGRD = 3) used here (see xnl4v5_init.h and NL2_ww3.h).
+    IERR = INSNL2_CPP ( SIG(1:NK), TH, NK, NTH, NLTAIL, GRAV,        &
+         DPTHNL, NDPTHS, IQTPE, IAPROC, ICFG )
     !
     ! Print warnings and errors of the Xnl library
     !
@@ -537,6 +520,7 @@ CONTAINS
     !/    01-Dec-2026 : Origination.                        ( version X.XX )
     !/    02-Dec-2026 : Output lines of the status report.  ( version X.XX )
     !/    02-Dec-2026 : C interface of the Xnl library.     ( version X.XX )
+    !/    02-Dec-2026 : Report through NL2_ww3.h.           ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -546,7 +530,7 @@ CONTAINS
     !  2. Method :
     !
     !     Read the messages and output lines with the C interface of the
-    !     Xnl library (xnl4v5_capi.h).
+    !     NL2 routines in C++ (NL2_ww3.h).
     !
     !  3. Parameters :
     !
@@ -557,14 +541,14 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !      Name                     Type  Description (xnl4v5_capi.h)
+    !      Name                     Type  Description (NL2_ww3.h)
     !     ----------------------------------------------------------------
-    !      xnl_message_count_cpp    Func. Number of messages.
-    !      xnl_message_get_cpp      Func. Get a message.
-    !      xnl_message_line_get_cpp Subr. Get an additional line.
-    !      xnl_output_count_cpp     Func. Number of output lines.
-    !      xnl_output_get_cpp       Func. Get an output line.
-    !      xnl_report_clear_cpp     Subr. Clear the status report.
+    !      nl2_message_count_cpp    Func. Number of messages.
+    !      nl2_message_get_cpp      Func. Get a message.
+    !      nl2_message_line_get_cpp Subr. Get an additional line.
+    !      nl2_output_count_cpp     Func. Number of output lines.
+    !      nl2_output_get_cpp       Func. Get an output line.
+    !      nl2_report_clear_cpp     Subr. Clear the status report.
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -602,8 +586,8 @@ CONTAINS
     !
     ! 1.  Warnings and errors -------------------------------------------- *
     !
-    DO IMSG=1, XNL_MESSAGE_COUNT_CPP()
-      NLINES = XNL_MESSAGE_GET_CPP ( IMSG, ISEV, NAME, LEN(NAME),    &
+    DO IMSG=1, NL2_MESSAGE_COUNT_CPP()
+      NLINES = NL2_MESSAGE_GET_CPP ( IMSG, ISEV, NAME, LEN(NAME),    &
            TEXT, LEN(TEXT), TRACE, LEN(TRACE) )
       IF ( IAPROC .EQ. NAPERR ) THEN
         IF ( ISEV .EQ. 1 ) THEN
@@ -613,7 +597,7 @@ CONTAINS
         END IF
         IF ( LEN_TRIM(TEXT) .GT. 0 ) WRITE (NDSE,1002) TRIM(TEXT)
         DO ILINE=1, NLINES
-          CALL XNL_MESSAGE_LINE_GET_CPP ( IMSG, ILINE, LINE,        &
+          CALL NL2_MESSAGE_LINE_GET_CPP ( IMSG, ILINE, LINE,        &
                LEN(LINE) )
           WRITE (NDSE,1002) TRIM(LINE)
         END DO
@@ -627,8 +611,8 @@ CONTAINS
     ! IXNLST and FNAME
     !
     WRITTEN = .FALSE.
-    DO ILINE=1, XNL_OUTPUT_COUNT_CPP()
-      ICHAN = XNL_OUTPUT_GET_CPP ( ILINE, OLINE, LEN(OLINE) )
+    DO ILINE=1, NL2_OUTPUT_COUNT_CPP()
+      ICHAN = NL2_OUTPUT_GET_CPP ( ILINE, OLINE, LEN(OLINE) )
       IF ( ICHAN .EQ. XNL_OUT_SCR ) THEN
         IF ( IAPROC .EQ. NAPOUT ) WRITE (NDSO,'(A)') TRIM(OLINE)
       ELSE IF ( ICHAN .EQ. XNL_OUT_LOG .OR.                         &
@@ -655,7 +639,7 @@ CONTAINS
       IF ( WRITTEN(ICHAN) ) FLUSH ( NDSXNL(ICHAN) )
     END DO
     !
-    CALL XNL_REPORT_CLEAR_CPP
+    CALL NL2_REPORT_CLEAR_CPP
     !
     RETURN
     !

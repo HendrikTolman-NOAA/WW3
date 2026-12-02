@@ -71,13 +71,13 @@
  * - With SEARCH = 1 (IQUAD = 3), Q_XNL4V4 does not call Q_INIT, so that the
  *   wavenumbers passed to the kernel are those of the last call of Q_INIT
  *   (the last depth of XNL_INIT), not those of the actual depth.
- * - Possible bug of the host model interface: the library has one state.
- *   In WAVEWATCH III, INSNL2 initializes the single instance of the C
- *   interface (xnl4v5_capi.h) each time a model definition file is read, so
- *   that with several grids (ww3_multi) the settings and interaction grids
- *   of the last grid are used for all grids, which is wrong if the spectral
- *   grids differ. Each Xnl instance has its own state, so that a host model
- *   can use one instance per grid.
+ * - Possible bug of the host model interface: the Fortran library had one
+ *   state. In WAVEWATCH III, the NL2 interface (NL2_ww3.h) still uses a
+ *   single instance, which INSNL2 initializes each time a model definition
+ *   file is read, so that with several grids (ww3_multi) the settings and
+ *   interaction grids of the last grid are used for all grids, which is
+ *   wrong if the spectral grids differ. Each Xnl instance has its own state,
+ *   so that a host model can use one instance per grid.
  * See also the notes in the headers of the computations.
  *
  * Attribution: translated from the Xnl library (GurboQuad version 5.03),

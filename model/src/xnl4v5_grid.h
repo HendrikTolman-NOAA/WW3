@@ -53,8 +53,9 @@
  *   output with IQ_SCREEN, trace output with IQ_TRACE, the output of Z_ROOT2
  *   and the messages of Z_INTP1 to the screen) is not reproduced. Errors are
  *   returned and reported by the Fortran code as before. The interpolation
- *   messages written to the error file by Q_MODIFY are reproduced for the
- *   locus that caused the error only.
+ *   messages, written to the error file by Q_MODIFY, are reproduced for the
+ *   locus that caused the error only (as additional lines of the message in
+ *   the status report, xnl4v5_report.h).
  * - The work arrays of the loci are kept in C++ across all loci, as the
  *   module arrays in the Fortran code, but start with zero values.
  *
@@ -126,7 +127,7 @@
  * Z_INTP1, Z_POLYAREA, Y_GAULEG), as included in WAVEWATCH III (WW3) for the
  * NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-02
  */
 
 #ifndef XNL4V5_GRID_H

@@ -38,6 +38,7 @@ MODULE W3SNL2MD
   !/    24-Dec-2004 : Multiple model version.             ( version 3.06 )
   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
   !/    01-Dec-2026 : Print Xnl messages (W3SNL2M)        ( version X.XX )
+  !/    02-Dec-2026 : Write Xnl status report (W3SNL2M)   ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -50,13 +51,22 @@ MODULE W3SNL2MD
   !
   !  2. Variables and types :
   !
+  !      Name      Type  Scope    Description
+  !     ----------------------------------------------------------------
+  !      NDSXNL    I.A.  Private  Unit numbers of the files xnl4v5.log,
+  !                               xnl4v5.prt and xnl4v5.tst, written by
+  !                               W3SNL2M.
+  !      IXNLST    I.A.  Private  Status of these files: 0 not opened,
+  !                               1 open, 2 could not be opened.
+  !     ----------------------------------------------------------------
+  !
   !  3. Subroutines and functions :
   !
   !      Name      Type  Scope    Description
   !     ----------------------------------------------------------------
   !      W3SNL2    Subr. Public   Interface to Xnl calculation routines.
   !      INSNL2    Subr. Public   Initialization of Xnl routines.
-  !      W3SNL2M   Subr. Public   Print warnings and errors of Xnl.
+  !      W3SNL2M   Subr. Public   Write the status report of Xnl.
   !     ----------------------------------------------------------------
   !
   !  4. Subroutines and functions used :
@@ -64,6 +74,10 @@ MODULE W3SNL2MD
   !     See subroutine.
   !
   !  5. Remarks :
+  !
+  !     - The Xnl library (m_xnldata) writes no files and no screen
+  !       output. Its warnings, errors and output lines are returned in
+  !       a status report, which W3SNL2M writes after each call.
   !
   !  6. Switches :
   !
@@ -77,6 +91,8 @@ MODULE W3SNL2MD
   !/ ------------------------------------------------------------------- /
   !/
   PUBLIC
+  !/
+  INTEGER, PRIVATE, SAVE  :: NDSXNL(3) = 0, IXNLST(3) = 0
   !/
 CONTAINS
 !/ ------------------------------------------------------------------- /
@@ -438,19 +454,26 @@ CONTAINS
   END SUBROUTINE INSNL2
   !/ ------------------------------------------------------------------- /
   !>
-  !> @brief Print the warnings and errors of the Xnl library.
+  !> @brief Write the status report of the Xnl library.
   !>
-  !> @details The Xnl library adds each warning and error to its message
-  !>  log when it occurs. This routine prints all messages in the log to
-  !>  NDSE, and clears the log. It is called after xnl_init (INSNL2) and
-  !>  xnl_main (W3SNL2). The calling routine stops the model after an
-  !>  error (non-zero return code). As for the other error output of
-  !>  W3SNL2 and INSNL2, the messages are printed on processor NAPERR only
-  !>  (the log is cleared on all processors).
+  !> @details The Xnl library does not write to any file or to the
+  !>  screen. It adds its warnings and errors (messages) and its output
+  !>  lines to a status report, which this routine writes and clears. It
+  !>  is called after xnl_init (INSNL2) and xnl_main (W3SNL2).
+  !>  - Messages are printed to NDSE on processor NAPERR, as the other
+  !>    error output of W3SNL2 and INSNL2. The calling routine stops the
+  !>    model after an error (non-zero return code).
+  !>  - Output lines of the channels log, print and test are written to
+  !>    the files xnl4v5.log, xnl4v5.prt and xnl4v5.tst (the former
+  !>    files of the Xnl library) on processor NAPERR. A file is created
+  !>    when its first line is written.
+  !>  - Output lines of the channel screen are written to NDSO on
+  !>    processor NAPOUT.
+  !>  The report is cleared on all processors.
   !>
   !> @param[in] ROUTINE  Name of the calling routine.
   !>
-  !> @author H. L. Tolman  @date 01-Dec-2026
+  !> @author H. L. Tolman  @date 02-Dec-2026
   !>
   SUBROUTINE W3SNL2M ( ROUTINE )
     !/
@@ -458,20 +481,22 @@ CONTAINS
     !/                  | WAVEWATCH III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         01-Dec-2026 |
+    !/                  | Last update :         02-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    01-Dec-2026 : Origination.                        ( version X.XX )
+    !/    02-Dec-2026 : Output lines of the status report.  ( version X.XX )
     !/
     !  1. Purpose :
     !
-    !     Print the warnings and errors of the message log of the Xnl
-    !     library, and clear the log.
+    !     Write the status report of the Xnl library (warnings, errors
+    !     and output lines), and clear the report.
     !
     !  2. Method :
     !
     !     Read the messages with xnl_message_count, xnl_message_get and
-    !     xnl_message_line of module m_xnldata.
+    !     xnl_message_line, and the output lines with xnl_output_count
+    !     and xnl_output_get of module m_xnldata.
     !
     !  3. Parameters :
     !
@@ -487,28 +512,46 @@ CONTAINS
     !      xnl_message_count  Func. m_xnldata Number of messages.
     !      xnl_message_get    Subr. m_xnldata Get a message.
     !      xnl_message_line   Subr. m_xnldata Get an additional line.
-    !      xnl_message_clear  Subr. m_xnldata Clear the message log.
+    !      xnl_output_count   Func. m_xnldata Number of output lines.
+    !      xnl_output_get     Subr. m_xnldata Get an output line.
+    !      xnl_report_clear   Subr. m_xnldata Clear the status report.
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
     !
     !     W3SNL2, INSNL2
     !
+    !  7. Remarks :
+    !
+    !     - The files xnl4v5.log/prt/tst are kept open until the end of
+    !       the run, as by the Xnl library before. With several grids,
+    !       the output of all grids is written to the same files (the
+    !       Xnl library recreated the files in each call of xnl_init).
+    !     - If a file cannot be opened, its lines are not written.
+    !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
+    USE W3ODATMD, ONLY: NDSE, NDSO, IAPROC, NAPERR, NAPOUT
     USE m_xnldata, ONLY: xnl_message_count, xnl_message_get,        &
-         xnl_message_line, xnl_message_clear
+         xnl_message_line, xnl_output_count, xnl_output_get,        &
+         xnl_report_clear, xnl_out_log, xnl_out_prt, xnl_out_tst,   &
+         xnl_out_scr
     !
     IMPLICIT NONE
     !
     CHARACTER(LEN=*), INTENT(IN) :: ROUTINE
     !
-    INTEGER                 :: IMSG, ILINE, ISEV, NLINES
+    INTEGER                 :: IMSG, ILINE, ISEV, NLINES, ICHAN,    &
+         IERR
+    LOGICAL                 :: WRITTEN(3)
     CHARACTER(LEN=16)       :: NAME
     CHARACTER(LEN=128)      :: TEXT, LINE
-    CHARACTER(LEN=256)      :: TRACE
+    CHARACTER(LEN=256)      :: TRACE, OLINE
+    CHARACTER(LEN=10), PARAMETER :: FNAME(3) =                      &
+         (/ 'xnl4v5.log', 'xnl4v5.prt', 'xnl4v5.tst' /)
+    !
+    ! 1.  Warnings and errors -------------------------------------------- *
     !
     DO IMSG=1, xnl_message_count()
       CALL xnl_message_get ( IMSG, ISEV, NAME, TEXT, TRACE, NLINES )
@@ -526,7 +569,42 @@ CONTAINS
         IF ( LEN_TRIM(TRACE) .GT. 0 ) WRITE (NDSE,1003) TRIM(TRACE)
       END IF
     END DO
-    CALL xnl_message_clear
+    !
+    ! 2.  Output lines --------------------------------------------------- *
+    !
+    ! The channels log, print and test (1, 2, 3) are the indices of
+    ! NDSXNL, IXNLST and FNAME
+    !
+    WRITTEN = .FALSE.
+    DO ILINE=1, xnl_output_count()
+      CALL xnl_output_get ( ILINE, ICHAN, OLINE )
+      IF ( ICHAN .EQ. xnl_out_scr ) THEN
+        IF ( IAPROC .EQ. NAPOUT ) WRITE (NDSO,'(A)') TRIM(OLINE)
+      ELSE IF ( ICHAN .EQ. xnl_out_log .OR. ICHAN .EQ. xnl_out_prt  &
+           .OR. ICHAN .EQ. xnl_out_tst ) THEN
+        IF ( IAPROC .EQ. NAPERR ) THEN
+          IF ( IXNLST(ICHAN) .EQ. 0 ) THEN
+            OPEN ( NEWUNIT=NDSXNL(ICHAN), FILE=FNAME(ICHAN),          &
+                 STATUS='REPLACE', ACTION='WRITE', IOSTAT=IERR )
+            IF ( IERR .EQ. 0 ) THEN
+              IXNLST(ICHAN) = 1
+            ELSE
+              IXNLST(ICHAN) = 2
+              WRITE (NDSE,1004) ROUTINE, FNAME(ICHAN), IERR
+            END IF
+          END IF
+          IF ( IXNLST(ICHAN) .EQ. 1 ) THEN
+            WRITE (NDSXNL(ICHAN),'(A)') TRIM(OLINE)
+            WRITTEN(ICHAN) = .TRUE.
+          END IF
+        END IF
+      END IF
+    END DO
+    DO ICHAN=1, 3
+      IF ( WRITTEN(ICHAN) ) FLUSH ( NDSXNL(ICHAN) )
+    END DO
+    !
+    CALL xnl_report_clear
     !
     RETURN
     !
@@ -536,6 +614,8 @@ CONTAINS
 1001 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' (Xnl) : ',A)
 1002 FORMAT ( '     ',A)
 1003 FORMAT ( '     Xnl trace : ',A)
+1004 FORMAT (/' *** WAVEWATCH III WARNING IN ',A,' (Xnl) : ',      &
+         'CANNOT OPEN ',A,', IOSTAT =',I6)
     !/
     !/ End of W3SNL2M ---------------------------------------------------- /
     !/

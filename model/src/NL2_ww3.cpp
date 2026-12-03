@@ -13,6 +13,45 @@
  * EXCEPTION is added to the report if possible. The order of all floating
  * point operations follows w3snl2md.F90.
  *
+ * References (the method is implemented in the Xnl library, see
+ * model/src/xnl4v5/, whose files give the same references):
+ * - Hasselmann, K., 1962: On the non-linear energy transfer in a gravity wave
+ *   spectrum, Part 1. General theory. J. Fluid Mech., 12, 481-500.
+ * - Hasselmann, K., 1963: On the non-linear energy transfer in a gravity wave
+ *   spectrum, Part 2. Conservation theory, wave-particle correspondence,
+ *   irreversibility. J. Fluid Mech., 15, 273-281.
+ * - Hasselmann, K., 1963: On the non-linear energy transfer in a gravity wave
+ *   spectrum, Part 3. Evaluation of energy flux and sea-swell interactions
+ *   for a Neuman spectrum. J. Fluid Mech., 15, 385-398.
+ * - Webb, D. J., 1978: Non-linear transfers between sea waves. Deep-Sea
+ *   Res., 25, 279-298.
+ * - Herterich, K. and K. Hasselmann, 1980: A similarity relation for the
+ *   nonlinear energy transfer in a finite-depth gravity-wave spectrum. J.
+ *   Fluid Mech., 97, 215-224.
+ * - Tracy, B. and D. T. Resio, 1982: Theory and calculation of the nonlinear
+ *   energy transfer between sea waves in deep water. WES Report 11, US Army
+ *   Corps of Engineers.
+ * - Resio, D. T. and W. Perrie, 1991: A numerical study of nonlinear energy
+ *   fluxes due to wave-wave interactions. Part 1: Methodology and basic
+ *   results. J. Fluid Mech., 223, 603-629.
+ * - Komen, G. J., L. Cavaleri, M. Donelan, K. Hasselmann, S. Hasselmann and
+ *   P. A. E. M. Janssen, 1994: Dynamics and Modelling of Ocean Waves.
+ *   Cambridge University Press (WAM depth scaling).
+ * - van Vledder, G. Ph., 2000: Improved method for obtaining the integration
+ *   space for the computation of nonlinear quadruplet wave-wave interaction.
+ *   Proceedings of the 6th International Workshop on Wave Forecasting and
+ *   Hindcasting, 418-431.
+ * - van Vledder, G. Ph., 2002: Improved parameterizations of nonlinear four
+ *   wave interactions for application in operational wave prediction models.
+ *   Report 151a, Alkyon, The Netherlands.
+ * - van Vledder, G. Ph., 2002: A subroutine version of the Webb/Resio/Tracy
+ *   method for the computation of nonlinear quadruplet interactions in a
+ *   wind-wave spectrum. Report 151b, Alkyon, The Netherlands.
+ * - van Vledder, G. Ph., 2006: The WRT method for the computation of
+ *   non-linear four-wave interactions in discrete spectral wave models.
+ *   Coastal Eng., 53, 223-242.
+ * - WAVEWATCH III Development Group, WAVEWATCH III user manual, section NL2.
+ *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
  * Weather Service.

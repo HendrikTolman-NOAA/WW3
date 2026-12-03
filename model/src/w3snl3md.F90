@@ -41,6 +41,7 @@ MODULE W3SNL3MD
   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
   !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
   !/    03-Dec-2026 : W3SNL3 computed in C++ (NL3_ww3.cpp) ( version X.XX )
+  !/    03-Dec-2026 : INSNL3 computed in C++ (NL3_ww3.cpp) ( version X.XX )
   !/
   !/    Copyright 2008-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -77,18 +78,19 @@ MODULE W3SNL3MD
   !     ----------------------------------------------------------------
   !      W3SNL3    Subr. Public   Multiple DIA for arbitrary depth.
   !      INSNL3    Subr. Public   Corresponding initialization routine.
-  !      MINLAM    R.F.  INSNL3   Minimum lambda for quadruplet.
-  !      MAXLAM    R.F.  INSNL3   Maximum lambda for quadruplet.
+  !      INSNL3_ERROR
+  !                Subr. INSNL3   Error message and program abort.
   !     ----------------------------------------------------------------
   !
   !  4. Subroutines and functions used :
   !
   !      Name      Type  Module   Description
   !     ----------------------------------------------------------------
-  !      STRACE    Subr. W3SERVMD Subroutine tracing.
   !      EXTCDE    Subr. W2SERVMD Program abort.
   !      WAVNU1    Subr. W3DISPMD Solve dispersion relation.
-  !      WAVNU2    Subr. W3DISPMD Solve dispersion relation.
+  !      WAVNU3    Subr. W3DISPMD Solve dispersion relation (PDLIB).
+  !      w3snl3_cpp, insnl3_sizes_cpp, insnl3_cpp
+  !                Subr. C++      Computations (NL3_ww3.cpp).
   !     ----------------------------------------------------------------
   !
   !  5. Remarks :
@@ -105,6 +107,11 @@ MODULE W3SNL3MD
   !     - WAVNU2 is used in INSNL3  for accuracy in the computation of
   !       the layout of the quadruplets (higher computational cost is
   !       not an issue with initialization routine).
+  !     - The computation of INSNL3, with the former embedded functions
+  !       MINLAM and MAXLAM and the dispersion relation WAVNU2 (as a
+  !       local C++ translation), is done in C++ (INSNL3_SIZES_CPP and
+  !       INSNL3_CPP, NL3_ww3.cpp) since 03-Dec-2026. The arrays are
+  !       still allocated per grid in INSNL3, between the two calls.
   !     - For large lambda or mu the original maximum kd = 10. still
   !       leads to significantly different quadruplet layout in
   !       secion 3. To remedy this, the orriginal settings of the
@@ -124,8 +131,8 @@ MODULE W3SNL3MD
   !
   !  6. Switches :
   !
-  !     !/S    Enable subroutine tracing.
-  !     !/Tn   Test output (see main subroutines).
+  !     None (the S and T switch code of INSNL3 is removed with the
+  !     conversion to C++; W3SNL3 had none).
   !
   !  7. Source code :
   !/
@@ -148,8 +155,28 @@ MODULE W3SNL3MD
          SNLSFS, SITMIN, XSIT, GRAV, TPI, TPIINV, TPI11
   END TYPE NL3_GRID
   !
+  !  Settings, dimensions and errors of the C++ computation of INSNL3
+  !  (structures Nl3Setup, Nl3Sizes and Nl3Error in NL3_ww3.h)
+  !
+  TYPE, BIND(C) :: NL3_SETUP
+    INTEGER(C_INT) :: NFR, NTH, SNLNQ, NKD
+    REAL(C_FLOAT)  :: DTH, XFR, KDMIN, KDMAX, LAMMAX, DELTHM, GRAV,    &
+         DERA, TPIINV
+  END TYPE NL3_SETUP
+  !
+  TYPE, BIND(C) :: NL3_SIZES
+    INTEGER(C_INT) :: NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP, NSPMIN,  &
+         NSPMAX, NSPMX2, NQA
+    REAL(C_FLOAT)  :: SITMIN, XSIT
+  END TYPE NL3_SIZES
+  !
+  TYPE, BIND(C) :: NL3_ERROR
+    INTEGER(C_INT) :: CODE, IVALUES(2)
+    REAL(C_FLOAT)  :: RVALUES(5)
+  END TYPE NL3_ERROR
+  !
   PUBLIC
-  PRIVATE :: NL3_GRID
+  PRIVATE :: NL3_GRID, NL3_SETUP, NL3_SIZES, NL3_ERROR
   !/
 CONTAINS
   !/ ------------------------------------------------------------------- /
@@ -473,10 +500,12 @@ CONTAINS
   !> @brief Initialization for generalized multiple DIA routine.
   !>
   !> @details Fill storage arrays as described in the main subroutine
-  !>  with interpolation, model and distribution data.
+  !>  with interpolation, model and distribution data. The computation
+  !>  is done in C++ (INSNL3_SIZES_CPP and INSNL3_CPP, NL3_ww3.cpp);
+  !>  the arrays are allocated here, between the two calls.
   !>
   !> @author H. L. Tolman
-  !> @date   13-Nov-2009
+  !> @date   03-Dec-2026
   !>
   SUBROUTINE INSNL3
     !/
@@ -484,13 +513,14 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         13-Nov-2009 |
+    !/                  | Last update :         03-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
     !/    03-Jan-2009 : Bug fixes NTHMAX and NTHMX2.        ( version 3.13 )
     !/    21-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
     !/    13-Nov-2009 : Harden DELTH computation.           ( version 3.13 )
+    !/    03-Dec-2026 : Computation in C++ (NL3_ww3.cpp).   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -519,9 +549,11 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !      EXTCDE    Subr. W3SERVMD Program abort.
-    !      WAVNU2    Subr. W3DISPMD Solve dispersion relation.
+    !      insnl3_sizes_cpp
+    !                Func. C++      Checks and dimensions (NL3_ww3.cpp).
+    !      insnl3_cpp
+    !                Func. C++      Lookup tables (NL3_ww3.cpp).
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -543,6 +575,14 @@ CONTAINS
     !       NTHMAX is increased by 1 to assure that NTHMX2 .LE. NTHMAX
     !       for any lambda and mu. With this, the label 810 test is
     !       changed from equality testing to .LE. testing.
+    !     - Since 03-Dec-2026 the computations (sections 1 to 3 of the
+    !       former code, with MINLAM, MAXLAM and the dispersion relation
+    !       WAVNU2) are done in C++ (NL3_ww3.cpp): INSNL3_SIZES_CPP
+    !       checks the quadruplets and gives the dimensions, the arrays
+    !       are allocated here, and INSNL3_CPP fills them. The error
+    !       messages are written here with the original formats. The
+    !       changes and the parts kept for review are documented in
+    !       NL3_ww3.cpp.
     !
     !  8. Structure :
     !
@@ -550,792 +590,196 @@ CONTAINS
     !
     !  9. Switches :
     !
-    !     !/S    Enable subroutine tracing.
-    !     !/T    General test output.
-    !     !/T1   Filling of lookup table for quadruplet and interaction
-    !            strength.
-    !     !/T2   Filling of lookup table for combining interactions.
-    !     !/T3   Display raw lookup table of second type.
+    !     None (the S and T switch code is removed with the conversion
+    !     to C++).
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS
-    USE W3ODATMD, ONLY: NDSE, NDST
-    USE W3GDATMD,       NFR => NK
-    !
-    USE W3DISPMD, ONLY: WAVNU2
-    USE W3SERVMD, ONLY: EXTCDE
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
+    USE CONSTANTS, ONLY: GRAV, DERA, TPIINV
+    USE W3ODATMD, ONLY: NDSE
+    USE W3GDATMD, ONLY: IGRID, MPARS, NFR => NK, NTH, DTH, XFR, SIG, &
+         SNLNQ, SNLL, SNLM, SNLT, SNLCD, SNLCS,     &
+         NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP,    &
+         NSPMIN, NSPMAX, NSPMX2, NQA, FRQ, XSI,     &
+         QST1, QST2, QST3, QST4, QST5, QST6
+#ifdef W3_ST4
+    USE W3GDATMD, ONLY: NKDST4 => NKD
 #endif
+    USE W3SERVMD, ONLY: EXTCDE
     !/
     IMPLICIT NONE
     !/
-    !/ ------------------------------------------------------------------- /
-    !/ Parameter list
+    INTERFACE
+      FUNCTION INSNL3_SIZES_CPP ( SETUP, SNLL, SNLM, SNLT, SNLCD,     &
+           SNLCS, SIZES, ERR ) BIND(C, NAME='insnl3_sizes_cpp')
+        IMPORT :: C_INT, C_FLOAT, NL3_SETUP, NL3_SIZES, NL3_ERROR
+        TYPE(NL3_SETUP), INTENT(IN)   :: SETUP
+        REAL(C_FLOAT), INTENT(IN)     :: SNLL(*), SNLM(*), SNLT(*),   &
+             SNLCD(*), SNLCS(*)
+        TYPE(NL3_SIZES), INTENT(OUT)  :: SIZES
+        TYPE(NL3_ERROR), INTENT(OUT)  :: ERR
+        INTEGER(C_INT)                :: INSNL3_SIZES_CPP
+      END FUNCTION INSNL3_SIZES_CPP
+      !
+      FUNCTION INSNL3_CPP ( SETUP, SNLL, SNLM, SNLT, SNLCD, SNLCS,    &
+           SIG, SIZES, XSI, FRQ, QST1, QST2, QST3, QST4, QST5, QST6,  &
+           ERR ) BIND(C, NAME='insnl3_cpp')
+        IMPORT :: C_INT, C_FLOAT, NL3_SETUP, NL3_SIZES, NL3_ERROR
+        TYPE(NL3_SETUP), INTENT(IN)   :: SETUP
+        REAL(C_FLOAT), INTENT(IN)     :: SNLL(*), SNLM(*), SNLT(*),   &
+             SNLCD(*), SNLCS(*), SIG(*)
+        TYPE(NL3_SIZES), INTENT(IN)   :: SIZES
+        REAL(C_FLOAT), INTENT(OUT)    :: XSI(*), FRQ(*), QST2(*),     &
+             QST3(*), QST5(*), QST6(*)
+        INTEGER(C_INT), INTENT(OUT)   :: QST1(*), QST4(*)
+        TYPE(NL3_ERROR), INTENT(OUT)  :: ERR
+        INTEGER(C_INT)                :: INSNL3_CPP
+      END FUNCTION INSNL3_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IFRMIN, IFRMAX, IKD, IERR, IQ, NQD,  &
-         NQS, J, IFR, IQA, JJ, JF, NTHMX2,    &
-         JIQ, JOF, JQR, IST
-    INTEGER                 :: JFR(4), JFR1(4), JTH(4), JTH1(4)
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
-    INTEGER, ALLOCATABLE    :: AST1(:,:,:), AST2(:,:,:)
-    REAL                    :: SITMAX, XFRLN
-    REAL                    :: OFF12, OFF34, TH12, DEPTH,           &
-         S0, S1, S2, S3, S4, AUXFR(4),        &
-         WN0, WN1, WN2, WN3, WN4,             &
-         CG0, CG1, CG2, CG3, CG4, AUXF,       &
-         AA, BB, CC, DELTH(4), AUX1, AUX2,    &
-         WFR(4), WFR1(4), WTH(4), WTH1(4),    &
-         WFROFF, SIOFF, WF
-    !
-    TYPE QST
-      INTEGER               :: OFR(4), OFR1(4), OTH(4), OTH1(4)
-      REAL                  :: HFR(4), HFR1(4), HTH(4), HTH1(4)
-      REAL                  :: F1, F2, F3, F4, CQD, CQS
-    END TYPE QST
-    !
-    TYPE(QST), ALLOCATABLE  :: TSTORE(:,:)
+    INTEGER                 :: IERR, NKDTAB
+    TYPE(NL3_SETUP)         :: SETUP
+    TYPE(NL3_SIZES)         :: SIZES
+    TYPE(NL3_ERROR)         :: ERR
     !/
     !/ ------------------------------------------------------------------- /
     !/
-#ifdef W3_S
-    CALL STRACE (IENT, 'INSNL3')
-#endif
-    !
     ! 1.  Initialization ------------------------------------------------- *
-    ! 1.a Checks
+    ! 1.a Settings and constants
     !
-    XFRLN  = LOG(XFR)
+    ! Possible bug (documented 03-Dec-2026, kept): with the ST4 switch,
+    ! the former code (USE W3GDATMD without ONLY) used NKD = 1300 of
+    ! W3GDATMD (dimension of the ST4 dissipation tables) instead of
+    ! NKD = 275 of this module, so that the tables have 1300 relative
+    ! depths and XSIT is computed for 1300 depths, while W3SNL3 limits
+    ! the index of the relative depth to 275 (kd of about 0.075 at most).
+    ! This is kept here to keep the results unchanged, see NL3_ww3.cpp.
     !
-    IF ( LAMMAX.LE.0. .OR. LAMMAX.GT.0.5 .OR. DELTHM.LT.0. ) THEN
-      WRITE (NDSE,1000) LAMMAX, DELTHM
-      CALL EXTCDE ( 1000 )
-    END IF
-    !
-    ! 1.b Set up relative depths
-    !
-    ALLOCATE ( TSTORE(SNLNQ*4,1:NKD) )
-    !
-    DEPTH  = 1.
-    SITMIN = SQRT ( KDMIN * TANH(KDMIN) )
-    SITMAX = SQRT ( KDMAX * TANH(KDMAX) )
-    XSIT   = (SITMAX/SITMIN)**(1./REAL(NKD-1))
-    !
-#ifdef W3_T
-    WRITE (NDST,9010) NKD, KDMIN, KDMAX, XSIT
+#ifdef W3_ST4
+    NKDTAB = NKDST4
+#else
+    NKDTAB = NKD
 #endif
     !
-    ! 2.  Building quadruplet data base ---------------------------------- *
-    !     For quadruplet and interaction strength evaluation
+    SETUP%NFR    = NFR
+    SETUP%NTH    = NTH
+    SETUP%SNLNQ  = SNLNQ
+    SETUP%NKD    = NKDTAB
+    SETUP%DTH    = DTH
+    SETUP%XFR    = XFR
+    SETUP%KDMIN  = KDMIN
+    SETUP%KDMAX  = KDMAX
+    SETUP%LAMMAX = LAMMAX
+    SETUP%DELTHM = DELTHM
+    SETUP%GRAV   = GRAV
+    SETUP%DERA   = DERA
+    SETUP%TPIINV = TPIINV
     !
-    IFRMIN = 0
-    IFRMAX = 0
-    NTHMAX = 0
+    ! 1.b Checks and dimensions in C++ (sections 1 and 2 of the
+    !     former code, up to the dimensions of section 2.g)
     !
-    ! 2.a Loop over relative depths
+    IERR   = INSNL3_SIZES_CPP ( SETUP, SNLL, SNLM, SNLT, SNLCD, SNLCS, &
+         SIZES, ERR )
+    IF ( IERR .NE. 0 ) CALL INSNL3_ERROR
     !
-    S0     = SITMIN * SQRT ( GRAV / DEPTH )  / XSIT
+    SITMIN = SIZES%SITMIN
+    XSIT   = SIZES%XSIT
+    NFRMIN = SIZES%NFRMIN
+    NFRMAX = SIZES%NFRMAX
+    NFRCUT = SIZES%NFRCUT
+    NTHMAX = SIZES%NTHMAX
+    NTHEXP = SIZES%NTHEXP
+    NSPMIN = SIZES%NSPMIN
+    NSPMAX = SIZES%NSPMAX
+    NSPMX2 = SIZES%NSPMX2
+    NQA    = SIZES%NQA
     !
-    DO IKD=1, NKD
-      !
-      S0     = S0 * XSIT
-      CALL WAVNU2 ( S0, DEPTH, WN0, CG0, 1.E-6, 25, IERR)
-      !
-      ! 2.b Loop over representative quadruplets
-      !
-      NQA    = 0
-      NQD    = 0
-      NQS    = 0
-      !
-      DO IQ=1, SNLNQ
-        !
-#ifdef W3_T1
-        WRITE (NDST,9020) IKD, IQ, WN0*DEPTH, S0*TPIINV, DEPTH
-#endif
-        !
-        OFF12  = SNLM(IQ)
-        OFF34  = SNLL(IQ)
-        TH12   = SNLT(IQ) * DERA
-        IF ( SNLCD(IQ) .GT. 0. ) NQD = NQD + 1
-        IF ( SNLCS(IQ) .GT. 0. ) NQS = NQS + 1
-        !
-        IF ( TH12 .LT. 0. ) THEN
-          IF ( OFF12.LT.0. .OR. OFF12.GT.0.5 .OR.                 &
-               OFF34.LT.0. .OR. OFF34.GT.0.5 ) THEN
-            WRITE (NDSE,1001) OFF12, OFF34
-            CALL EXTCDE ( 1001 )
-          END IF
-        ELSE
-          IF ( SNLT(IQ).GT.DELTHM .OR. OFF12.LT.0. .OR.           &
-               OFF12.GE.1.                                        &
-               .OR.  OFF34.LT.MINLAM(OFF12,SNLT(IQ)) .OR.         &
-               OFF34.GT.MAXLAM(OFF12,SNLT(IQ)) ) THEN
-            WRITE (NDSE,1002) OFF12, OFF34, SNLT(IQ),             &
-                 MINLAM(OFF12,SNLT(IQ)), MAXLAM(OFF12,SNLT(IQ))
-            CALL EXTCDE ( 1002 )
-          END IF
-        END IF
-        !
-#ifdef W3_T1
-        WRITE (NDST,9021) SNLT(IQ), OFF12, OFF34,               &
-             SNLCD(IQ), SNLCS(IQ)
-#endif
-        !
-        ! 2.c Offset angles
-        !
-        S1     = S0 * ( 1. + OFF12 )
-        CALL WAVNU2 ( S1, DEPTH, WN1, CG1, 1.E-6, 25, IERR)
-        S2     = S0 * ( 1. - OFF12 )
-        CALL WAVNU2 ( S2, DEPTH, WN2, CG2, 1.E-6, 25, IERR)
-        S3     = S0 * ( 1. + OFF34 )
-        CALL WAVNU2 ( S3, DEPTH, WN3, CG3, 1.E-6, 25, IERR)
-        S4     = S0 * ( 1. - OFF34 )
-        CALL WAVNU2 ( S4, DEPTH, WN4, CG4, 1.E-6, 25, IERR)
-        !
-        AUXFR(1) = S1 / S0
-        AUXFR(2) = S2 / S0
-        AUXFR(3) = S3 / S0
-        AUXFR(4) = S4 / S0
-        !
-        IF ( TH12 .LT. 0. ) THEN
-          BB = 2. * WN0
-        ELSE
-          BB = WN1**2 + WN2**2 + 2.*WN1*WN2*COS(TH12)
-          BB = SQRT ( MAX ( BB , 0. ) )
-        END IF
-        !
-        IF ( TH12.LT.0. .AND. ABS(OFF12).LE.1.E-4 ) THEN
-          DELTH(1) = 0.
-          DELTH(2) = 0.
-        ELSE
-          CC       = WN1
-          AA       = WN2
-          AUX1     = (CC**2+BB**2-AA**2) / (2.*BB*CC)
-          AUX2     = (AA**2+BB**2-CC**2) / (2.*BB*AA)
-          DELTH(1) = - ACOS( MAX ( 0. , MIN ( 1. , AUX1 ) ) )
-          DELTH(2) =   ACOS( MAX ( 0. , MIN ( 1. , AUX2 ) ) )
-        END IF
-        CC       = WN3
-        AA       = WN4
-        AUX1     = (CC**2+BB**2-AA**2) / (2.*BB*CC)
-        AUX2     = (AA**2+BB**2-CC**2) / (2.*BB*AA)
-        DELTH(3) = - ACOS( MAX ( 0. , MIN ( 1. , AUX1 ) ) )
-        DELTH(4) =   ACOS( MAX ( 0. , MIN ( 1. , AUX2 ) ) )
-        !
-#ifdef W3_T1
-        WRITE (NDST,9022) DELTH(:) * RADE
-#endif
-        !
-        ! 2.d Frequency indices
-        !
-        DO J=1, 4
-          JFR (J) = INT( LOG(AUXFR(J)) / XFRLN )
-          JFR1(J) = JFR(J) + 1 * SIGN(1.,AUXFR(J)-1.)
-          WFR (J) = (XFR**JFR1(J)-AUXFR(J))/(XFR**JFR1(J)-XFR**JFR(J))
-          WFR1(J) = 1. - WFR(J)
-        END DO
-        !
-        IFRMIN = MIN ( IFRMIN , MINVAL(JFR1) )
-        IFRMAX = MAX ( IFRMAX , MAXVAL(JFR1) )
-        !
-#ifdef W3_T1
-        WRITE (NDST,9023) 1, JFR(1), JFR1(1), WFR(1), WFR1(1)
-        DO, J=2, 4
-          WRITE (NDST,9024) J, JFR(J), JFR1(J), WFR(J), WFR1(J)
-        END DO
-#endif
-        !
-        ! 2.e Directional indices
-        !
-        DO J=1, 4
-          AUX1    = DELTH(J) / DTH
-          JTH (J) = INT(AUX1)
-          JTH1(J) = JTH(J) + 1 * SIGN(1.,DELTH(J))
-          WTH1(J) = ABS(AUX1) - REAL(ABS(JTH(J)))
-          WTH (J) = 1. - WTH1(J)
-        END DO
-        !
-        NTHMAX = MAX ( NTHMAX , MAXVAL(ABS(JTH1)) )
-        !
-#ifdef W3_T1
-        WRITE (NDST,9025) 1, JTH(1), JTH1(1), WTH(1), WTH1(1)
-        DO, J=2, 4
-          WRITE (NDST,9024) J, JTH(J), JTH1(J), WTH(J), WTH1(J)
-        END DO
-#endif
-        !
-        ! 2.f Temp storage of data
-        !
-        IF ( SNLM(IQ).EQ.0. .AND. SNLT(IQ).LT.0. ) THEN
-          JJ     = 2
-        ELSE
-          JJ     = 4
-        END IF
-        !
-        DO J=1, JJ
-          SELECT CASE (J)
-          CASE (2)
-            JTH (3) = -JTH (3)
-            JTH (4) = -JTH (4)
-            JTH1(3) = -JTH1(3)
-            JTH1(4) = -JTH1(4)
-          CASE (3)
-            JTH     = -JTH
-            JTH1    = -JTH1
-          CASE (4)
-            JTH (3) = -JTH (3)
-            JTH (4) = -JTH (4)
-            JTH1(3) = -JTH1(3)
-            JTH1(4) = -JTH1(4)
-          CASE DEFAULT
-          END SELECT
-          !
-          NQA    = NQA + 1
-          TSTORE(NQA,IKD)%OFR  = JFR
-          TSTORE(NQA,IKD)%OFR1 = JFR1
-          TSTORE(NQA,IKD)%HFR  = WFR
-          TSTORE(NQA,IKD)%HFR1 = WFR1
-          TSTORE(NQA,IKD)%OTH  = JTH
-          TSTORE(NQA,IKD)%OTH1 = JTH1
-          TSTORE(NQA,IKD)%HTH  = WTH
-          TSTORE(NQA,IKD)%HTH1 = WTH1
-          IF ( JJ .EQ. 2 ) THEN
-            TSTORE(NQA,IKD)%CQD  = SNLCD(IQ) * 2.
-            TSTORE(NQA,IKD)%CQS  = SNLCS(IQ) * 2.
-          ELSE
-            TSTORE(NQA,IKD)%CQD  = SNLCD(IQ)
-            TSTORE(NQA,IKD)%CQS  = SNLCS(IQ)
-          END IF
-          AUXF                 = ( WN0 * S0 ) / CG0
-          TSTORE(NQA,IKD)%F1   = AUXF * CG1 / ( WN1 * S1 )
-          TSTORE(NQA,IKD)%F2   = AUXF * CG2 / ( WN2 * S2 )
-          TSTORE(NQA,IKD)%F3   = AUXF * CG3 / ( WN3 * S3 )
-          TSTORE(NQA,IKD)%F4   = AUXF * CG4 / ( WN4 * S4 )
-          !
-        END DO
-        !
-        ! ... End loop 2.b
-        !
-      END DO
-      !
-      ! ... End loop 2.a
-      !
-    END DO
-    !
-#ifdef W3_T1
-    WRITE (NDST,*)
-#endif
-#ifdef W3_T
-    WRITE (NDST,9026) NQA, SNLNQ*4, NQD, NQS
-#endif
-    !
-    ! 2.g Expanded spectral range
-    !
-    NTHMAX = NTHMAX + 1
-    !
-    NFRMIN =  1  + IFRMIN
-    NFRMAX = NFR + IFRMAX - IFRMIN
-    NFRCUT = NFR          - IFRMIN
-    NTHEXP = NTH + 2*NTHMAX
-    !
-    NSPMIN = 1 + (NFRMIN-1)*NTHEXP - NTHMAX
-    NSPMAX = NFRMAX * NTHEXP - NTHMAX
-    NSPMX2 = NFRCUT * NTHEXP - NTHMAX
-    !
-#ifdef W3_T
-    WRITE (NDST,9027) NFR, NFRMIN, NFRMAX, NFRCUT, NTH,          &
-         1-NTHMAX, NTH+NTHMAX, NTHEXP
-#endif
+    ! 2.  Allocate storage ----------------------------------------------- *
     !
     ALLOCATE ( MPARS(IGRID)%SNLPS%FRQ(NFRMAX),                      &
          MPARS(IGRID)%SNLPS%XSI(NFRMAX) )
     FRQ     => MPARS(IGRID)%SNLPS%FRQ
     XSI     => MPARS(IGRID)%SNLPS%XSI
     !
-    XSI(1:NFR) = SIG(1:NFR)
-    DO IFR=NFR+1, NFRMAX
-      XSI(IFR) = XSI(IFR-1) * XFR
-    END DO
-    FRQ    = XSI * TPIINV
-    !
-    ! 2.h Final storage
-    !
-    ALLOCATE ( MPARS(IGRID)%SNLPS%QST1(16,NQA,NKD),                 &
-         MPARS(IGRID)%SNLPS%QST3(6,NQA,NKD),                  &
-         MPARS(IGRID)%SNLPS%QST2(16,NQA,NKD) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%QST1(16,NQA,NKDTAB),              &
+         MPARS(IGRID)%SNLPS%QST3(6,NQA,NKDTAB),               &
+         MPARS(IGRID)%SNLPS%QST2(16,NQA,NKDTAB) )
     QST1   => MPARS(IGRID)%SNLPS%QST1
     QST2   => MPARS(IGRID)%SNLPS%QST2
     QST3   => MPARS(IGRID)%SNLPS%QST3
     !
-    ! 2.h.1 Basic data
-    !
-    DO IKD=1, NKD
-      DO IQA=1, NQA
-        !
-        DO J=1, 4
-          !
-          QST1((J-1)*4+1,IQA,IKD) = TSTORE(IQA,IKD)%OTH (J) +       &
-               TSTORE(IQA,IKD)%OFR (J) * NTHEXP
-          QST1((J-1)*4+2,IQA,IKD) = TSTORE(IQA,IKD)%OTH1(J) +       &
-               TSTORE(IQA,IKD)%OFR (J) * NTHEXP
-          QST1((J-1)*4+3,IQA,IKD) = TSTORE(IQA,IKD)%OTH (J) +       &
-               TSTORE(IQA,IKD)%OFR1(J) * NTHEXP
-          QST1((J-1)*4+4,IQA,IKD) = TSTORE(IQA,IKD)%OTH1(J) +       &
-               TSTORE(IQA,IKD)%OFR1(J) * NTHEXP
-          !
-          QST2((J-1)*4+1,IQA,IKD) = TSTORE(IQA,IKD)%HFR (J) *       &
-               TSTORE(IQA,IKD)%HTH (J)
-          QST2((J-1)*4+2,IQA,IKD) = TSTORE(IQA,IKD)%HFR (J) *       &
-               TSTORE(IQA,IKD)%HTH1(J)
-          QST2((J-1)*4+3,IQA,IKD) = TSTORE(IQA,IKD)%HFR1(J) *       &
-               TSTORE(IQA,IKD)%HTH (J)
-          QST2((J-1)*4+4,IQA,IKD) = TSTORE(IQA,IKD)%HFR1(J) *       &
-               TSTORE(IQA,IKD)%HTH1(J)
-          !
-        END DO
-        !
-        QST3(1,IQA,IKD) = TSTORE(IQA,IKD)%F1
-        QST3(2,IQA,IKD) = TSTORE(IQA,IKD)%F2
-        QST3(3,IQA,IKD) = TSTORE(IQA,IKD)%F3
-        QST3(4,IQA,IKD) = TSTORE(IQA,IKD)%F4
-        QST3(5,IQA,IKD) = TSTORE(IQA,IKD)%CQD
-        QST3(6,IQA,IKD) = TSTORE(IQA,IKD)%CQS
-        !
-      END DO
-    END DO
-    !
-    IF ( NQD .GT. 0 ) QST3(5,:,:) = QST3(5,:,:) / REAL(NQD)
-    IF ( NQS .GT. 0 ) QST3(6,:,:) = QST3(6,:,:) / REAL(NQS)
-    !
-    DEALLOCATE ( TSTORE )
-    !
-    ! 3.  Building quadruplet data base ---------------------------------- *
-    !     For constructing interactions and diagonal from contributions
-    !
-    NTHMX2 = 0
-    ALLOCATE ( MPARS(IGRID)%SNLPS%QST4(16,NQA,NKD),                 &
-         MPARS(IGRID)%SNLPS%QST5(16,NQA,NKD),                 &
-         MPARS(IGRID)%SNLPS%QST6(16,NQA,NKD) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%QST4(16,NQA,NKDTAB),              &
+         MPARS(IGRID)%SNLPS%QST5(16,NQA,NKDTAB),              &
+         MPARS(IGRID)%SNLPS%QST6(16,NQA,NKDTAB) )
     QST4   => MPARS(IGRID)%SNLPS%QST4
     QST5   => MPARS(IGRID)%SNLPS%QST5
     QST6   => MPARS(IGRID)%SNLPS%QST6
-    ALLOCATE ( AST1(16,NQA,NKD), AST2(16,NQA,NKD) )
     !
-    ! 3.a Loop over relative depths
+    ! 3.  Expanded frequencies and lookup tables in C++ (sections 2.g --- *
+    !     to 3.g of the former code)
     !
-    S0     = SITMIN * SQRT ( GRAV / DEPTH )  / XSIT
-    !
-    DO IKD=1, NKD
-      !
-      S0     = S0 * XSIT
-      CALL WAVNU2 ( S0, DEPTH, WN0, CG0, 1.E-6, 25, IERR)
-      !
-      ! 3.b Loop over representative quadruplets
-      !
-      NQA    = 0
-      !
-      DO IQ=1, SNLNQ
-        !
-#ifdef W3_T2
-        WRITE (NDST,9030) IKD, IQ, WN0*DEPTH, S0*TPIINV, DEPTH
-#endif
-        !
-        OFF12  = SNLM(IQ)
-        OFF34  = SNLL(IQ)
-        TH12   = SNLT(IQ) * DERA
-        !
-#ifdef W3_T2
-        WRITE (NDST,9031) SNLT(IQ), OFF12, OFF34
-#endif
-        !
-        ! 3.c Frequency indices
-        !
-        AUXFR(1) = ( 1. + OFF12 )
-        AUXFR(2) = ( 1. - OFF12 )
-        AUXFR(3) = ( 1. + OFF34 )
-        AUXFR(4) = ( 1. - OFF34 )
-        !
-        DO J=1, 4
-          JFR (J) = INT( LOG(AUXFR(J)) / XFRLN )
-          JFR1(J) = JFR(J) + 1 * SIGN(1.,AUXFR(J)-1.)
-          WFR (J) = (XFR**JFR1(J)-AUXFR(J))/(XFR**JFR1(J)-XFR**JFR(J))
-          WFR1(J) = 1. - WFR(J)
-        END DO
-        !
-#ifdef W3_T2
-        WRITE (NDST,9032) 1, JFR(1), JFR1(1), WFR(1), WFR1(1)
-        DO, J=2, 4
-          WRITE (NDST,9033) J, JFR(J), JFR1(J), WFR(J), WFR1(J)
-        END DO
-#endif
-        !
-        ! 3.d Loop over quadruplet components
-        !
-        DO JIQ=1, 4
-          !
-          IF ( JIQ .LE. 2 ) THEN
-            WF     = -1.
-          ELSE
-            WF     =  1.
-          END IF
-          !
-          ! 3.e Loop over frequency offsets, get directional offsets
-          !
-          DO JOF=1, 2
-            !
-            IF ( JOF .EQ. 1 ) THEN
-              IFR    = -JFR(JIQ)
-              WFROFF =  WFR(JIQ)
-            ELSE
-              IFR    = -JFR1(JIQ)
-              WFROFF =  WFR1(JIQ)
-            END IF
-            !
-            SIOFF  = S0 * XFR**IFR
-            CALL WAVNU2 ( SIOFF, DEPTH, WN0, CG0, 1.E-6, 25, IERR)
-            S1     = SIOFF * ( 1. + OFF12 )
-            CALL WAVNU2 ( S1, DEPTH, WN1, CG1, 1.E-6, 25, IERR)
-            S2     = SIOFF * ( 1. - OFF12 )
-            CALL WAVNU2 ( S2, DEPTH, WN2, CG2, 1.E-6, 25, IERR)
-            S3     = SIOFF * ( 1. + OFF34 )
-            CALL WAVNU2 ( S3, DEPTH, WN3, CG3, 1.E-6, 25, IERR)
-            S4     = SIOFF * ( 1. - OFF34 )
-            CALL WAVNU2 ( S4, DEPTH, WN4, CG4, 1.E-6, 25, IERR)
-            !
-#ifdef W3_T2
-            WRITE (NDST,9034) JIQ, JOF, IFR, WFROFF, SIOFF/S0
-#endif
-            !
-            IF ( TH12 .LT. 0. ) THEN
-              BB = 2. * WN0
-            ELSE
-              BB = WN1**2 + WN2**2 + 2.*WN1*WN2*COS(TH12)
-              BB = SQRT ( MAX ( BB , 0. ) )
-            END IF
-            !
-            IF ( TH12.LT.0. .AND. ABS(OFF12).LE.1.E-4 ) THEN
-              DELTH(1) = 0.
-              DELTH(2) = 0.
-            ELSE
-              CC       = WN1
-              AA       = WN2
-              AUX1     = (CC**2+BB**2-AA**2) / (2.*BB*CC)
-              AUX2     = (AA**2+BB**2-CC**2) / (2.*BB*AA)
-              DELTH(1) = - ACOS( MAX ( 0. , MIN ( 1. , AUX1 ) ) )
-              DELTH(2) =   ACOS( MAX ( 0. , MIN ( 1. , AUX2 ) ) )
-            END IF
-            CC       = WN3
-            AA       = WN4
-            AUX1     = (CC**2+BB**2-AA**2) / (2.*BB*CC)
-            AUX2     = (AA**2+BB**2-CC**2) / (2.*BB*AA)
-            DELTH(3) = - ACOS( MAX ( 0. , MIN ( 1. , AUX1 ) ) )
-            DELTH(4) =   ACOS( MAX ( 0. , MIN ( 1. , AUX2 ) ) )
-            !
-#ifdef W3_T2
-            WRITE (NDST,9035) DELTH(:) * RADE
-#endif
-            !
-            AUX1    = DELTH(JIQ) / DTH
-            JTH (JIQ) = INT(AUX1)
-            JTH1(JIQ) = JTH(JIQ) + 1 * SIGN(1.,DELTH(JIQ))
-            WTH1(JIQ) = ABS(AUX1) - REAL(ABS(JTH(JIQ)))
-            WTH (JIQ) = 1. - WTH1(JIQ)
-            !
-            NTHMX2 = MAX ( NTHMX2 , ABS(JTH1(JIQ)) )
-            !
-#ifdef W3_T2
-            WRITE (NDST,9036) JIQ, JTH(JIQ), JTH1(JIQ),         &
-                 WTH(JIQ), WTH1(JIQ)
-#endif
-            !
-            ! 3.f Loop over quadruplet realizations
-            !
-            IF ( SNLM(IQ).EQ.0. .AND. SNLT(IQ).LT.0. ) THEN
-              JJ     = 2
-            ELSE
-              JJ     = 4
-            END IF
-            !
-            DO JQR=1, JJ
-              !
-              SELECT CASE (JQR)
-              CASE (2)
-                JTH (3) = -JTH (3)
-                JTH (4) = -JTH (4)
-                JTH1(3) = -JTH1(3)
-                JTH1(4) = -JTH1(4)
-              CASE (3)
-                JTH     = -JTH
-                JTH1    = -JTH1
-              CASE (4)
-                JTH (3) = -JTH (3)
-                JTH (4) = -JTH (4)
-                JTH1(3) = -JTH1(3)
-                JTH1(4) = -JTH1(4)
-              CASE DEFAULT
-                JTH     = -JTH
-                JTH1    = -JTH1
-              END SELECT
-              !
-              IST    = (JIQ-1)*4 + (JOF-1)*2 + 1
-              AST1(IST,NQA+JQR,IKD) = IFR
-              AST2(IST,NQA+JQR,IKD) = JTH(JIQ)
-              QST5(IST,NQA+JQR,IKD) = WF * ( WFROFF * WTH(JIQ) )
-              QST6(IST,NQA+JQR,IKD) = WF * ( WFROFF * WTH(JIQ) )**2
-              IST    = IST + 1
-              AST1(IST,NQA+JQR,IKD) = IFR
-              AST2(IST,NQA+JQR,IKD) = JTH1(JIQ)
-              QST5(IST,NQA+JQR,IKD) = WF * ( WFROFF * WTH1(JIQ) )
-              QST6(IST,NQA+JQR,IKD) = WF * ( WFROFF * WTH1(JIQ) )**2
-              !
-              ! ... End loop 3.f
-              !
-            END DO
-            !
-            ! ... End loop 3.e
-            !
-          END DO
-          !
-          ! ... End loop 3.d
-          !
-        END DO
-        !
-#ifdef W3_T3
-        DO JQR=1, JJ
-          WRITE (NDST,9037) IKD, NQA+JQR
-          DO IST=1, 16
-            WRITE (NDST,9038) IST, AST1(IST,NQA+JQR,IKD),       &
-                 AST2(IST,NQA+JQR,IKD),       &
-                 QST5(IST,NQA+JQR,IKD),       &
-                 QST6(IST,NQA+JQR,IKD)
-          END DO
-        END DO
-#endif
-        !
-        ! ... End loop 3.b
-        !
-        NQA    = NQA + JJ
-        !
-      END DO
-      !
-      ! ... End loop 3.a
-      !
-    END DO
-    !
-    ! 3.g Finalize storage
-    !
-    QST4 = AST1*NTHEXP + AST2
-    !
-    IF ( NTHMAX .LT. NTHMX2 ) THEN
-      WRITE (NDSE,1010) NTHMAX, NTHMX2
-      CALL EXTCDE ( 1010 )
-    END IF
-    IF ( NQA .NE. SIZE(AST1(1,:,1)) ) THEN
-      WRITE (NDSE,1011) NQA, SIZE(AST1(1,:,1))
-      CALL EXTCDE ( 1011 )
-    END IF
-    !
-    DEALLOCATE ( AST1, AST2 )
+    IERR   = INSNL3_CPP ( SETUP, SNLL, SNLM, SNLT, SNLCD, SNLCS,      &
+         SIG(1:NFR), SIZES, XSI, FRQ, QST1, QST2, QST3, QST4, QST5,  &
+         QST6, ERR )
+    IF ( IERR .NE. 0 ) CALL INSNL3_ERROR
     !
     RETURN
-    !
-    ! Formats
-    !
-1000 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
-         '     PARAMETER OUT OF RANGE '/                        &
-         '     LAMMAX, DELTHM :', 2E12.4/)
-1001 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
-         '     PARAMETER OUT OF RANGE '/                        &
-         '     MU, LAMBDA :', 2E12.4/)
-1002 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
-         '     PARAMETER OUT OF RANGE '/                        &
-         '     MU, LAMBDA, TH12 :',3E12.4/                      &
-         '     LAMBDA RANGE     :',2E12.4)
-1010 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
-         '     NTHMAX LESS THAN NTHMX2 :', 2I8/)
-1011 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
-         '     NQA INCONSISTENT :', 2I8/)
-    !
-#ifdef W3_T
-9010 FORMAT (/' TEST INSNL3: NKD, KDMIN/MAX/X : ',I8,3F10.4)
-#endif
-    !
-#ifdef W3_T1
-9020 FORMAT (/' TEST INSNL3: IKD, IQ, KD, F, D: ',2I8,2F10.4,F10.2)
-9021 FORMAT (/' TEST INSNL3: TH12             : ',3X,F8.2/       &
-         '              OFF12, OFF34     : ',3X,2F8.2/      &
-         '              CD, CS           : ',3X,2E10.2)
-9022 FORMAT ( '              ANGLES (DEGR)    : ',1X,4F8.2)
-9023 FORMAT ( '              FREQUENCY IND.   : ',1X,3I4,2F6.2)
-9024 FORMAT ( '                               : ',1X,3I4,2F6.2)
-9025 FORMAT ( '              DIRECTIONAL IND. : ',1X,3I4,2F6.2)
-#endif
-#ifdef W3_T
-9026 FORMAT ( ' TEST INSNL3: FILLING FIRST DATA TABLES :'/        &
-         '              NQA AND MAXIMUM  : ',2I8/            &
-         '              NQD AND NQS      : ',2I8)
-9027 FORMAT ( '              NFR, MIN/MAX/CUT : ',4I8/            &
-         '              NTH, MIN/MAX/EXP : ',4I8)
-#endif
-    !
-#ifdef W3_T2
-9030 FORMAT (/' TEST INSNL3: IKD, IQ, KD, F, D: ',2I8,2F10.4,F10.2)
-9031 FORMAT (/' TEST INSNL3: TH12             : ',3X,F8.2/       &
-         '              OFF12, OFF34     : ',3X,2F8.2)
-9032 FORMAT ( '              FREQUENCY IND.   : ',1X,3I4,2F6.2)
-9033 FORMAT ( '                               : ',1X,3I4,2F6.2)
-9034 FORMAT ( '              J,J,J, W, SIn    : ',1X,3I4,2F6.2)
-9035 FORMAT ( '              ANGLES (DEGR)    : ',3X,4F8.2)
-9036 FORMAT ( '              DIRECTIONAL IND. : ',1X,3I4,2F6.2)
-#endif
-#ifdef W3_T3
-9037 FORMAT (/' TEST INSNL3: STORAGE ARRAYS FOR IKD, IQA =',2I6)
-9038 FORMAT (23X,3I4,3F8.3)
-#endif
     !/
     !/ Embedded subroutines
     !/
   CONTAINS
     !/ ------------------------------------------------------------------- /
-
     !>
-    !> @brief Calculate minimum allowed lambda for quadruplet configuration.
-    !>
-    !> @param    MU       Quadruplet parameters.
-    !> @param    THETA    Theta in degrees.
-    !> @returns  MINLAM   Minimum allowed lambda.
+    !> @brief Error message and program abort for an error of the C++
+    !>  computation (error labels of the former code).
     !>
     !> @author H. L. Tolman
-    !> @date   28-Jan-2004
+    !> @date   03-Dec-2026
     !>
-    REAL FUNCTION MINLAM ( MU, THETA )
+    SUBROUTINE INSNL3_ERROR
       !/
-      !/                  +-----------------------------------+
-      !/                  | WAVEWATCH-III           NOAA/NCEP |
-      !/                  |           H. L. Tolman            |
-      !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         28-Jan-2004 |
-      !/                  +-----------------------------------+
+      !/    03-Dec-2026 : Origination (error escapes of the former code).
       !/
-      !/    28-Jan-2009 : Origination.
-      !/
-      !  1. Purpose :
+      SELECT CASE ( ERR%CODE )
+      CASE ( 1000 )
+        WRITE (NDSE,1000) ERR%RVALUES(1:2)
+      CASE ( 1001 )
+        WRITE (NDSE,1001) ERR%RVALUES(1:2)
+      CASE ( 1002 )
+        WRITE (NDSE,1002) ERR%RVALUES(1:5)
+      CASE ( 1010 )
+        WRITE (NDSE,1010) ERR%IVALUES(1:2)
+      CASE ( 1011 )
+        WRITE (NDSE,1011) ERR%IVALUES(1:2)
+      CASE DEFAULT
+        WRITE (NDSE,1099) ERR%CODE
+      END SELECT
+      CALL EXTCDE ( ERR%CODE )
       !
-      !     Calculate minimum allowed lambda for quadruplet configuration.
+      ! Formats
       !
-      !  3. Parameters :
-      !
-      !     Parameter list
-      !     ----------------------------------------------------------------
-      !       MU, THETA  Real   Quadruplet parameters, theta in degree.
-      !     ----------------------------------------------------------------
-      !
-      ! 10. Source code :
-      !
-      !/ ------------------------------------------------------------------- /
-      IMPLICIT NONE
+1000  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     PARAMETER OUT OF RANGE '/                        &
+           '     LAMMAX, DELTHM :', 2E12.4/)
+1001  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     PARAMETER OUT OF RANGE '/                        &
+           '     MU, LAMBDA :', 2E12.4/)
+1002  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     PARAMETER OUT OF RANGE '/                        &
+           '     MU, LAMBDA, TH12 :',3E12.4/                      &
+           '     LAMBDA RANGE     :',2E12.4)
+1010  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     NTHMAX LESS THAN NTHMX2 :', 2I8/)
+1011  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     NQA INCONSISTENT :', 2I8/)
+1099  FORMAT (/' *** WAVEWATCH-III ERROR IN INSNL3 :'/                &
+           '     EXCEPTION IN C++ (MEMORY), CODE :', I8/)
       !/
-      !/ Parameter list
-      !/
-      REAL, INTENT(IN)        :: MU, THETA
-      !/
-      !/ Local parameters
-      !/
-      REAL                    :: MULOC, THETAR, BB, AUX
-      !/
-      !/ ------------------------------------------------------------------- /
-      !/
-      IF ( THETA .LT. 0. ) THEN
-        MINLAM = 0.
-      ELSE
-        MULOC  = MAX ( 0. , MIN ( 1., MU ) )
-        THETAR = THETA * ATAN(1.) / 45.
-        BB     = (1.+MULOC)**4 + (1.-MULOC)**4 +                    &
-             2. * (1.+MULOC)**2 * (1.-MULOC)**2 * COS(THETAR)
-        BB     = SQRT ( MAX ( BB , 0. ) )
-        AUX    = MAX ( 0. , 0.5*BB-1. )
-        MINLAM = SQRT ( AUX )
-      END IF
-      !
-      RETURN
-      !/
-      !/ End of MINLAM ----------------------------------------------------- /
-      !/
-    END FUNCTION MINLAM
-    !/ ------------------------------------------------------------------- /
-
-    !>
-    !> @attention replaced (likely typo) 'minimum' from original header here
-    !>  with 'maximum'.
-    !> @brief Calculate maximum allowed lambda for quadruplet configuration.
-    !>
-    !> @param    MU       Quadruplet parameters.
-    !> @param    THETA    Theta in degrees.
-    !> @returns  MAXLAM   Maximum allowed lambda.
-    !>
-    !> @author H. L. Tolman
-    !> @date   28-Jan-2004
-    !>
-    REAL FUNCTION MAXLAM ( MU, THETA )
-      !/
-      !/                  +-----------------------------------+
-      !/                  | WAVEWATCH-III           NOAA/NCEP |
-      !/                  |           H. L. Tolman            |
-      !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         28-Jan-2004 |
-      !/                  +-----------------------------------+
-      !/
-      !/    28-Jan-2009 : Origination.
-      !/
-      !  1. Purpose :
-      !
-      !     Calculate minimum allowed lambda for quadruplet configuration.
-      !
-      !  3. Parameters :
-      !
-      !     Parameter list
-      !     ----------------------------------------------------------------
-      !       MU, THETA  Real   Quadruplet parameters, theta in degree.
-      !     ----------------------------------------------------------------
-      !
-      ! 10. Source code :
-      !
-      !/ ------------------------------------------------------------------- /
-      IMPLICIT NONE
-      !/
-      !/ Parameter list
-      !/
-      REAL, INTENT(IN)        :: MU, THETA
-      !/
-      !/ Local parameters
-      !/
-      REAL                    :: MULOC, THETAR, BB, AUX
-      !/
-      !/ ------------------------------------------------------------------- /
-      !/
-      IF ( THETA .LT. 0. ) THEN
-        MAXLAM = 0.5
-      ELSE
-        MULOC  = MAX ( 0. , MIN ( 1., MU ) )
-        THETAR = THETA * ATAN(1.) / 45.
-        BB     = (1.+MULOC)**4 + (1.-MULOC)**4 +                    &
-             2. * (1.+MULOC)**2 * (1.-MULOC)**2 * COS(THETAR)
-        BB     = SQRT ( MAX ( BB , 0. ) )
-        MAXLAM = 0.25 * BB
-      END IF
-      !
-      RETURN
-      !/
-      !/ End of MAXLAM ----------------------------------------------------- /
-      !/
-    END FUNCTION MAXLAM
+    END SUBROUTINE INSNL3_ERROR
     !/
     !/ End of INSNL3 ----------------------------------------------------- /
     !/

@@ -16,7 +16,7 @@
  * Changes from the Fortran code: the explanation (REASON) of the status of a
  * grid file is limited to 160 characters, as CHARACTER(LEN=160) REASON; an
  * exception in the grid file routines gives the status unreadable with the
- * reason "exception", as the former C interface.
+ * reason "exception", as the former C interface of the grid files.
  *
  * Kept as in the WW3 code (please review, not tested): for an invalid IQ_DISP,
  * Q_CTRGRID returned an undefined IGRID after the error DISPER; it is 0 here.

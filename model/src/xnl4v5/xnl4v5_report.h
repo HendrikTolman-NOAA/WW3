@@ -23,7 +23,7 @@
  *
  * Each Xnl instance (xnl4v5.h) owns its report. In WAVEWATCH III, W3SNL2M
  * (w3snl2md.F90) reads the report of the library after XNL_INIT (INSNL2) and
- * XNL_MAIN (W3SNL2) through the C interface (xnl4v5_capi.h): it prints the
+ * XNL_MAIN (W3SNL2) through the C interface of NL2_ww3.h: it prints the
  * messages to NDSE and stops the model after an error, writes the log and
  * print lines to the files xnl4v5.log and xnl4v5.prt, and the screen lines
  * to NDSO.

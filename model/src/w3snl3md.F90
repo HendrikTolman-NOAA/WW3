@@ -22,6 +22,7 @@
 !>       No unauthorized use without permission.
 !>
 MODULE W3SNL3MD
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   !/                  +-----------------------------------+
   !/                  | WAVEWATCH-III           NOAA/NCEP |
@@ -39,6 +40,7 @@ MODULE W3SNL3MD
   !/    13-Aug-2010 : Move to NL3.                        ( version 3.15 )
   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
   !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+  !/    03-Dec-2026 : W3SNL3 computed in C++ (NL3_ww3.cpp) ( version X.XX )
   !/
   !/    Copyright 2008-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -74,8 +76,6 @@ MODULE W3SNL3MD
   !      Name      Type  Scope    Description
   !     ----------------------------------------------------------------
   !      W3SNL3    Subr. Public   Multiple DIA for arbitrary depth.
-  !      EXPAND    Subr. W3SNL3   Expand spectrum for indirect address.
-  !      EXPND2    Subr. W3SNL3   Expand Snl and D contributions.
   !      INSNL3    Subr. Public   Corresponding initialization routine.
   !      MINLAM    R.F.  INSNL3   Minimum lambda for quadruplet.
   !      MAXLAM    R.F.  INSNL3   Maximum lambda for quadruplet.
@@ -98,6 +98,10 @@ MODULE W3SNL3MD
   !       but were not found worth the large coding effort involved.
   !     - WAVNU1 is used in W3SNL3  for consistency with spectral grid
   !       description.
+  !     - The computation of W3SNL3, with the former embedded routines
+  !       EXPAND and EXPND2, is done in C++ (W3SNL3_CPP, NL3_ww3.cpp,
+  !       declared in NL3_ww3.h) since 03-Dec-2026. The possible bugs
+  !       kept there are documented in NL3_ww3.cpp and in W3SNL3.
   !     - WAVNU2 is used in INSNL3  for accuracy in the computation of
   !       the layout of the quadruplets (higher computational cost is
   !       not an issue with initialization routine).
@@ -134,7 +138,18 @@ MODULE W3SNL3MD
   !
   REAL, PRIVATE               :: SITMIN, XSIT
   !
+  !  Dimensions, settings and constants for the C++ computation of W3SNL3
+  !  (structure Nl3Grid in NL3_ww3.h)
+  !
+  TYPE, BIND(C) :: NL3_GRID
+    INTEGER(C_INT) :: NFR, NTH, NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP, &
+         NSPMIN, NSPMAX, NSPMX2, NQA, NKD
+    REAL(C_FLOAT)  :: FACHFE, FACTI1, FACTI2, SNLMSC, SNLNSC, SNLSFD,  &
+         SNLSFS, SITMIN, XSIT, GRAV, TPI, TPIINV, TPI11
+  END TYPE NL3_GRID
+  !
   PUBLIC
+  PRIVATE :: NL3_GRID
   !/
 CONTAINS
   !/ ------------------------------------------------------------------- /
@@ -190,6 +205,7 @@ CONTAINS
     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
     !/    25-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
     !/    01-Dec-2009 : Bug fix frequency filtering.        ( version 3.13 )
+    !/    03-Dec-2026 : Computation in C++ (NL3_ww3.cpp)    ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -284,7 +300,10 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
+    !      WAVNU1    Subr. W3DISPMD Dispersion relation (lookup table).
+    !      WAVNU3    Subr. W3DISPMD Dispersion relation (PDLIB switch).
+    !      W3SNL3_CPP
+    !                Subr. C++      Computation (NL3_ww3.cpp).
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -316,6 +335,28 @@ CONTAINS
     !     - Contributions are first computed in the convetional spectral
     !       space and are then expancded "in place" into the expanded
     !       spectral space in EXPND2.
+    !     - Since 03-Dec-2026 the computation is done in C++ (W3SNL3_CPP,
+    !       NL3_ww3.cpp, declared in NL3_ww3.h), including the former
+    !       embedded routines EXPAND and EXPND2. The wavenumbers and group
+    !       velocities of the extended frequencies are computed here with
+    !       WAVNU1 (WAVNU3 with the PDLIB switch), as before. The S switch
+    !       code is removed, as for the other converted source terms.
+    !     - Possible bug (kept, see NL3_ww3.cpp): the conversion of the
+    !       source term back to wave action (section 5) uses the frequency
+    !       range IF2MIN to IF2MAX of the last quadruplet realization only,
+    !       so that with several quadruplets with different frequency
+    !       ranges part of the source term is not converted. No effect for
+    !       the default single quadruplet.
+    !     - Possible bug (kept): EXPND2 was called with the same array as
+    !       input and output (not allowed by the Fortran standard); it
+    !       worked because EXPND2 copied the input first.
+    !     - Possible bug (reproducibility): the results of the former
+    !       Fortran code depended on the vectorization by gfortran, which
+    !       used the vector powf of glibc (libmvec) for blocks of
+    !       frequencies in the loop of SCALE1 and SCALE2 (section 1.c), and
+    !       the scalar powf for the other frequencies. The C++ code uses the
+    !       scalar powf throughout; it is bitwise identical to the former
+    !       Fortran code compiled with -fno-tree-vectorize (see NL3_ww3.cpp).
     !
     !  8. Structure :
     !
@@ -323,26 +364,36 @@ CONTAINS
     !
     !  9. Switches :
     !
-    !     !/S    Enable subroutine tracing.
+    !     !/PDLIB  Use WAVNU3 instead of WAVNU1 for the extended
+    !              frequencies.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS
-    USE W3GDATMD, ONLY: NFR => NK, NTH, SIG, FACHFE, FACTI1, FACTI2,&
+    USE CONSTANTS, ONLY: GRAV, TPI, TPIINV
+    USE W3GDATMD, ONLY: NFR => NK, NTH, FACHFE, FACTI1, FACTI2,     &
          NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP,     &
-         NSPMIN, NSPMAX, NSPMX2, FRQ, XSI, NQA,      &
+         NSPMIN, NSPMAX, NSPMX2, XSI, NQA,           &
          QST1, QST2, QST3, QST4, QST5, QST6, SNLMSC, &
          SNLNSC, SNLSFD, SNLSFS
-    USE W3ODATMD, ONLY: NDSE, NDST
     !
-    USE W3SERVMD, ONLY: EXTCDE
     USE W3DISPMD, ONLY: WAVNU1, WAVNU3
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE W3SNL3_CPP ( A, XWN, XCG, DEPTH, GRID, QST1, QST2,  &
+           QST3, QST4, QST5, QST6, XSI, S, D )                        &
+           BIND(C, NAME='w3snl3_cpp')
+        IMPORT :: C_INT, C_FLOAT, NL3_GRID
+        REAL(C_FLOAT), INTENT(IN)         :: A(*), XWN(*), XCG(*),   &
+             QST2(*), QST3(*), QST5(*), QST6(*), XSI(*)
+        INTEGER(C_INT), INTENT(IN)        :: QST1(*), QST4(*)
+        REAL(C_FLOAT), VALUE, INTENT(IN)  :: DEPTH
+        TYPE(NL3_GRID), INTENT(IN)        :: GRID
+        REAL(C_FLOAT), INTENT(OUT)        :: S(*), D(*)
+      END SUBROUTINE W3SNL3_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -353,41 +404,18 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER            :: IFR, IERR, IKD, JKD(NFRCUT), IQA, IF1MIN, &
-         IF1MAX, IF2MIN, IF2MAX, ISP0, ISPX0, ITH, &
-         ISP, ISPX
-#ifdef W3_S
-    INTEGER, SAVE      :: IENT = 0
-#endif
-    INTEGER            :: LQST1(16), LQST4(16)
-    REAL               :: XSITLN, SIT, FPROP, FQ1, FQ2, FQ3, FQ4,   &
-         AUX1, AUX2
-    REAL               :: XWN(NFRMAX), XCG(NFRMAX), SCALE1(NFRCUT), &
-         SCALE2(NFRCUT), LQST2(16), FACT(6),       &
-         LQST5(16), LQST6(16)
-    REAL               :: UE(NSPMIN:NSPMAX), DSB(NSPMIN:NSPMX2),    &
-         DD1(NSPMIN:NSPMX2), DD2(NSPMIN:NSPMX2),   &
-         DD3(NSPMIN:NSPMX2), DD4(NSPMIN:NSPMX2)
+    INTEGER            :: IFR
+    REAL               :: XWN(NFRMAX), XCG(NFRMAX)
+    TYPE(NL3_GRID)     :: GRID
+    !
+    ! (2 pi)**11 folded by the compiler, as in the original expressions
+    ! TPI**11 of section 1.c
+    !
+    REAL, PARAMETER    :: TPI11 = TPI**11
     !/
     !/ ------------------------------------------------------------------- /
     !/
-#ifdef W3_S
-    CALL STRACE (IENT, 'W3SNL3')
-#endif
-    !
     ! 1.  Initialization ------------------------------------------------- *
-    ! 1.a Constants and arrays
-    !
-    XSITLN = LOG(XSIT)
-    !
-    S      = 0.
-    D      = 0.
-    !     DSB    = 0.
-    !     DD1    = 0.
-    !     DD2    = 0.
-    !     DD3    = 0.
-    !     DD4    = 0.
-    !
     ! 1.a Extended frequency range
     !
     XWN(1:NFR) = WN
@@ -401,376 +429,41 @@ CONTAINS
 #endif
     END DO
     !
-    ! 1.b Expanded pseudo spetrum
+    ! 1.b Dimensions, settings and constants
     !
-    CALL EXPAND ( UE )
+    GRID%NFR    = NFR
+    GRID%NTH    = NTH
+    GRID%NFRMIN = NFRMIN
+    GRID%NFRMAX = NFRMAX
+    GRID%NFRCUT = NFRCUT
+    GRID%NTHMAX = NTHMAX
+    GRID%NTHEXP = NTHEXP
+    GRID%NSPMIN = NSPMIN
+    GRID%NSPMAX = NSPMAX
+    GRID%NSPMX2 = NSPMX2
+    GRID%NQA    = NQA
+    GRID%NKD    = NKD
+    GRID%FACHFE = FACHFE
+    GRID%FACTI1 = FACTI1
+    GRID%FACTI2 = FACTI2
+    GRID%SNLMSC = SNLMSC
+    GRID%SNLNSC = SNLNSC
+    GRID%SNLSFD = SNLSFD
+    GRID%SNLSFS = SNLSFS
+    GRID%SITMIN = SITMIN
+    GRID%XSIT   = XSIT
+    GRID%GRAV   = GRAV
+    GRID%TPI    = TPI
+    GRID%TPIINV = TPIINV
+    GRID%TPI11  = TPI11
     !
-    ! 1.c Set up scaling functions
+    ! 2.  Expanded pseudo spectrum, interactions and diagonal term in ---- *
+    !     C++ (sections 1.b to 5 of the former code)
     !
-    AUX1   = 1. / ( TPI**11 * GRAV**(4.-SNLMSC) )
-    AUX2   = GRAV**2 / TPI**11
-    !
-    DO IFR=1, NFRCUT
-      SCALE1(IFR) = AUX1 * XWN(IFR)**(4.+SNLMSC) *                 &
-           XSI(IFR)**(13.-2.*SNLMSC) / XCG(IFR)**2
-      SCALE2(IFR) = AUX2 * XWN(IFR)**11 *                          &
-           (XWN(IFR)*DEPTH)**SNLNSC / XCG(IFR)
-    END DO
-    !
-    ! 1.d Set up depth scaling counters
-    !
-    DO IFR=1, NFRCUT
-      SIT      = XSI(IFR) * SQRT(DEPTH/GRAV)
-      IKD      = 1 + NINT ( ( LOG(SIT) - LOG(SITMIN) ) / XSITLN )
-      JKD(IFR) = MAX ( 1 , MIN(IKD,NKD) )
-    END DO
-    !
-    ! 2.  Base loop over quadruplet realizations ------------------------- *
-    !
-    DO IQA=1 , NQA
-      !
-      ! 3.  Obtain quadruplet energies for all spectral bins --------------- *
-      ! 3.a Set frequency ranges
-      !
-      AUX1   = QST3(5,IQA,1)
-      AUX2   = QST3(6,IQA,1)
-      !
-      IF1MIN = 1
-      IF1MAX = NFRCUT
-      IF2MIN = 1
-      IF2MAX = NFR
-      !
-      IF ( AUX1 .LE. 0. .AND. AUX2 .LE. 0. ) THEN
-        !
-        CYCLE
-        !
-      ELSE IF ( AUX2 .LE. 0. ) THEN
-        !
-        SIT    = SNLSFD * SQRT(GRAV/DEPTH)
-        IFR    = NINT ( FACTI2 + FACTI1*LOG(SIT) )
-        IF ( IFR .GT. NFR ) CYCLE
-        !
-        IF ( IFR .GT. 1 ) THEN
-          IF1MIN = MAX ( 1 , IFR )
-          IF2MIN = MAX ( 1 , IF1MIN + NFRMIN )
-          DSB(1:(IF1MIN-1)*NTH) = 0.
-          DD1(1:(IF1MIN-1)*NTH) = 0.
-          DD2(1:(IF1MIN-1)*NTH) = 0.
-          DD3(1:(IF1MIN-1)*NTH) = 0.
-          DD4(1:(IF1MIN-1)*NTH) = 0.
-        END IF
-        !
-      ELSE IF ( AUX1 .LE. 0. ) THEN
-        !
-        SIT    = SNLSFS * SQRT(GRAV/DEPTH)
-        IFR    = NINT ( FACTI2 + FACTI1*LOG(SIT) )
-        IF ( IFR .LT. 1 ) CYCLE
-        !
-        IF ( IFR .LT. NFRCUT ) THEN
-          IF1MAX = MIN ( NFRCUT, IFR )
-          !               IF2MAX = NFR
-          DSB(IF1MAX*NTH+1:NFRCUT*NTH) = 0.
-          DD1(IF1MAX*NTH+1:NFRCUT*NTH) = 0.
-          DD2(IF1MAX*NTH+1:NFRCUT*NTH) = 0.
-          DD3(IF1MAX*NTH+1:NFRCUT*NTH) = 0.
-          DD4(IF1MAX*NTH+1:NFRCUT*NTH) = 0.
-        END IF
-        !
-      END IF
-      !
-      ! 3.b Loop over frequencies
-      !
-      DO IFR=IF1MIN, IF1MAX
-        !
-        ! 3.c Find discrete depths
-        !
-        IKD    = JKD(IFR)
-        !
-        ! 3.d Get offsets and weights
-        !
-        LQST1  = QST1(:,IQA,IKD)
-        LQST2  = QST2(:,IQA,IKD)
-        FACT   = QST3(:,IQA,IKD)
-        FACT(1:4) = FACT(1:4) * XCG(IFR) / ( XWN(IFR) *XSI(IFR) )
-        FPROP  = SCALE1(IFR)*FACT(5) + SCALE2(IFR)*FACT(6)
-        !
-        ! 3.e Loop over directions
-        !
-        ISP0   = (IFR-1)*NTH
-        ISPX0  = (IFR-1)*NTHEXP
-        !
-        DO ITH=1, NTH
-          !
-          ISP    = ISP0 + ITH
-          ISPX   = ISPX0 + ITH
-          !
-          FQ1    = ( UE(ISPX+LQST1( 1)) * LQST2( 1) +               &
-               UE(ISPX+LQST1( 2)) * LQST2( 2) +               &
-               UE(ISPX+LQST1( 3)) * LQST2( 3) +               &
-               UE(ISPX+LQST1( 4)) * LQST2( 4) ) * FACT(1)
-          FQ2    = ( UE(ISPX+LQST1( 5)) * LQST2( 5) +               &
-               UE(ISPX+LQST1( 6)) * LQST2( 6) +               &
-               UE(ISPX+LQST1( 7)) * LQST2( 7) +               &
-               UE(ISPX+LQST1( 8)) * LQST2( 8) ) * FACT(2)
-          FQ3    = ( UE(ISPX+LQST1( 9)) * LQST2( 9) +               &
-               UE(ISPX+LQST1(10)) * LQST2(10) +               &
-               UE(ISPX+LQST1(11)) * LQST2(11) +               &
-               UE(ISPX+LQST1(12)) * LQST2(12) ) * FACT(3)
-          FQ4    = ( UE(ISPX+LQST1(13)) * LQST2(13) +               &
-               UE(ISPX+LQST1(14)) * LQST2(14) +               &
-               UE(ISPX+LQST1(15)) * LQST2(15) +               &
-               UE(ISPX+LQST1(16)) * LQST2(16) ) * FACT(4)
-          !
-          AUX1   = FQ1 * FQ2 * ( FQ3 + FQ4 )
-          AUX2   = FQ3 * FQ4 * ( FQ1 + FQ2 )
-          DSB(ISP) = FPROP * ( AUX1 - AUX2 )
-          !
-          AUX1   = FQ3 + FQ4
-          AUX2   = FQ3 * FQ4
-          DD1(ISP) = FPROP * FACT(1) * ( FQ2 * AUX1 - AUX2 )
-          DD2(ISP) = FPROP * FACT(2) * ( FQ1 * AUX1 - AUX2 )
-          !
-          AUX1   = FQ1 + FQ2
-          AUX2   = FQ1 * FQ2
-          DD3(ISP) = FPROP * FACT(3) * ( AUX2 - FQ4*AUX1 )
-          DD4(ISP) = FPROP * FACT(4) * ( AUX2 - FQ3*AUX1 )
-          !
-          ! ... End loop 3.e
-          !
-        END DO
-        !
-        ! ... End loop 3.b
-        !
-      END DO
-      !
-      ! 3.e Expand arrays
-      !
-      CALL EXPND2 ( DSB(1:NTH*NFRCUT), DSB )
-      CALL EXPND2 ( DD1(1:NTH*NFRCUT), DD1 )
-      CALL EXPND2 ( DD2(1:NTH*NFRCUT), DD2 )
-      CALL EXPND2 ( DD3(1:NTH*NFRCUT), DD3 )
-      CALL EXPND2 ( DD4(1:NTH*NFRCUT), DD4 )
-      !
-      ! 4.  Put it all together -------------------------------------------- *
-      ! 4.a Loop over frequencies
-      !
-      DO IFR=IF2MIN, IF2MAX
-        !
-        ! 4.b Find discrete depths and storage
-        !
-        IKD    = JKD(IFR)
-        !
-        ! 4.c Get offsets and weights
-        !
-        LQST4  = QST4(:,IQA,IKD)
-        LQST5  = QST5(:,IQA,IKD)
-        LQST6  = QST6(:,IQA,IKD)
-        !
-        ! 4.d Loop over directions
-        !
-        ISPX0  = (IFR-1)*NTHEXP
-        !
-        DO ITH=1, NTH
-          !
-          ISPX   = ISPX0 + ITH
-          !
-          S(ITH,IFR) = S(ITH,IFR) + DSB(ISPX+LQST4( 1)) * LQST5( 1) &
-               + DSB(ISPX+LQST4( 2)) * LQST5( 2) &
-               + DSB(ISPX+LQST4( 3)) * LQST5( 3) &
-               + DSB(ISPX+LQST4( 4)) * LQST5( 4) &
-               + DSB(ISPX+LQST4( 5)) * LQST5( 5) &
-               + DSB(ISPX+LQST4( 6)) * LQST5( 6) &
-               + DSB(ISPX+LQST4( 7)) * LQST5( 7) &
-               + DSB(ISPX+LQST4( 8)) * LQST5( 8) &
-               + DSB(ISPX+LQST4( 9)) * LQST5( 9) &
-               + DSB(ISPX+LQST4(10)) * LQST5(10) &
-               + DSB(ISPX+LQST4(11)) * LQST5(11) &
-               + DSB(ISPX+LQST4(12)) * LQST5(12) &
-               + DSB(ISPX+LQST4(13)) * LQST5(13) &
-               + DSB(ISPX+LQST4(14)) * LQST5(14) &
-               + DSB(ISPX+LQST4(15)) * LQST5(15) &
-               + DSB(ISPX+LQST4(16)) * LQST5(16)
-          !
-          D(ITH,IFR) = D(ITH,IFR) + DD1(ISPX+LQST4( 1)) * LQST6( 1) &
-               + DD1(ISPX+LQST4( 2)) * LQST6( 2) &
-               + DD1(ISPX+LQST4( 3)) * LQST6( 3) &
-               + DD1(ISPX+LQST4( 4)) * LQST6( 4) &
-               + DD2(ISPX+LQST4( 5)) * LQST6( 5) &
-               + DD2(ISPX+LQST4( 6)) * LQST6( 6) &
-               + DD2(ISPX+LQST4( 7)) * LQST6( 7) &
-               + DD2(ISPX+LQST4( 8)) * LQST6( 8) &
-               + DD3(ISPX+LQST4( 9)) * LQST6( 9) &
-               + DD3(ISPX+LQST4(10)) * LQST6(10) &
-               + DD3(ISPX+LQST4(11)) * LQST6(11) &
-               + DD3(ISPX+LQST4(12)) * LQST6(12) &
-               + DD4(ISPX+LQST4(13)) * LQST6(13) &
-               + DD4(ISPX+LQST4(14)) * LQST6(14) &
-               + DD4(ISPX+LQST4(15)) * LQST6(15) &
-               + DD4(ISPX+LQST4(16)) * LQST6(16)
-          !
-          ! ... End loop 4.d
-          !
-        END DO
-        !
-        ! ... End loop 4.a
-        !
-      END DO
-      !
-      ! ... End of loop 2.
-      !
-    END DO
-    !
-    ! 5.  Convert back to wave action ------------------------------------ *
-    !
-    DO IFR=IF2MIN, IF2MAX
-      S(:,IFR) = S(:,IFR) / XSI(IFR) * XCG(IFR) * TPIINV
-    END DO
+    CALL W3SNL3_CPP ( A, XWN, XCG, DEPTH, GRID, QST1, QST2, QST3,    &
+         QST4, QST5, QST6, XSI, S, D )
     !
     RETURN
-    !/
-    !/ Embedded subroutines
-    !/
-  CONTAINS
-    !/ ------------------------------------------------------------------- /
-
-    !>
-    !> @brief Expand spectrum, subroutine used to simplify addressing.
-    !>
-    !> @param[out] SPEC  Expanded spectrum.
-    !>
-    !> @author H. L. Tolman
-    !> @date   21-Aug-2009
-    !>
-    SUBROUTINE EXPAND ( SPEC )
-      !/
-      !/                  +-----------------------------------+
-      !/                  | WAVEWATCH-III           NOAA/NCEP |
-      !/                  |           H. L. Tolman            |
-      !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         21-Aug-2009 |
-      !/                  +-----------------------------------+
-      !/
-      !/    03-Jul-2008 : Origination.                        ( version 3.13 )
-      !/    21-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
-      !/
-      !  1. Purpose :
-      !
-      !     Expand spectrum, subroutine used to simplify addressing.
-      !
-      !  3. Parameters :
-      !
-      !     Parameter list
-      !     ----------------------------------------------------------------
-      !       SPEC    R.A.  O   Expanded spectrum.
-      !     ----------------------------------------------------------------
-      !
-      ! 10. Source code :
-      !
-      !/ ------------------------------------------------------------------- /
-      IMPLICIT NONE
-      !/
-      !/ Parameter list
-      !/
-      REAL, INTENT(OUT)       :: SPEC(1-NTHMAX:NTH+NTHMAX,NFRMIN:NFRMAX)
-      !/
-      !/ Local parameters
-      !/
-      INTEGER                 :: IFR, ITH
-      !/
-      !/ ------------------------------------------------------------------- /
-      !
-      SPEC(:,NFRMIN:0) = 0.
-      !
-      SPEC(1:NTH,1:NFR) = A * TPI
-      !
-      DO IFR=1, NFR
-        SPEC(1:NTH,IFR) = SPEC(1:NTH,IFR) * XSI(IFR) / XCG(IFR)
-      END DO
-      !
-      DO IFR=NFR+1, NFRMAX
-        SPEC(1:NTH,IFR) = SPEC(1:NTH,IFR-1) * FACHFE
-      END DO
-      !
-      DO ITH=1, NTHMAX
-        SPEC(NTH+ITH,1:NFRMAX) = SPEC(   ITH   ,1:NFRMAX)
-        SPEC( 1 -ITH,1:NFRMAX) = SPEC(NTH+1-ITH,1:NFRMAX)
-      END DO
-      !
-      RETURN
-      !/
-      !/ End of EXPAND ----------------------------------------------------- /
-      !/
-    END SUBROUTINE EXPAND
-    !/ ------------------------------------------------------------------- /
-
-    !>
-    !> @brief Expand spectrum to simplify indirect addressing.
-    !>
-    !> @details Done 'in place' with temporary array ( ARIN = AROUT ).
-    !>
-    !> @param[in]  ARIN   Input array.
-    !> @param[out] AROUT  Output array.
-    !>
-    !> @author H. L. Tolman
-    !> @date   16-Jul-2008
-    !>
-    SUBROUTINE EXPND2 ( ARIN, AROUT )
-      !/
-      !/                  +-----------------------------------+
-      !/                  | WAVEWATCH-III           NOAA/NCEP |
-      !/                  |           H. L. Tolman            |
-      !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         16-Jul-2008 |
-      !/                  +-----------------------------------+
-      !/
-      !/    16-Jul-2008 : Origination.                        ( version 3.13 )
-      !/
-      !  1. Purpose :
-      !
-      !     Expand spectrum to simplify indirect addressing.
-      !     Done 'in place' with temporary array ( ARIN = AROUT )
-      !
-      !  3. Parameters :
-      !
-      !     Parameter list
-      !     ----------------------------------------------------------------
-      !       SPIN    R.A.  I   Input array.
-      !       SPOUT   R.A.  I   Output array.
-      !     ----------------------------------------------------------------
-      !
-      ! 10. Source code :
-      !
-      !/ ------------------------------------------------------------------- /
-      IMPLICIT NONE
-      !/
-      !/ Parameter list
-      !/
-      REAL, INTENT(IN)      :: ARIN(NTH,NFRCUT)
-      REAL, INTENT(OUT)     :: AROUT(1-NTHMAX:NTH+NTHMAX,NFRMIN:NFRCUT)
-      !/
-      !/ Local parameters
-      !/
-      INTEGER               :: IFR, ITH
-      REAL                  :: TEMP(NTH,NFRCUT)
-      !/
-      !/ ------------------------------------------------------------------- /
-      !
-      TEMP   = ARIN
-      !
-      AROUT(:,NFRMIN:0) = 0.
-      !
-      AROUT(1:NTH,1:NFRCUT) = TEMP
-      !
-      DO ITH=1, NTHMAX
-        AROUT(NTH+ITH,1:NFRCUT) = AROUT(   ITH   ,1:NFRCUT)
-        AROUT( 1 -ITH,1:NFRCUT) = AROUT(NTH+1-ITH,1:NFRCUT)
-      END DO
-      !
-      RETURN
-      !/
-      !/ End of EXPND2 ----------------------------------------------------- /
-      !/
-    END SUBROUTINE EXPND2
     !/
     !/ End of W3SNL3 ----------------------------------------------------- /
     !/

@@ -8,11 +8,34 @@
  * source term routine for WAVEWATCH IV (WW4).
  * @details Pure C++20 implementation of the BT1 JONSWAP bottom friction source
  * term (W3SBT1) for one spatial point, with a C-compatible interface called
- * from the WAVEWATCH III (WW3) Fortran module w3sbt1md.F90. Starting point of
- * the WW4 conversion of the BT1 source term. The output spectrum (wave action
- * density source term S(k,theta)) is described in BT1_ww3.h. Each routine has
- * its full documentation (details, contracts and heritage) in front of its
- * definition, and a shorter version with its declaration in BT1_ww3.h.
+ * from the WAVEWATCH III (WW3) Fortran module w3sbt1md.F90 (declarations in
+ * BT1_ww3.h). Starting point of the WW4 conversion of the BT1 source term. The
+ * method and the output spectrum (wave action density source term S(k,theta))
+ * are described below. Each routine has its full documentation (details,
+ * contracts and heritage) in front of its definition, and a shorter version
+ * with its declaration in BT1_ww3.h.
+ *
+ * Bottom friction according to the empirical JONSWAP formulation (Hasselmann
+ * et al., 1973; Bouws and Komen, 1983). For the wave action density spectrum
+ * N(k,theta) the source term is linear in N,
+ * S_bt(k,theta) = D_bt(k) N(k,theta), with diagonal term
+ * D_bt(k) = (C_bt / d) max[0, c_g k / sigma - 0.5], where
+ * C_bt = 2 Gamma / g (SBTC1), d is the mean water depth, c_g the group
+ * velocity, k the wavenumber and sigma the radian frequency. The empirical
+ * constant Gamma is -0.038 m^2/s^3 (JONSWAP) or -0.067 m^2/s^3 (Bouws and
+ * Komen, 1983). The bottom friction is set to zero for wavenumbers with
+ * k d > 6 (deep water), so that D_bt(k) is non-zero only for the lowest
+ * wavenumber bands, up to but not including the first band with k d > 6.
+ *
+ * Output spectrum: the source term is a wave action density source term
+ * S_bt(k,theta) on the same (k,theta) spectral grid as the action density
+ * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
+ * F(k,theta) is the variance (energy) density spectrum and sigma the radian
+ * (intrinsic) frequency. The spectra are stored as 1-D (flattened) arrays in
+ * Fortran order, so that the index of direction ith and wavenumber ik (both
+ * 0-based) is is = ith + nth * ik, with nth the number of directions. As the
+ * diagonal term D_bt depends on wavenumber only, it is the same for all
+ * directions of a wavenumber band.
  *
  * References:
  * - Hasselmann, K., et al., 1973: Measurements of wind-wave growth and swell
@@ -35,7 +58,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt1md.F90 (W3SBT1) by Hendrik L. Tolman.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 // Local

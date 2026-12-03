@@ -9,12 +9,65 @@
  * @details Pure C++20 implementation of the BT4 SHOWEX bottom friction source
  * term (W3SBT4) for one spatial point and of its initialization (TABU_ERF),
  * with C-compatible interfaces called from the WAVEWATCH III (WW3) Fortran
- * module w3sbt4md.F90. Starting point of the WW4 conversion of the BT4 source
- * term. The input and output spectrum (wave action density N(k,theta)) and the
- * parts of the WW3 code that are kept for review are described in BT4_ww3.h.
- * Each routine has its full documentation (details, contracts and heritage) in
- * front of its definition, and a shorter version with its declaration in
- * BT4_ww3.h.
+ * module w3sbt4md.F90 (declarations in BT4_ww3.h). Starting point of the WW4
+ * conversion of the BT4 source term. The method, the input and output spectrum
+ * (wave action density N(k,theta)) and the parts of the WW3 code that are kept
+ * for review are described below. Each routine has its full documentation
+ * (details, contracts and heritage) in front of its definition, and a shorter
+ * version with its declaration in BT4_ww3.h.
+ *
+ * Bottom friction over a movable sandy bed, based on the eddy viscosity model
+ * of Grant and Madsen (1979) with the roughness parameterization of Tolman
+ * (1994) as adjusted by Ardhuin et al. (2003), and a sub-grid treatment of
+ * the water depth following Tolman (1995). The source term is linear in the
+ * spectrum,
+ * S_bt(k,theta) = -f_e u_b sigma^2 / (2 g sinh^2(k d)) N(k,theta),
+ * where f_e is the dissipation factor (from a table of the friction factor as
+ * a function of a_b / k_N), u_b the r.m.s. bottom orbital velocity, a_b the
+ * r.m.s. bottom orbital displacement and k_N the Nikuradse roughness. The
+ * roughness is the sum of a ripple roughness k_r = a_b A_1 (psi / psi_c)^A_2
+ * and a sheet flow roughness k_s = 0.0655 a_b (u_b^2 / ((s - 1) g a_b))^1.4
+ * (Wilson, 1989) when the normalized Shields number psi / psi_c exceeds A_3,
+ * and a relict roughness max(A_5, A_6 D_50, A_4 a_b) otherwise. Here psi is
+ * the Shields number from the skin friction factor (roughness D_50), psi_c
+ * the critical Shields number, s the sediment specific gravity and A_1 to A_6
+ * the empirical coefficients of the BT4 namelist (SBTCX).
+ *
+ * Sub-grid depth variability: the Shields number is computed for the depths
+ * d (1 - 0.001), d (1 + 0.001) and d. If its variation with depth, scaled
+ * with the relative depth standard deviation sigma_d (SBTCX(5)), is large
+ * enough, the roughness is the probability-weighted sum of the relict and
+ * the active (ripple and sheet flow) roughness, with the probability of
+ * active ripples taken from a tabulated function (erf table). The bulk
+ * quantities (u_b, a_b, ripple wavelength) are those of the central depth d.
+ *
+ * Other outputs: the bedform parameters (roughness k_N and the two components
+ * of the potential ripple wavelength, 0.6 times the orbital diameter along
+ * the mean direction of the orbital motion, negative for relict ripples), and
+ * the momentum flux to the bottom boundary layer TAUBBL.
+ *
+ * Input and output spectrum: the source term is a wave action density source
+ * term S_bt(k,theta) on the same (k,theta) spectral grid as the action density
+ * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
+ * F(k,theta) is the variance (energy) density spectrum and sigma the radian
+ * (intrinsic) frequency. The diagonal term depends on wavenumber only. The
+ * spectra are stored as 1-D (flattened) arrays in Fortran order, so that the
+ * index of direction ith and wavenumber ik (both 0-based) is is = ith + nth *
+ * ik, with nth the number of directions.
+ *
+ * Possible bugs in the WW3 code, reproduced here to keep the results
+ * identical (to be reviewed before use in WW4):
+ * - The momentum flux TAUBBL uses ECOS(IS) and ESIN(IS) with the spectral index
+ *   IS instead of the direction index ITH. In WW3 only the first NTH elements
+ *   of ECOS and ESIN (the directions) are set and the others are zero, so that
+ *   only the first frequency band contributes to TAUBBL. The arrays are passed
+ *   in full for this reason. The intended expression is probably the sum over
+ *   all bands with ECOS(ITH) and ESIN(ITH).
+ * - The erf table is (1 + erf(x)) / 2 for x from -4 to 4. The factor
+ *   2**(1/2) in TABU_ERF is an integer expression equal to 1 (1/2 is integer
+ *   division). The cumulative normal distribution (1 + erf(x / sqrt(2))) / 2,
+ *   with x in standard deviations (XERFMAX = 4 "number of stdev"), may have
+ *   been intended.
  *
  * References:
  * - Ardhuin, F., T. G. Drake and T. H. C. Herbers, 2002: Observations of
@@ -45,7 +98,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt4md.F90 (W3SBT4, INSBT4 and TABU_ERF) by F. Ardhuin and J. Lepesqueur.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -237,7 +290,7 @@ float compute_tabu_erf(const std::span<float> erf_table,
 // --- compute_w3sbt4 ---------------------------------------------------------
 /**
  * @brief Computes the BT4 SHOWEX bottom friction source term (W3SBT4).
- * @details Movable-bed bottom friction, see file description in BT4_ww3.h.
+ * @details Movable-bed bottom friction, see file description.
  * The steps are:
  * 1. Limit D_50 to [1e-5, 1] and set the background roughness
  *    max(A_5, A_6 D_50).

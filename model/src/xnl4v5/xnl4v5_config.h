@@ -7,70 +7,13 @@
  * @brief Declarations of the configuration of the Xnl library for the WRT
  * (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 translation of the configuration of the Xnl
- * library by G. Ph. van Vledder (mod_xnl4v5.f90), used by WAVEWATCH III
- * (WW3) for the NL2 source term, used by the class Xnl (xnl4v5.h; former
- * Q_SETCONFIG, Q_CHKCONFIG and XNL_INIT). The Xnl library
- * is kept as a separate library (namespace xnl4v5, CMake target
- * xnl4v5_lib). Implementations are in xnl4v5_config.cpp. The settings use
- * the Xnl Fortran names for easy cross-referencing with mod_xnl4v5.f90.
- *
- * This is the fifth stage of the translation of the Xnl library:
- * - The default settings and the settings that depend on IQUAD (Q_SETCONFIG,
- *   apply_default_settings).
- * - The settings of the configuration file xnl4v5.cfg, one KEY value pair
- *   per line (Q_SETCONFIG, apply_config_entry). The file itself is read by
- *   the caller of the library (in WW3 INSNL2, list-directed READ), since
- *   file input and output are kept outside of the computational code.
- * - The check of the settings (Q_CHKCONFIG, check_config). The messages are
- *   returned, and added to the status report (xnl4v5_report.h) by
- *   Xnl::check_config (former Q_CHKCONFIG).
- * - The number of points on a locus in the QUAD arrays (KLOCUS, XNL_INIT,
- *   compute_klocus).
- * The summary of the settings (Q_SUMMARY) and the error and stack
- * administration (Q_ERROR, Q_STACK) are in xnl4v5.cpp (class Xnl).
- *
- * Changes from the Fortran code:
- * - The settings IQ_INTEG, IQ_INTERP, IQ_T13, IQ_TRF and IQ_XDIA, which were
- *   never used in the computations, are removed with their keys (INTEG,
- *   INTERP, T13, TRANSF, XDIA) and checks. These keys are now ignored as
- *   unknown keys. IQ_INTERP was always 1 (bi-linear interpolation, the only
- *   method of the kernel). The value 1 is kept in the header of the BQF files.
- * - The settings IQ_TEST and IQ_TRACE are removed with their keys (TEST,
- *   TRACE), their check and their output (test file xnl4v5.tst, trace of the
- *   routines), as the S and T switch code of the converted WAVEWATCH III
- *   source terms. These keys are now ignored as unknown keys.
- * - Bug fixed: the check of IQ_INTEG tested IQ_MAKE > 3 instead of
- *   IQ_INTEG > 3, so that an invalid IQ_MAKE above 3 gave an extra error
- *   "Invalid value for iq_integ". This check is removed with IQ_INTEG.
- *
- * Kept as in the WW3 code (please review, see xnl4v5_config.cpp for
- * details):
- * - Q_CHKCONFIG rejects IQ_MOD = 0 if KLOCUS < NLOCUS0, but KLOCUS is set by
- *   XNL_INIT only after the check. In the first call of XNL_INIT, KLOCUS is
- *   still zero, so that IQ_MOD = 0 is always rejected.
- * - The keys DEPTH and SECTOR are read, but their values are overwritten
- *   before use (by the depths of XNL_INIT, and by the directions in Q_INIT).
- *   SECTOR is only checked.
- * - Possible bug in WW3 (w3gridmd.F90, READNL), outside the Xnl library: the
- *   depths of namelist ANL2 are copied to DPTHNL only if reading the namelist
- *   fails, so that the depths given by the user are discarded. The depths
- *   passed to XNL_INIT for IQTYPE = 3 are therefore always the WW3 defaults
- *   (NDEPTH depths, geometric from 640 m to 10 m). Together with the key
- *   DEPTH, which has no effect, the user cannot set the depths of the
- *   interaction grids. To be addressed in WAVEWATCH IV.
- * - The key SCREEN no longer produces output inside the computations that
- *   were translated to C++.
- * - Unknown keys are ignored without a message. GEOM = 1 is changed to 0
- *   (geometric scaling is disabled), with a message only for screen or print
- *   output.
- * - IQ_CPLE = 3 and IQ_LOCUS = 0 are accepted, although they are not
- *   supported (see xnl4v5_physics.h and xnl4v5_grid.h).
- * - The error for an invalid IQUAD states "default settings", but no
- *   defaults are used and the initialization stops. This error cannot occur
- *   from XNL_INIT, which checks IQUAD before.
- * - The message for an invalid number of directions names NKQ instead of NAQ,
- *   and both messages for the numbers of wavenumbers and directions state
- *   "< 0" for the test < 1.
+ * library by G. Ph. van Vledder (mod_xnl4v5.f90), used by WAVEWATCH III (WW3)
+ * for the NL2 source term, used by the class Xnl (xnl4v5.h; former Q_SETCONFIG,
+ * Q_CHKCONFIG and XNL_INIT). The Xnl library is kept as a separate library
+ * (namespace xnl4v5, CMake target xnl4v5_lib). The settings use the Xnl Fortran
+ * names for easy cross-referencing with mod_xnl4v5.f90. The translation stage,
+ * the changes from the Fortran code and the parts of the WW3 code that are kept
+ * for review are described in xnl4v5_config.cpp.
  *
  * Attribution: original Xnl library (GurboQuad version 5.03), 1999-2003,
  * Gerbrant Ph. van Vledder, ALKYON Hydraulic Consultancy & Research. No
@@ -96,7 +39,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_SETCONFIG, Q_CHKCONFIG and part of XNL_INIT),
  * as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef XNL4V5_CONFIG_H

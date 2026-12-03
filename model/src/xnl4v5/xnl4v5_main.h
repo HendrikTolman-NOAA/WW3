@@ -8,39 +8,15 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Declares the C++20 translation of the WAM depth scaling (Q_DSCALE
  * with Z_STEPS) and of the check of the conservation laws (Q_CHKCONS) of the
- * Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90 and serv_xnl4v5.f90),
- * used by WAVEWATCH III (WW3) for the NL2 source term, called from the
- * class Xnl (xnl4v5.cpp, XNL_MAIN and Q_SEARCHGRID). The Xnl library is kept
- * as a separate library (namespace xnl4v5, CMake target xnl4v5_lib).
- * Implementations are in xnl4v5_main.cpp; XNL_MAIN itself is Xnl::compute
- * (xnl4v5.cpp). The xnl4v5 routines use descriptive variable names; the Xnl
- * Fortran names are given in the documentation for cross-referencing with
- * mod_xnl4v5.f90.
- *
- * This is the fourth stage of the translation of the Xnl library. Both
- * routines are called by XNL_MAIN at each computation of the nonlinear
- * interactions:
- * - Q_DSCALE computes the depth scale factor of the WAM model (Herterich and
- *   Hasselmann, 1980; Komen et al., 1994) from the mean wavenumber of the
- *   spectrum. It is used for IQUAD = 2 (deep water transfer with WAM depth
- *   scaling), and by Q_SEARCHGRID (IQ_SEARCH = 1) to scale the transfer of
- *   the nearest available grid to the actual depth.
- * - Q_CHKCONS computes the integrals of the transfer for energy, action and
- *   momentum, which should be zero. They are only written to the print output
- *   (status report).
- *
- * Kept as in the WW3 code (please review, see xnl4v5_main.cpp for details):
- * - Z_STEPS (now in xnl4v5_physics.cpp) leaves the steps undefined for two
- *   points (the first and last step are copied from the second step, which
- *   is not computed). The C++ code uses zero. This does not occur for the
- *   spectral grids of WW3.
- * - Q_CHKCONS loops over the module dimensions NKQ and NAQ instead of its
- *   arguments NK and NDIR. These are equal in the Xnl library (Q_INIT and
- *   XNL_INIT), so that this has no effect. Q_CHKCONS also enters and leaves
- *   the subroutine stack as Q_CHKLAW instead of Q_CHKCONS.
- * - Q_DSCALE requires at least two directions (the directional step is the
- *   difference of the first two directions). The directional step cancels in
- *   the mean wavenumber.
+ * Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90 and serv_xnl4v5.f90), used
+ * by WAVEWATCH III (WW3) for the NL2 source term, called from the class Xnl
+ * (xnl4v5.cpp, XNL_MAIN and Q_SEARCHGRID). The Xnl library is kept as a
+ * separate library (namespace xnl4v5, CMake target xnl4v5_lib). XNL_MAIN itself
+ * is Xnl::compute (xnl4v5.cpp). The xnl4v5 routines use descriptive variable
+ * names; the Xnl Fortran names are given in the documentation for
+ * cross-referencing with mod_xnl4v5.f90. The routines, their use, the parts of
+ * the WW3 code that are kept for review and the references are described in
+ * xnl4v5_main.cpp.
  *
  * Attribution: original Xnl library (GurboQuad version 5.03), 1999-2003,
  * Gerbrant Ph. van Vledder, ALKYON Hydraulic Consultancy & Research. No
@@ -66,7 +42,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_DSCALE, Q_CHKCONS) and serv_xnl4v5.f90
  * (Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef XNL4V5_MAIN_H

@@ -6,12 +6,38 @@
  * @file NL2_ww3.cpp
  * @brief Implementation of the interface routines of the exact nonlinear
  * interactions (NL2, WRT method of the Xnl library) for WAVEWATCH IV (WW4).
- * @details The routines, the conversion of the spectra and the single Xnl
- * instance of the C interface are described in NL2_ww3.h. All C interfaces
- * catch exceptions (allocation failures), since they are called from
- * Fortran: insnl2_cpp then returns 8, w3snl2_cpp returns 1, and the error
- * EXCEPTION is added to the report if possible. The order of all floating
- * point operations follows w3snl2md.F90.
+ * @details Implementation of the WAVEWATCH III (WW3) interface routines INSNL2
+ * and W3SNL2 of w3snl2md.F90 and their C interface (declarations in NL2_ww3.h).
+ * The routines, the conversion of the spectra and the single Xnl instance of
+ * the C interface are described below. All C interfaces catch exceptions
+ * (allocation failures), since they are called from Fortran: insnl2_cpp then
+ * returns 8, w3snl2_cpp returns 1, and the error EXCEPTION is added to the
+ * report if possible. The order of all floating point operations follows
+ * w3snl2md.F90.
+ *
+ * Spectra: WW3 stores the action density spectrum N(k,theta) as A(ITH,IK)
+ * (direction fastest), the Xnl library uses the action density spectrum
+ * A(sigma,theta) as a function of radian frequency and direction, with
+ * frequency fastest. W3SNL2 converts the spectrum (transposition and
+ * A(sigma,theta) = N(k,theta) / c_g), and converts the transfer and diagonal
+ * term back (S = S2 c_g, D = D2), as the Fortran code.
+ *
+ * The C interface uses a single Xnl instance, as the former Fortran module
+ * m_xnldata of the Xnl library. The configuration file xnl4v5.cfg is read by
+ * INSNL2 in Fortran and passed with nl2_config_entry_add_cpp. The status
+ * report of the library (warnings, errors and output lines) is read by
+ * W3SNL2M in Fortran with the nl2_message_*, nl2_output_* and
+ * nl2_report_clear_cpp functions, and written to the WW3 output units and
+ * the files xnl4v5.log and xnl4v5.prt.
+ *
+ * Kept as in the WW3 code (please review, not tested):
+ * - INSNL2 passes the directions TH in radians, while XNL_INIT expects
+ *   degrees. This has no effect for the full circle (IGRD = 3) used here
+ *   (see xnl4v5_init.cpp).
+ * - There is one Xnl instance. INSNL2 initializes it each time a model
+ *   definition file is read, so that with several grids (ww3_multi) the setup
+ *   of the last grid is used for all grids, which is wrong if the spectral
+ *   grids differ.
  *
  * References (the method is implemented in the Xnl library, see
  * model/src/xnl4v5/, whose files give the same references):
@@ -64,7 +90,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snl2md.F90
  * (INSNL2, W3SNL2) by Hendrik L. Tolman and Gerbrant Ph. van Vledder.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -209,7 +235,7 @@ struct Library {
 
 // --- library ----------------------------------------------------------------
 /**
- * @brief The single instance of the C interface (see NL2_ww3.h).
+ * @brief The single instance of the C interface (see file description).
  * @return The instance.
  */
 Library &library() {
@@ -313,7 +339,7 @@ void nl2_config_entry_add_cpp(const char *const key, const int key_length,
 
 // --- insnl2_cpp -------------------------------------------------------------
 /**
- * @brief Initialization (INSNL2), see NL2_ww3.h.
+ * @brief Initialization (INSNL2), see file description.
  * @param SIG Radian frequencies SIG(1:NK).
  * @param TH Directions in radians.
  * @param NK Number of frequencies.
@@ -358,7 +384,7 @@ int insnl2_cpp(const float *const SIG, const float *const TH, const int NK,
 
 // --- w3snl2_cpp -------------------------------------------------------------
 /**
- * @brief Source term for one spatial point (W3SNL2), see NL2_ww3.h.
+ * @brief Source term for one spatial point (W3SNL2), see file description.
  * @param A Action density A(NTH,NK).
  * @param CG Group velocities (NK).
  * @param DEPTH Water depth in m.

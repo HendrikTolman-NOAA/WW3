@@ -6,7 +6,20 @@
  * @file xnl4v5_quad.cpp
  * @brief Implementation of the storage of the interaction grid (QUAD arrays)
  * of the Xnl library for the WRT (exact) nonlinear four-wave interactions.
- * @details The storage and its use are described in xnl4v5_quad.h.
+ * @details Implementation of the storage of the QUAD arrays (declarations in
+ * xnl4v5_quad.h). The storage and its use are described below.
+ *
+ * The arrays are owned by QuadStorage. The storage replaces the allocation
+ * in Q_ALLOCATE of mod_xnl4v5.f90 (translated from the Xnl library by G. Ph.
+ * van Vledder). Each Xnl instance (xnl4v5.h) has its own storage, allocated
+ * by Xnl::allocate (former Q_ALLOCATE). The single storage of the library
+ * (quad_storage) and the pointers for the Fortran code (XNL_QUAD_POINTERS,
+ * xnl_quad_allocate_cpp) are removed with the Fortran code.
+ *
+ * Changes from the Fortran code: the arrays are initialized at allocation
+ * (QUAD_NLOC to -1, all other values to zero), instead of being undefined.
+ * The grid computation sets the same values before it fills the arrays, and
+ * reading a grid file sets all values, so that the results do not change.
  *
  * Attribution: the dimensions follow Q_ALLOCATE of the original Xnl library
  * (GurboQuad version 5.03), 1999-2003, Gerbrant Ph. van Vledder, ALKYON
@@ -26,7 +39,7 @@
  * Q_ALLOCATE of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), as included
  * in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local

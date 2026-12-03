@@ -460,7 +460,7 @@ CONTAINS
     !
     ! Possible bug (documented 01-Dec-2026): xnl_init expects the
     ! directions in degrees, TH is in radians. No effect for the full
-    ! circle (IGRD = 3) used here (see xnl4v5_init.h and NL2_ww3.h).
+    ! circle (IGRD = 3) used here (see xnl4v5_init.cpp and NL2_ww3.cpp).
     IERR = INSNL2_CPP ( SIG(1:NK), TH, NK, NTH, NLTAIL, GRAV,        &
          DPTHNL, NDPTHS, IQTPE, IAPROC, ICFG )
     !

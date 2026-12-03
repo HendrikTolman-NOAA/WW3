@@ -6,16 +6,104 @@
  * @file xnl4v5_grid.cpp
  * @brief Implementation of the interaction grid computation of the Xnl
  * library for the WRT (exact) nonlinear four-wave interactions.
- * @details Pure C++20 translation of the computation of the interaction grid
- * of the Xnl library by G. Ph. van Vledder (the loops of Q_MAKEGRID, and
+ * @details Pure C++20 translation of the computation of the interaction grid of
+ * the Xnl library by G. Ph. van Vledder (the loops of Q_MAKEGRID, and
  * Q_CMPLOCUS, Q_LOCPOS, Q_POLAR2, Q_LOC_W1W3, Q_MODIFY, Q_SYMMETRY, Q_WEIGHT,
  * Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG), called from Xnl::make_grid
- * (xnl4v5_control.cpp, former Q_MAKEGRID). Third stage of the translation
- * of the Xnl library, which is kept as a separate library (namespace xnl4v5,
- * CMake target xnl4v5_lib). The method, the changes from the Fortran code,
- * and the parts of the WW3 code that are kept for review are described in
- * xnl4v5_grid.h. The possible bugs that are kept are also marked with a
- * "Possible bug" comment at the corresponding lines of code below.
+ * (xnl4v5_control.cpp, former Q_MAKEGRID), with the declarations in
+ * xnl4v5_grid.h. Third stage of the translation of the Xnl library, which is
+ * kept as a separate library (namespace xnl4v5, CMake target xnl4v5_lib). The
+ * method, the changes from the Fortran code, and the parts of the WW3 code that
+ * are kept for review are described below. The possible bugs that are kept are
+ * also marked with a "Possible bug" comment at the corresponding lines of code
+ * below.
+ *
+ * This is the third stage of the translation of the Xnl library. For each
+ * reference combination of the wavenumbers k1 and k3 (k1 at the first
+ * wavenumbers and the reference direction, k3 at all wavenumbers above k1
+ * and all directions of the grid sector), the locus of the wavenumbers k2
+ * (and k4 = k1 + k2 - k3) that satisfy the resonance conditions is computed
+ * (Q_CMPLOCUS with Q_LOCPOS, Q_POLAR2 and Q_LOC_W1W3), redistributed along
+ * the locus (Q_MODIFY with Z_INTP1 or Y_GAULEG, and lumping), and the
+ * symmetry factor (Q_SYMMETRY), the interpolation weights of k2 and k4 on
+ * the spectral grid (Q_WEIGHT), and the combined factor Z of the coupling
+ * coefficient, step along the locus, symmetry factor, Jacobian and tail
+ * factor are computed and stored in the QUAD arrays (Q_MAKEGRID). The
+ * physics functions of xnl4v5_physics.h are used for the dispersion
+ * relation, the locus functions, the Jacobian and the coupling coefficient,
+ * and the root finder Z_ROOT2 and the polygon area Z_POLYAREA are
+ * translated here. All options of the Fortran code are translated (IQ_LOCUS
+ * 0 to 3, IQ_MOD, IQ_LUMP, IQ_GAULEG, IQ_COMPACT, IQ_SYM, IQ_GEOM, IQ_DISP
+ * and IQ_CPLE). The setup of the grid (Q_INIT), the selection, reading and
+ * writing of the grid files (Q_CTRGRID, Q_MAKEGRID), logging and error
+ * reporting were translated later (xnl4v5_init.h, xnl4v5_io.h,
+ * xnl4v5_control.cpp, xnl4v5_report.h). The Fortran versions of the translated
+ * routines, including Z_ROOT2, Z_INTP1, Z_POLYAREA and Y_GAULEG of
+ * serv_xnl4v5.f90, are removed from the WW3 code. Their possible bugs are
+ * documented here and at the corresponding lines below.
+ *
+ * Changes from the Fortran code:
+ * - Before the computation, all QUAD arrays are set to zero (QUAD_NLOC to
+ *   -1, as in Q_MAKEGRID), so that the entries that are not computed are
+ *   zero instead of undefined, and the BQF files are reproducible.
+ * - If a locus has more points than the QUAD arrays hold (KLOCUS), the
+ *   Fortran code writes beyond its arrays (and stops with a segmentation
+ *   fault in the tests). The C++ code returns an error instead
+ *   (kLocusTooLong). This occurs for IQ_GAULEG > NLOCUS0 or IQ_LUMP >
+ *   NLOCUS0, and would occur for IQ_MOD = 0 with IQ_LOCUS = 2 or an odd
+ *   NLOCUS0 (IQ_MOD = 0 is presently always rejected by Q_CHKCONFIG, which
+ *   tests KLOCUS before it is set).
+ * - Diagnostic output inside the loops (test output with IQ_TEST, screen
+ *   output with IQ_SCREEN, trace output with IQ_TRACE, the output of Z_ROOT2
+ *   and the messages of Z_INTP1 to the screen) is not reproduced. Errors are
+ *   returned and reported by the Fortran code as before. The interpolation
+ *   messages, written to the error file by Q_MODIFY, are reproduced for the
+ *   locus that caused the error only (as additional lines of the message in
+ *   the status report, xnl4v5_report.h).
+ * - The work arrays of the loci are kept in C++ across all loci, as the
+ *   module arrays in the Fortran code, but start with zero values.
+ *
+ * Kept as in the WW3 code (please review, see the code below for details):
+ * - Q_LOC_W1W3 computes the angle of the symmetry axis with 180 (degrees)
+ *   from directions in radians.
+ * - Q_CMPLOCUS uses a straight locus for |q| < 0.001 (EPS_Q), while
+ *   Q_MODIFY treats the locus as straight only for |q| < 1e-5.
+ * - Q_MODIFY does not check the interpolation errors for |q| < 1e-5.
+ * - With lumping, the entries of the Jacobian and coupling coefficient that
+ *   are not set keep the values of earlier loci.
+ * - With IQ_LOCUS = 0 (accepted by Q_CHKCONFIG), Q_POLAR2 does not compute
+ *   the wavenumbers along the symmetry axis, and the polar arrays of the
+ *   previous locus are used (for the first locus, the zero initial values
+ *   in C++, undefined values in Fortran). In the tests, the computation of
+ *   the grid then fails in both codes.
+ * - In one of its calls of Z_ROOT2 (kb for finite depth and q > 0),
+ *   Q_LOCPOS passes the test file unit LUQ_TST instead of LUTEST, so that
+ *   the iterations would be written to the test file. This output is not
+ *   reproduced. The branch is not reached from Q_MAKEGRID, where k3 >= k1
+ *   and therefore q <= 0.
+ * - When the root of Z_ROOT2 is not bracketed, the Fortran result is
+ *   undefined. The C++ code returns zero.
+ * - Z_INTP1 assumes increasing x-values in its interpolation, although it
+ *   accepts decreasing data, and its error codes are ambiguous (2 for two
+ *   conditions) and partly documented wrongly. Q_MODIFY only passes
+ *   increasing data and tests for a non-zero error.
+ * - Z_POLYAREA has no IMPLICIT NONE and sets undeclared variables (CRF, XZ,
+ *   YZ) for fewer than 2 points; the center of gravity is computed but not
+ *   returned.
+ * - In the adaptive stepping of Q_POLAR2 (IQ_LOCUS = 2), the new step DKE
+ *   is undefined in the Fortran code if the first estimate of the step
+ *   along the locus has zero length. The C++ code keeps the step. With
+ *   gfortran -O3, the Fortran code uses a value left on the stack, so that
+ *   these loci differ between the codes. In the tests, this occurred only
+ *   for very narrow loci (k3/k1 near 27) without non-zero contributions
+ *   (QUAD_NLOC = 0), so that only unused slots of the BQF files differ. With
+ *   DKE set to the step in the Fortran code, the BQF files are identical.
+ *
+ * Input and output: the spectral grid (wavenumbers Q_K and directions Q_AD
+ * of the Xnl library) and the settings are input. The output are the QUAD
+ * arrays of the Xnl library in Fortran (column-major) order, with
+ * dimensions (mk, ma, nl) (QUAD_NLOC: (mk, ma)), as described in
+ * xnl4v5_kernel.h, where they are used.
  *
  * Indices: the work arrays of the loci are 1-based (OneBasedArray), and the
  * loop counters have the values of the Fortran code, to keep the
@@ -64,7 +152,7 @@
  * Z_INTP1, Z_POLYAREA, Y_GAULEG), as included in WAVEWATCH III (WW3) for the
  * NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -1144,7 +1232,7 @@ GridError q_locpos(GridContext &context, LocusExtent &extent) noexcept {
  * step along the locus has zero length, the new step (DKE) is undefined in
  * the Fortran code. The C++ code keeps the step. With gfortran -O3, the
  * Fortran code uses a value left on the stack, so that such (very narrow)
- * loci differ between the codes (see xnl4v5_grid.h).
+ * loci differ between the codes (see the file description).
  * @param[in,out] context Context with the locus parameters and the polar
  * arrays.
  * @param kmin Lowest wavenumber of the locus.
@@ -2067,8 +2155,8 @@ void clear_quad(const QuadArrays &quad) noexcept {
  * in the QUAD arrays. The QUAD entry of the combination is (KMEM, AMEM)
  * with KMEM = (ikq3 - ikq1 + 1) - (ikq1 - 2 nkq - 2)(ikq1 - 1)/2 and AMEM =
  * iaq3 - iaref + 1. All QUAD arrays are first set to zero (QUAD_NLOC to
- * -1). The computation stops at the first error. See xnl4v5_grid.h for the
- * changes from the Fortran code and the parts that are kept for review.
+ * -1). The computation stops at the first error. See the file description for
+ * the changes from the Fortran code and the parts that are kept for review.
  * @param[in] settings Settings of the computation.
  * @param[in] wavenumber Wavenumbers of the grid (Q_K, size nkq).
  * @param[in] direction_deg Directions of the grid in degrees (Q_AD, size

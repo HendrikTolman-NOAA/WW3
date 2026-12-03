@@ -6,57 +6,14 @@
  * @file xnl4v5_io.h
  * @brief Declarations of the grid files (NetCDF-4) of the Xnl library for the
  * WRT (exact) nonlinear four-wave interactions.
- * @details The interaction grid (QUAD arrays, see xnl4v5_quad.h) of each
- * depth is stored in a NetCDF-4 file quadNNNNN_bqf.nc (NNNNN the coded depth,
- * 99999 for deep water), which replaces the Binary Quadruplet File (BQF)
- * quadNNNNN.bqf of the Xnl library by G. Ph. van Vledder. The name keeps
- * "bqf" as a link to the original files. The file is read if it exists and
- * matches the current settings, otherwise the grid is computed and written.
- *
- * File contents (format version 1):
- * - Global attributes: title, source, format_version, xnl_version, and all
- *   settings that determine the grid: nkq, naq, nlocus0, klocus, mkq, maq,
- *   iq_grid, iq_geom, iq_disp, iq_cple, iq_locus, iq_lump, iq_gauleg, iq_mod,
- *   iq_compact, iq_sym (integers), q_grav and qk_tail (floats).
- * - Variables of the spectral grid: sigma(nk) (radian frequencies), direction
- *   (na) (degrees) and depth (scalar, m).
- * - The interaction grid as a contiguous ragged array: num_points(ma, mk) is
- *   QUAD_NLOC (-1 for combinations that are not computed), and the points of
- *   all loci with num_points > 0 are stored one after the other along the
- *   dimension point, in the Fortran order of the entries (mk fastest): grid
- *   indices k2_index, a2_index, k4_index, a4_index, weights k2_weight1 ...
- *   k4_weight4, and factor (Z, QUAD_ZZ). The slots of the QUAD arrays beyond
- *   num_points, which are never used, are not stored; they are zero after
- *   reading.
- *
- * Validity check of an existing file (replaces the header check of
- * Q_CTRGRID, see the possible bugs documented there):
- * - all integer attributes and the format version must be equal, and q_grav
- *   and qk_tail must be bitwise equal;
- * - the radian frequencies must agree within a relative tolerance of 1e-5,
- *   and the directions within 0.01 degrees (as before);
- * - for finite depth (iq_disp > 1), the depth must agree within 0.09 m (as
- *   before).
- * A file that cannot be opened is missing, a file that cannot be read or has
- * an inconsistent structure is unreadable, and a valid file with other
- * settings is a mismatch. In all these cases, the grid is computed and the
- * file is written again. Files are written to a temporary name and renamed,
- * so that an interrupted write does not leave a corrupt file.
- *
- * Changes from the Fortran code: the file format, and fixes of the possible
- * bugs of the BQF check documented in Q_CTRGRID:
- * - the header did not contain iq_lump, iq_gauleg, iq_mod, iq_compact,
- *   iq_sym, qk_tail and q_grav, so that a file made with other values was
- *   reused (fixed: all settings are checked);
- * - the QUAD arrays were read without a check of IOSTAT (fixed: all NetCDF
- *   calls and the sizes of the variables are checked);
- * - the radian frequencies were compared with an absolute tolerance of 0.01
- *   rad/s (fixed: relative tolerance of 1e-5);
- * - an unreadable file crashed the program after the READBQF warning (fixed:
- *   the file is replaced by a newly computed grid);
- * - IQ_GEOM was written where IZ_CPLE was read (fixed: iq_cple is stored).
- * These fixes change when an existing file is reused, but not the computed
- * grid or the transfer for a valid file.
+ * @details The interaction grid (QUAD arrays, see xnl4v5_quad.h) of each depth
+ * is stored in a NetCDF-4 file quadNNNNN_bqf.nc (NNNNN the coded depth, 99999
+ * for deep water), which replaces the Binary Quadruplet File (BQF)
+ * quadNNNNN.bqf of the Xnl library by G. Ph. van Vledder. The name keeps "bqf"
+ * as a link to the original files. The file is read if it exists and matches
+ * the current settings, otherwise the grid is computed and written. The file
+ * contents, the validity check and the changes from the Fortran code are
+ * described in xnl4v5_io.cpp.
  *
  * Without NetCDF (CMake option NETCDF off, macro XNL4V5_HAVE_NETCDF not
  * defined), the functions return kNoNetcdf, and the grid is computed for
@@ -72,7 +29,7 @@
  * Q_MAKEGRID of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), as
  * included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef XNL4V5_IO_H

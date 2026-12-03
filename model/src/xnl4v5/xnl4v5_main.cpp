@@ -8,13 +8,38 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the WAM depth scaling (Q_DSCALE with
  * Z_STEPS) and of the check of the conservation laws (Q_CHKCONS) of the Xnl
- * library by G. Ph. van Vledder, called from the class Xnl (xnl4v5.cpp).
- * Fourth stage of the
- * translation of the Xnl library, which is kept as a separate library
- * (namespace xnl4v5, CMake target xnl4v5_lib). The routines, their use, and
- * the parts of the WW3 code that are kept for review are described in
- * xnl4v5_main.h. The possible bugs that are kept are also marked with a
- * "Possible bug" comment at the corresponding lines of code below.
+ * library by G. Ph. van Vledder, called from the class Xnl (xnl4v5.cpp), with
+ * the declarations in xnl4v5_main.h. Fourth stage of the translation of the Xnl
+ * library, which is kept as a separate library (namespace xnl4v5, CMake target
+ * xnl4v5_lib). The routines, their use, and the parts of the WW3 code that are
+ * kept for review are described below. The possible bugs that are kept are also
+ * marked with a "Possible bug" comment at the corresponding lines of code
+ * below.
+ *
+ * This is the fourth stage of the translation of the Xnl library. Both
+ * routines are called by XNL_MAIN at each computation of the nonlinear
+ * interactions:
+ * - Q_DSCALE computes the depth scale factor of the WAM model (Herterich and
+ *   Hasselmann, 1980; Komen et al., 1994) from the mean wavenumber of the
+ *   spectrum. It is used for IQUAD = 2 (deep water transfer with WAM depth
+ *   scaling), and by Q_SEARCHGRID (IQ_SEARCH = 1) to scale the transfer of
+ *   the nearest available grid to the actual depth.
+ * - Q_CHKCONS computes the integrals of the transfer for energy, action and
+ *   momentum, which should be zero. They are only written to the print output
+ *   (status report).
+ *
+ * Kept as in the WW3 code (please review, see the code below for details):
+ * - Z_STEPS (now in xnl4v5_physics.cpp) leaves the steps undefined for two
+ *   points (the first and last step are copied from the second step, which
+ *   is not computed). The C++ code uses zero. This does not occur for the
+ *   spectral grids of WW3.
+ * - Q_CHKCONS loops over the module dimensions NKQ and NAQ instead of its
+ *   arguments NK and NDIR. These are equal in the Xnl library (Q_INIT and
+ *   XNL_INIT), so that this has no effect. Q_CHKCONS also enters and leaves
+ *   the subroutine stack as Q_CHKLAW instead of Q_CHKCONS.
+ * - Q_DSCALE requires at least two directions (the directional step is the
+ *   difference of the first two directions). The directional step cancels in
+ *   the mean wavenumber.
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. The power x**2 is evaluated as x * x, as gfortran does. The
@@ -53,7 +78,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_DSCALE, Q_CHKCONS) and serv_xnl4v5.f90
  * (Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local

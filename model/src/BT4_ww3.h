@@ -8,64 +8,14 @@
  * (BT4) source term routines for WAVEWATCH IV (WW4).
  * @details Declares the C++20 BT4 routines for the SHOWEX bottom friction
  * source term (W3SBT4) for one spatial point and for its initialization
- * (TABU_ERF, called from INSBT4), and their C-compatible interfaces called
- * from the WAVEWATCH III (WW3) Fortran module w3sbt4md.F90. Implementations
- * are in BT4_ww3.cpp. The ww4_bt4 routines use descriptive variable names. The
- * extern "C" wrappers keep the WW3 Fortran names (A, CG, WN, DEPTH, D50, PSIC,
- * TAUBBL, BEDFORM, S, D, ...) for easy cross-referencing with w3sbt4md.F90.
- *
- * Bottom friction over a movable sandy bed, based on the eddy viscosity model
- * of Grant and Madsen (1979) with the roughness parameterization of Tolman
- * (1994) as adjusted by Ardhuin et al. (2003), and a sub-grid treatment of
- * the water depth following Tolman (1995). The source term is linear in the
- * spectrum,
- * S_bt(k,theta) = -f_e u_b sigma^2 / (2 g sinh^2(k d)) N(k,theta),
- * where f_e is the dissipation factor (from a table of the friction factor as
- * a function of a_b / k_N), u_b the r.m.s. bottom orbital velocity, a_b the
- * r.m.s. bottom orbital displacement and k_N the Nikuradse roughness. The
- * roughness is the sum of a ripple roughness k_r = a_b A_1 (psi / psi_c)^A_2
- * and a sheet flow roughness k_s = 0.0655 a_b (u_b^2 / ((s - 1) g a_b))^1.4
- * (Wilson, 1989) when the normalized Shields number psi / psi_c exceeds A_3,
- * and a relict roughness max(A_5, A_6 D_50, A_4 a_b) otherwise. Here psi is
- * the Shields number from the skin friction factor (roughness D_50), psi_c
- * the critical Shields number, s the sediment specific gravity and A_1 to A_6
- * the empirical coefficients of the BT4 namelist (SBTCX).
- *
- * Sub-grid depth variability: the Shields number is computed for the depths
- * d (1 - 0.001), d (1 + 0.001) and d. If its variation with depth, scaled
- * with the relative depth standard deviation sigma_d (SBTCX(5)), is large
- * enough, the roughness is the probability-weighted sum of the relict and
- * the active (ripple and sheet flow) roughness, with the probability of
- * active ripples taken from a tabulated function (erf table). The bulk
- * quantities (u_b, a_b, ripple wavelength) are those of the central depth d.
- *
- * Other outputs: the bedform parameters (roughness k_N and the two components
- * of the potential ripple wavelength, 0.6 times the orbital diameter along
- * the mean direction of the orbital motion, negative for relict ripples), and
- * the momentum flux to the bottom boundary layer TAUBBL.
- *
- * Input and output spectrum: the source term is a wave action density source
- * term S_bt(k,theta) on the same (k,theta) spectral grid as the action density
- * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
- * F(k,theta) is the variance (energy) density spectrum and sigma the radian
- * (intrinsic) frequency. The diagonal term depends on wavenumber only. The
- * spectra are stored as 1-D (flattened) arrays in Fortran order, so that the
- * index of direction ith and wavenumber ik (both 0-based) is is = ith + nth *
- * ik, with nth the number of directions.
- *
- * Possible bugs in the WW3 code, reproduced here to keep the results
- * identical (to be reviewed before use in WW4):
- * - The momentum flux TAUBBL uses ECOS(IS) and ESIN(IS) with the spectral index
- *   IS instead of the direction index ITH. In WW3 only the first NTH elements
- *   of ECOS and ESIN (the directions) are set and the others are zero, so that
- *   only the first frequency band contributes to TAUBBL. The arrays are passed
- *   in full for this reason. The intended expression is probably the sum over
- *   all bands with ECOS(ITH) and ESIN(ITH).
- * - The erf table is (1 + erf(x)) / 2 for x from -4 to 4. The factor
- *   2**(1/2) in TABU_ERF is an integer expression equal to 1 (1/2 is integer
- *   division). The cumulative normal distribution (1 + erf(x / sqrt(2))) / 2,
- *   with x in standard deviations (XERFMAX = 4 "number of stdev"), may have
- *   been intended.
+ * (TABU_ERF, called from INSBT4), and their C-compatible interfaces called from
+ * the WAVEWATCH III (WW3) Fortran module w3sbt4md.F90. The spectra are wave
+ * action density spectra N(k,theta), stored as 1-D arrays in Fortran order. The
+ * method, the sub-grid depth treatment, the other outputs, the spectrum layout,
+ * the possible bugs that are kept and the references are described in
+ * BT4_ww3.cpp. The ww4_bt4 routines use descriptive variable names. The extern
+ * "C" wrappers keep the WW3 Fortran names (A, CG, WN, DEPTH, D50, PSIC, TAUBBL,
+ * BEDFORM, S, D, ...) for easy cross-referencing with w3sbt4md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -79,7 +29,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt4md.F90 (W3SBT4, INSBT4 and TABU_ERF) by F. Ardhuin and J. Lepesqueur.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_BT4_WW3_H
@@ -96,7 +46,7 @@ namespace ww4_bt4 {
  * @brief Tabulates the function (1 + erf(x)) / 2 used in the sub-grid
  * treatment (TABU_ERF).
  * @details The table has equally spaced values of x from -x_max to x_max,
- * see file description.
+ * see BT4_ww3.cpp.
  * @param[out] erf_table Tabulated values (size n + 1 for n intervals,
  * ERFTABLE(0:SIZEERFTABLE)).
  * @param[in] max_stdev Range x_max of the table (XERFMAX).
@@ -113,9 +63,9 @@ namespace ww4_bt4 {
 /**
  * @brief Computes the BT4 SHOWEX bottom friction source term (W3SBT4).
  * @details Movable-bed bottom friction with ripple, sheet flow and relict
- * roughness and a sub-grid treatment of the depth, see file description.
+ * roughness and a sub-grid treatment of the depth, see BT4_ww3.cpp.
  * @param[in] action_density Action density spectrum N(k,theta) as 1-D array
- * (size nspec = nth * nk), see file description.
+ * (size nspec = nth * nk), see BT4_ww3.cpp.
  * @param[in] group_velocity Group velocity c_g of each frequency band (size
  * nk).
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).
@@ -136,7 +86,7 @@ namespace ww4_bt4 {
  * @param[in] integration_factor Factor DDEN = d_sigma d_theta sigma of each
  * frequency band (size nk).
  * @param[in] cos_table WW3 array ECOS, cosines of the directions in the first
- * nth elements (size nspec), see file description.
+ * nth elements (size nspec), see BT4_ww3.cpp.
  * @param[in] sin_table WW3 array ESIN, sines of the directions in the first nth
  * elements (size nspec).
  * @param[in] parameters Empirical coefficients SBTCX(1:7): A_1, A_2, A_3, A_4,

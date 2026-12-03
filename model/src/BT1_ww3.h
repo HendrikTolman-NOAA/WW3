@@ -8,32 +8,12 @@
  * term routine for WAVEWATCH IV (WW4).
  * @details Declares the C++20 BT1 routine for the JONSWAP bottom friction
  * source term (W3SBT1) for one spatial point, and its C-compatible interface
- * called from the WAVEWATCH III (WW3) Fortran module w3sbt1md.F90.
- * Implementations are in BT1_ww3.cpp. The ww4_bt1 routine uses descriptive
- * variable names. The extern "C" wrapper keeps the WW3 Fortran names (A, CG,
- * WN, DEPTH, S, D, ...) for easy cross-referencing with w3sbt1md.F90.
- *
- * Bottom friction according to the empirical JONSWAP formulation (Hasselmann
- * et al., 1973; Bouws and Komen, 1983). For the wave action density spectrum
- * N(k,theta) the source term is linear in N,
- * S_bt(k,theta) = D_bt(k) N(k,theta), with diagonal term
- * D_bt(k) = (C_bt / d) max[0, c_g k / sigma - 0.5], where
- * C_bt = 2 Gamma / g (SBTC1), d is the mean water depth, c_g the group
- * velocity, k the wavenumber and sigma the radian frequency. The empirical
- * constant Gamma is -0.038 m^2/s^3 (JONSWAP) or -0.067 m^2/s^3 (Bouws and
- * Komen, 1983). The bottom friction is set to zero for wavenumbers with
- * k d > 6 (deep water), so that D_bt(k) is non-zero only for the lowest
- * wavenumber bands, up to but not including the first band with k d > 6.
- *
- * Output spectrum: the source term is a wave action density source term
- * S_bt(k,theta) on the same (k,theta) spectral grid as the action density
- * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
- * F(k,theta) is the variance (energy) density spectrum and sigma the radian
- * (intrinsic) frequency. The spectra are stored as 1-D (flattened) arrays in
- * Fortran order, so that the index of direction ith and wavenumber ik (both
- * 0-based) is is = ith + nth * ik, with nth the number of directions. As the
- * diagonal term D_bt depends on wavenumber only, it is the same for all
- * directions of a wavenumber band.
+ * called from the WAVEWATCH III (WW3) Fortran module w3sbt1md.F90. The spectra
+ * are wave action density spectra N(k,theta), stored as 1-D arrays in Fortran
+ * order. The method, the spectrum layout and the references are described in
+ * BT1_ww3.cpp. The ww4_bt1 routine uses descriptive variable names. The extern
+ * "C" wrapper keeps the WW3 Fortran names (A, CG, WN, DEPTH, S, D, ...) for
+ * easy cross-referencing with w3sbt1md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -47,7 +27,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt1md.F90 (W3SBT1) by Hendrik L. Tolman.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_BT1_WW3_H
@@ -63,9 +43,9 @@ namespace ww4_bt1 {
 /**
  * @brief Computes the BT1 JONSWAP bottom friction source term (W3SBT1).
  * @details Bottom friction S_bt = D_bt N with the empirical JONSWAP diagonal
- * term D_bt(k) = (C_bt / d) max[0, c_g k / sigma - 0.5], see file description.
+ * term D_bt(k) = (C_bt / d) max[0, c_g k / sigma - 0.5], see BT1_ww3.cpp.
  * @param[in] action_density Action density spectrum N(k,theta) as 1-D array
- * (size nth * nk), see file description.
+ * (size nth * nk), see BT1_ww3.cpp.
  * @param[in] group_velocity Group velocity c_g of each frequency band (size
  * nk).
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).

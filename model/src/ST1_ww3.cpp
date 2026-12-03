@@ -9,11 +9,19 @@
  * @details Pure C++20 implementations of the ST1 mean wave parameters (W3SPR1),
  * wind input (W3SIN1) and whitecapping dissipation (W3SDS1) for one spatial
  * point, with C-compatible interfaces called from the WAVEWATCH III (WW3)
- * Fortran module w3src1md.F90. Starting point of the WW4 conversion of the ST1
- * source terms. The input spectrum (wave action density N(k,theta)) is
- * described in ST1_ww3.h. Each routine has its full documentation (details,
- * contracts and heritage) in front of its definition, and a shorter version
- * with its declaration in ST1_ww3.h.
+ * Fortran module w3src1md.F90 (declarations in ST1_ww3.h). Starting point of
+ * the WW4 conversion of the ST1 source terms. The input spectrum (wave action
+ * density N(k,theta)) is described below. Each routine has its full
+ * documentation (details, contracts and heritage) in front of its definition,
+ * and a shorter version with its declaration in ST1_ww3.h.
+ *
+ * Input spectrum: all routines take the wave action density spectrum
+ * N(k,theta) = F(k,theta) / sigma, as a function of wavenumber k and wave
+ * direction theta, where F(k,theta) is the variance (energy) density spectrum
+ * and sigma the radian (intrinsic) frequency. This is the spectrum used
+ * internally by WW3. The 2-D spectrum is stored in Fortran (column-major)
+ * order A(ith, ik), so that the 1-D (flattened) index of direction ith and
+ * wavenumber ik (both 0-based) is is = ith + nth * ik.
  *
  * References:
  * - Snyder, R. L., F. W. Dobson, J. A. Elliott and R. B. Long, 1981: Array
@@ -37,7 +45,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3src1md.F90 (W3SPR1, W3SIN1, W3SDS1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-12
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 // Local

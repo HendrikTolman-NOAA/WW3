@@ -9,14 +9,53 @@
  * @details Pure C++20 translation of the physics functions of the Xnl library
  * by G. Ph. van Vledder (X_DISPER, X_COSK, X_FLOCUS, X_LOCUS1, X_LOCUS2,
  * X_JACOBIAN, X_CPLE, XC_WEBB, XC_HH, Z_WNUMB, Z_CMPCG and Z_STEPS), used by
- * the
- * interaction grid computation (xnl4v5_grid.cpp) and the kernel
- * (xnl4v5_kernel.cpp). Second stage of the translation of the Xnl library,
- * which is kept as a separate library (namespace xnl4v5, CMake target
- * xnl4v5_lib). The functions, their use, and the parts of the WW3 code that are
- * kept for review are described in xnl4v5_physics.h. Each routine has its full
- * documentation (details, contracts and heritage) in front of its definition,
- * and a shorter version with its declaration in xnl4v5_physics.h.
+ * the interaction grid computation (xnl4v5_grid.cpp) and the kernel
+ * (xnl4v5_kernel.cpp), with the declarations in xnl4v5_physics.h. Second stage
+ * of the translation of the Xnl library, which is kept as a separate library
+ * (namespace xnl4v5, CMake target xnl4v5_lib). The functions, their use, and
+ * the parts of the WW3 code that are kept for review are described below. Each
+ * routine has its full documentation (details, contracts and heritage) in front
+ * of its definition, and a shorter version with its declaration in
+ * xnl4v5_physics.h.
+ *
+ * This is the second stage of the translation of the Xnl library. The
+ * functions are used in the computation of the interaction grid (loci of
+ * resonant wavenumbers, xnl4v5_grid.cpp):
+ * - Dispersion relation (X_DISPER) and wavenumber (Z_WNUMB) and group
+ *   velocity (Z_CMPCG) from the radian frequency, also used by the kernel,
+ *   and the bandwidths of a discretization (Z_STEPS), used by Q_INIT and
+ *   Q_DSCALE.
+ * - Locus functions, whose zeros define the locus of k2 for given k1 and k3:
+ *   along the symmetry axis (X_LOCUS1), perpendicular to it (X_LOCUS2), in
+ *   the wavenumber plane (X_FLOCUS), and the direction of the locus in polar
+ *   coordinates (X_COSK).
+ * - Jacobian of the delta function in the frequency (X_JACOBIAN), the
+ *   magnitude of the difference of the group velocities of k2 and k4.
+ * - Coupling coefficient (X_CPLE): deep water coefficient of Webb (1978)
+ *   (XC_WEBB) or finite depth coefficient of Herterich and Hasselmann (1980)
+ *   (XC_HH).
+ *
+ * The locus functions use the parameters of the current (k1, k3)
+ * combination, which are module variables in the Fortran code: the
+ * difference of the radian frequencies q = sigma_1 - sigma_3, the
+ * difference vector p = k1 - k3, and the midpoint of the locus on the
+ * symmetry axis. They are passed in a LocusParameters structure.
+ *
+ * Kept as in the WW3 code (please review):
+ * - Possible bug: two different values of g are used. The deep water locus
+ *   functions (X_FLOCUS, X_LOCUS1, X_LOCUS2 with IQ_DISP = 1) use sqrt(g) of
+ *   module m_constants (g = 9.81), while the deep water branch of X_COSK and
+ *   the dispersion relation X_DISPER (also used by the finite depth locus
+ *   functions) use the gravity of the Xnl library (9.806 in WW3). XC_HH uses
+ *   g = 9.81 internally, while XC_WEBB uses the gravity passed to it.
+ * - X_CPLE returns an undefined value for IQ_CPLE = 3 and 4 in the Fortran
+ *   code (no coefficient for these values, while Q_CHKCONFIG accepts 3). The
+ *   C++ code returns zero.
+ * - Z_STEPS leaves the steps undefined for two points in the Fortran code.
+ *   The C++ code uses zero. This does not occur for the spectral grids of WW3.
+ * - X_COSK returns an undefined value for IQ_DISP other than 1 and 2 in the
+ *   Fortran code. This cannot occur (Q_CHKCONFIG requires 1 or 2). The C++
+ *   code uses zero before the limitation to [-1, 1].
  *
  * References:
  * - Webb, D. J., 1978: Non-linear transfers between sea waves. Deep-Sea
@@ -58,7 +97,7 @@
  * Z_CMPCG, Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source
  * term.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-03
  */
 
 // Local

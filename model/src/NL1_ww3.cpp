@@ -9,10 +9,40 @@
  * @details Pure C++20 implementation of the NL1 nonlinear wave-wave interaction
  * source term (W3SNL1) and its initialization (INSNL1) for one spatial point,
  * with C-compatible interfaces called from the WAVEWATCH III (WW3) Fortran
- * module w3snl1md.F90. The input and output spectrum (wave action density
- * N(k,theta)) is described in NL1_ww3.h. Each routine has its full
- * documentation (details, contracts and heritage) in front of its definition,
- * and a shorter version with its declaration in NL1_ww3.h.
+ * module w3snl1md.F90 (declarations in NL1_ww3.h). The method (DIA) and the
+ * input and output spectrum (wave action density N(k,theta)) are described
+ * below. Each routine has its full documentation (details, contracts and
+ * heritage) in front of its definition, and a shorter version with its
+ * declaration in NL1_ww3.h.
+ *
+ * Discrete Interaction Approximation (DIA): for each spectral component k
+ * only two mirror-image quadruplets are used, with k_1 = k, f_r2 = (1 +
+ * lambda) f_r and f_r3 = (1 - lambda) f_r (lambda = 0.25 by default), and the
+ * angles given by the geometry of the "figure of 8" (Hasselmann et al.,
+ * 1985). The source term is calculated for the variance density spectrum
+ * F(f_r,theta), with f_r the relative frequency, using the elementary
+ * contributions
+ * dS(l,m,n) = C / g^4 f_r,l^11 [F_l^2 (F_m / (1 + lambda)^4 +
+ * F_n / (1 - lambda)^4) - 2 F_l F_m F_n / (1 - lambda^2)^4]
+ * for the quadruplets in which k takes each of the roles. Spectral densities
+ * at the interacting components are obtained with bilinear interpolation in
+ * frequency and direction. For shallow water the source term is scaled by
+ * D = 1 + c_1 / (k d) [1 - c_2 k d] exp(-c_3 k d), with the mean relative
+ * depth k d = max(KDCON k_hat d, KDMN) (Hasselmann et al., 1985).
+ *
+ * Input and output spectrum: the routine takes the wave action density
+ * spectrum N(k,theta) = F(k,theta) / sigma, as a function of wavenumber k and
+ * wave direction theta, where F(k,theta) is the variance (energy) density
+ * spectrum and sigma the radian (intrinsic) frequency. This is the spectrum
+ * used internally by WW3. Internally it is converted to F(f_r,theta) =
+ * 2 pi sigma N(k,theta) / c_g, and extended with a parametric tail to higher
+ * frequencies and with empty bins at low frequencies. The source term and its
+ * diagonal are returned in action density form on the original grid. The 2-D
+ * spectrum is stored in Fortran (column-major) order A(ith, ik), so that the
+ * 1-D (flattened) index of direction ith and wavenumber ik (both 0-based) is
+ * is = ith + nth * ik. The address arrays (IP11, ..., IC82) hold the 1-based
+ * Fortran addresses set by compute_insnl1 (INSNL1). In the extended arrays, the
+ * addresses 1 - nth to 0 are the empty bins at low frequencies.
  *
  * References:
  * - Hasselmann, S. and K. Hasselmann, 1985: Computations and
@@ -40,7 +70,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3snl1md.F90 (W3SNL1, INSNL1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 // Local

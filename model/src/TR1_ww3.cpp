@@ -8,12 +8,50 @@
  * triad interaction source term routine for WAVEWATCH IV (WW4).
  * @details Pure C++20 implementation of the TR1 triad nonlinear interaction
  * source term (W3STR1) for one spatial point, with a C-compatible interface
- * called from the WAVEWATCH III (WW3) Fortran module w3str1md.F90. Starting
- * point of the WW4 conversion of the TR1 source term. The input and output
- * spectrum (wave action density N(k,theta)) is described in TR1_ww3.h. Each
- * routine has its full documentation (details, contracts and heritage) in
- * front of its definition, and a shorter version with its declaration in
- * TR1_ww3.h.
+ * called from the WAVEWATCH III (WW3) Fortran module w3str1md.F90 (declarations
+ * in TR1_ww3.h). Starting point of the WW4 conversion of the TR1 source term.
+ * The method (LTA), the limits on the Ursell number and the input and output
+ * spectrum (wave action density N(k,theta)) are described below. Each routine
+ * has its full documentation (details, contracts and heritage) in front of its
+ * definition, and a shorter version with its declaration in TR1_ww3.h.
+ *
+ * Triad interactions according to the Lumped Triad Approximation (LTA) of
+ * Eldeberky (1996), as implemented in SWAN. Only self-sum interactions are
+ * considered, in which a component of frequency sigma / 2 interacts with
+ * itself to exchange energy with the component at sigma. The interactions are
+ * computed per direction (directionally decoupled). For the energy density
+ * E(sigma,theta), the source term is
+ * S_tr(sigma,theta) = S+(sigma,theta) - 2 S+(2 sigma,theta), with
+ * S+(sigma) = max[0, alpha c c_g J^2 |sin beta| (E(sigma/2)^2
+ * - 2 E(sigma/2) E(sigma))], where alpha is a proportionality constant, c and
+ * c_g the phase and group velocity at sigma, and J the interaction
+ * coefficient of Madsen and Sorensen (1993),
+ * J = k'^2 (g d + 2 c'^2) / (k d (g d + (2/15) g d^3 k^2 - (2/5) sigma^2 d^2)),
+ * with primed quantities at sigma / 2. The biphase is
+ * beta = (pi / 2) (tanh(0.2 / Ur) - 1), with the Ursell number
+ * Ur = g H_s / (2 sqrt(2) sigma_m01^2 d^2), H_s = 4 sqrt(E_tot) and sigma_m01
+ * the mean radian frequency from the first spectral moment. As the frequency
+ * grid is logarithmic, the components at sigma / 2 and 2 sigma are obtained by
+ * linear interpolation between the two nearest discrete frequencies.
+ *
+ * Interactions are computed only if Ur >= 0.01, and only for frequencies below
+ * 10 sigma_m01 (and at least up to the band at 2 sigma_1). The constants are
+ * fixed in the WW3 code: alpha = 1, frequency limit 10 sigma_m01, biphase
+ * constant 0.2 and minimum Ursell number 0.01. Note that the WW3 manual (TR1)
+ * gives alpha = 0.05 and a frequency limit of 2.5 f_m01.
+ *
+ * Input and output spectrum: the input is the wave action density spectrum
+ * N(k,theta) = F(k,theta) / sigma used internally by WW3, where F(k,theta) is
+ * the variance (energy) density spectrum and sigma the radian (intrinsic)
+ * frequency. The interactions are computed for the energy density
+ * E(sigma,theta) = 2 pi sigma N(k,theta) / c_g, and converted back to an
+ * action density source term S(k,theta) on the same (k,theta) grid, with
+ * diagonal term D = S / N (zero where N <= 1e-12). The spectra are stored as
+ * 1-D (flattened) arrays in Fortran order, so that the index of direction ith
+ * and wavenumber ik (both 0-based) is is = ith + nth * ik, with nth the number
+ * of directions. As in WW3, the source term and diagonal term are not set for
+ * the highest wavenumber band, and are not set at all if the spectrum is zero.
+ * The caller initializes them (to zero in W3SRCE).
  *
  * References:
  * - Eldeberky, Y., 1996: Nonlinear transformation of wave spectra in the
@@ -36,7 +74,7 @@
  * w3str1md.F90 (W3STR1) by A. J. van der Westhuysen, with contributions by A.
  * Roland, based on the SWAN code by M. Zijlema.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -150,7 +188,7 @@ constexpr float positive_part(const float value) noexcept {
 /**
  * @brief Computes the TR1 Lumped Triad Approximation source term (W3STR1).
  * @details Self-sum triad interactions of Eldeberky (1996) per direction, see
- * file description in TR1_ww3.h. The steps are:
+ * file description. The steps are:
  * 1. Total energy and first moment of the spectrum, including the parametric
  *    tail (FTE, FTF), giving H_s, sigma_m01 and the Ursell number Ur.
  * 2. Indices and weights of the components at 2 sigma and sigma / 2 on the

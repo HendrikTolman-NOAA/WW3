@@ -6,33 +6,14 @@
  * @file LN1_ww3.h
  * @brief Declarations of the single-point linear wind input (LN1) source term
  * routine for WAVEWATCH IV (WW4).
- * @details Declares the C++20 LN1 routine for the linear wind input source
- * term (W3SLN1) for one spatial point, and its C-compatible interface called
- * from the WAVEWATCH III (WW3) Fortran module w3sln1md.F90. Implementations
- * are in LN1_ww3.cpp. The ww4_ln1 routine uses descriptive variable names. The
- * extern "C" wrapper keeps the WW3 Fortran names (K, FHIGH, USTAR, USDIR, ...)
- * for easy cross-referencing with w3sln1md.F90.
- *
- * Linear wind input according to Cavaleri and Malanotte-Rizzoli (1981),
- * filtered for low frequencies according to Tolman (1992). Converted to
- * action density as a function of wavenumber k and direction theta, the
- * source term is
- * S_ln(k,theta) = C_ln k^-1 max[0, u_* cos(theta - theta_w)]^4 G,
- * with C_ln = 80 (rho_a / rho_w)^2 g^-2 (SLNC1), and low-frequency filter
- * G = exp[-(sigma / sigma_filt)^-4], which is set to zero for
- * sigma / sigma_filt < 0.5. The filter frequency is
- * sigma_filt = min[max(alpha_PM g / (28 u_*), alpha_hf min(sigma_nk,
- * sigma_hf)), 2 sigma_nk], where sigma_nk is the highest discrete radian
- * frequency and sigma_hf the cut-off frequency of the prognostic part of the
- * spectrum.
- *
- * Output spectrum: the source term is a wave action density source term
- * S_ln(k,theta) on the same (k,theta) spectral grid as the action density
- * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
- * F(k,theta) is the variance (energy) density spectrum and sigma the radian
- * (intrinsic) frequency. The 2-D spectrum is stored in Fortran (column-major)
- * order S(ith, ik), so that the 1-D (flattened) index of direction ith and
- * wavenumber ik (both 0-based) is is = ith + nth * ik.
+ * @details Declares the C++20 LN1 routine for the linear wind input source term
+ * (W3SLN1) for one spatial point, and its C-compatible interface called from
+ * the WAVEWATCH III (WW3) Fortran module w3sln1md.F90. The source term is a
+ * wave action density source term S(k,theta), stored as a 1-D array in Fortran
+ * order. The method, the spectrum layout and the references are described in
+ * LN1_ww3.cpp. The ww4_ln1 routine uses descriptive variable names. The extern
+ * "C" wrapper keeps the WW3 Fortran names (K, FHIGH, USTAR, USDIR, ...) for
+ * easy cross-referencing with w3sln1md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -46,7 +27,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sln1md.F90 (W3SLN1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_LN1_WW3_H
@@ -62,7 +43,7 @@ namespace ww4_ln1 {
 /**
  * @brief Computes the LN1 linear wind input source term (W3SLN1).
  * @details Linear wind input of Cavaleri and Malanotte-Rizzoli (1981) with the
- * low-frequency filter of Tolman (1992), see file description.
+ * low-frequency filter of Tolman (1992), see LN1_ww3.cpp.
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).
  * @param[in] cutoff_frequency Cut-off frequency sigma_hf in the integration
  * (rad/s) (FHIGH).

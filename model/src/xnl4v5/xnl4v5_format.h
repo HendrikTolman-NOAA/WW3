@@ -6,17 +6,11 @@
  * @file xnl4v5_format.h
  * @brief Declarations of the Fortran-style formatting of the output lines of
  * the Xnl library for the WRT (exact) nonlinear four-wave interactions.
- * @details The output lines of the status report (xnl4v5_report.h) keep the
- * layout of the WRITE statements of the Xnl library by G. Ph. van Vledder
- * (mod_xnl4v5.f90), so that the output can be compared line by line with the
- * Fortran code. FortranLine builds one record from the edit descriptors used
- * there (A, nX, Iw, Iw.m, Fw.d, Ew.d), with the rules of gfortran: rounding
- * of the exact binary value to the nearest decimal (ties to even), a sign for
- * negative values that round to zero, a leading zero where the width allows
- * it, asterisks if the value does not fit, and NaN, Inf and Infinity for
- * non-finite values. list_directed builds a list-directed record (WRITE(*,*))
- * of character and integer items: a leading blank, character items without
- * separators, and integers in a field of 12 characters.
+ * @details Declares FortranLine and list_directed, which build the output lines
+ * of the status report (xnl4v5_report.h) with the layout of the WRITE
+ * statements of the Xnl library by G. Ph. van Vledder (mod_xnl4v5.f90), so that
+ * the output can be compared line by line with the Fortran code. The formatting
+ * rules are described in xnl4v5_format.cpp.
  *
  * The National Weather Service (NWS) often uses Generative SI (GenSI, formerly
  * identified as GenAI) for code development and refactoring. Whenever GenSI is
@@ -25,7 +19,7 @@
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef XNL4V5_FORMAT_H

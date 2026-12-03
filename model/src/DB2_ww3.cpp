@@ -8,12 +8,43 @@
  * breaking (DB2) source term routine for WAVEWATCH IV (WW4).
  * @details Pure C++20 implementation of the DB2 depth-induced breaking source
  * term for one spatial point, with a C-compatible interface for the WAVEWATCH
- * III (WW3) Fortran code. DB2 is the IWB = 2 option of the WW3 routine W3SDB1,
- * made a separate source term that is fully independent of DB1. The input and
- * output spectrum (wave action density N(k,theta)) and the sign of the source
- * term are described in DB2_ww3.h. Each routine has its full documentation
- * (details, contracts and heritage) in front of its definition, and a shorter
- * version with its declaration in DB2_ww3.h.
+ * III (WW3) Fortran code (declarations in DB2_ww3.h). DB2 is the IWB = 2 option
+ * of the WW3 routine W3SDB1, made a separate source term that is fully
+ * independent of DB1. The method, the input and output spectrum (wave action
+ * density N(k,theta)) and the sign of the source term are described below. Each
+ * routine has its full documentation (details, contracts and heritage) in front
+ * of its definition, and a shorter version with its declaration in DB2_ww3.h.
+ *
+ * DB2 is the second breaking formulation of the WW3 routine W3SDB1 (option
+ * IWB = 2, based on Thornton and Guza, 1983). In WW3 this option could not be
+ * selected, as IWB is fixed to 1 in W3SDB1. In WW4 it is a separate source
+ * term, fully independent of DB1 (Battjes and Janssen, 1978), so that each can
+ * be selected on its own. DB2 does not use any DB1 code.
+ *
+ * The source term is linear in the spectrum,
+ * S_db(k,theta) = D_db N(k,theta), with a diagonal term D_db that is the same
+ * for all spectral components:
+ * D_db = alpha (sqrt(pi) / 16) f_m H_rms^3 / (d E), with
+ * H_rms = sqrt(8 E_m), where alpha is the proportionality constant (SDBC1),
+ * f_m the mean frequency, d the water depth, E_m the mean wave energy (EMEAN)
+ * and E the total wave energy obtained by integrating the spectrum. D_db is
+ * zero if E does not exceed the single precision threshold TINY(1.0).
+ *
+ * Sign of the source term: as in W3SDB1 (IWB = 2), D_db is positive, so that
+ * this source term adds energy instead of dissipating it, and the breaking
+ * flag (LBREAK) is always false. This is reproduced exactly here, and needs to
+ * be reviewed before DB2 is used.
+ *
+ * Input and output spectrum: the source term is a wave action density source
+ * term S_db(k,theta) on the same (k,theta) spectral grid as the action density
+ * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
+ * F(k,theta) is the variance (energy) density spectrum and sigma the radian
+ * (intrinsic) frequency. The total energy is
+ * E = sum_k [ (sum_theta N(k,theta)) DDEN(k) / c_g(k) ], with
+ * DDEN = d_sigma d_theta sigma and c_g the group velocity. The spectra are
+ * stored as 1-D (flattened) arrays in Fortran order, so that the index of
+ * direction ith and wavenumber ik (both 0-based) is is = ith + nth * ik, with
+ * nth the number of directions.
  *
  * References:
  * - Thornton, E. B. and R. T. Guza, 1983: Transformation of wave height
@@ -33,7 +64,7 @@
  * WAVEWATCH III (WW3) w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik
  * L. Tolman, with contributions by A. Roland.
  * @date Initial: 2026-11-20
- * @date Last update: 2026-11-20
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -76,8 +107,8 @@ constexpr float kDenominator = 16.0F;
  * @brief Computes the DB2 Thornton-Guza type depth-induced breaking source
  * term (W3SDB1 option IWB = 2).
  * @details Source term S_db = D_db N with
- * D_db = alpha (sqrt(pi) / 16) f_m H_rms^3 / (d E), see file description in
- * DB2_ww3.h, including the sign of D_db. The total energy E is integrated in
+ * D_db = alpha (sqrt(pi) / 16) f_m H_rms^3 / (d E), see file description,
+ * including the sign of D_db. The total energy E is integrated in
  * double precision, first over directions and then over frequencies.
  * H_rms = sqrt(8 E_m) and the factor alpha sqrt(pi) / 16 f_m are evaluated in
  * single precision, the rest of D_db in double precision, and D_db is rounded

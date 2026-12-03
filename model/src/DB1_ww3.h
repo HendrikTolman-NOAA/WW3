@@ -6,45 +6,15 @@
  * @file DB1_ww3.h
  * @brief Declarations of the single-point Battjes-Janssen depth-induced
  * breaking (DB1) source term routine for WAVEWATCH IV (WW4).
- * @details Declares the C++20 DB1 routine for the depth-induced breaking
- * source term (W3SDB1) for one spatial point, and its C-compatible interface
- * called from the WAVEWATCH III (WW3) Fortran module w3sdb1md.F90.
- * Implementations are in DB1_ww3.cpp. The ww4_db1 routine uses descriptive
- * variable names. The extern "C" wrapper keeps the WW3 Fortran names (A, DEPTH,
- * EMEAN, FMEAN, WNMEAN, S, D, ...) for easy cross-referencing with
- * w3sdb1md.F90.
- *
- * Depth-induced breaking according to the bore model of Battjes and Janssen
- * (1978). The source term is linear in the spectrum,
- * S_db(k,theta) = D_db N(k,theta), with a diagonal term D_db that is the same
- * for all spectral components. The maximum wave height H_max is either
- * H_max = gamma d (McCowan-type limit, FDONLY true), or
- * H_max = (gamma / k_m) tanh(k_m d) (Miche-type limit, FDONLY false), with
- * gamma the breaker index (SDBC2, BJGAM), d the water depth and k_m the mean
- * wavenumber. With H_rms = sqrt(8 E) and b^2 = H_rms^2 / H_max^2, the fraction
- * of breaking waves Q_b follows from (1 - Q_b) / (-ln Q_b) = b^2, and is
- * obtained by iteration. The diagonal term is
- * D_db = -2 alpha f_m Q_b / b^2 for b^2 < 1, and D_db = -2 alpha f_m b^2 in the
- * degenerate regime b^2 >= 1, where all waves are broken and the excess
- * energy is removed smoothly. Here alpha is the proportionality constant
- * (SDBC1, BJALFA), E the total wave energy and f_m the mean frequency. Q_b and
- * D_db are computed in double precision, as in WW3.
- *
- * Differences from the WW3 Fortran code: the second breaking formulation in
- * W3SDB1 (IWB = 2), which cannot be selected in WW3 (IWB is fixed to 1), is not
- * part of DB1. In WW4 it is the separate source term DB2 (DB2_ww3.h). The
- * spectral integrals ETOT and FMEAN2 of W3SDB1 are only used by that
- * formulation and by debug output (W3_DEBUGRUN), and are not computed.
- *
- * Input and output spectrum: the source term is a wave action density source
- * term S_db(k,theta) on the same (k,theta) spectral grid as the action density
- * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
- * F(k,theta) is the variance (energy) density spectrum and sigma the radian
- * (intrinsic) frequency. As D_db does not depend on k or theta, the same D_db
- * applies to energy and action density spectra. The spectra are
- * stored as 1-D (flattened) arrays in Fortran order, so that the index of
- * direction ith and wavenumber ik (both 0-based) is is = ith + nth * ik, with
- * nth the number of directions.
+ * @details Declares the C++20 DB1 routine for the depth-induced breaking source
+ * term (W3SDB1) for one spatial point, and its C-compatible interface called
+ * from the WAVEWATCH III (WW3) Fortran module w3sdb1md.F90. The spectra are
+ * wave action density spectra N(k,theta), stored as 1-D arrays in Fortran
+ * order. The method, the differences from the WW3 code, the spectrum layout and
+ * the references are described in DB1_ww3.cpp. The ww4_db1 routine uses
+ * descriptive variable names. The extern "C" wrapper keeps the WW3 Fortran
+ * names (A, DEPTH, EMEAN, FMEAN, WNMEAN, S, D, ...) for easy cross-referencing
+ * with w3sdb1md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -59,7 +29,7 @@
  * w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik L. Tolman, with
  * contributions by A. Roland.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-20
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_DB1_WW3_H
@@ -76,10 +46,10 @@ namespace ww4_db1 {
  * @brief Computes the DB1 Battjes-Janssen depth-induced breaking source term
  * (W3SDB1).
  * @details Source term S_db = D_db N with a diagonal term D_db that is the same
- * for all spectral components, see file description. If the mean wave energy
+ * for all spectral components, see DB1_ww3.cpp. If the mean wave energy
  * is zero, nothing is computed and the output arrays are not changed.
  * @param[in] action_density Action density spectrum N(k,theta) as 1-D array
- * (size nspec = nth * nk), see file description.
+ * (size nspec = nth * nk), see DB1_ww3.cpp.
  * @param[in] depth Mean water depth d.
  * @param[in] mean_energy Total wave energy E (EMEAN).
  * @param[in] mean_frequency Mean frequency f_m in Hz (FMEAN).

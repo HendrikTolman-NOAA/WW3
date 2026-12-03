@@ -7,11 +7,71 @@
  * @brief Implementation of the top-level routines of the Xnl library for the
  * WRT (exact) nonlinear four-wave interactions.
  * @details Translation of XNL_INIT, XNL_MAIN, Q_XNL4V4, Q_SETCONFIG,
- * Q_CHKCONFIG, Q_ALLOCATE, Q_SUMMARY, Q_ERROR, Q_STACK, Q_DSCALE and
- * Q_CHKCONS of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), see
- * xnl4v5.h. The comments with the Fortran names and formats allow a line by
- * line comparison with the Fortran code. The routines for the spectral and
- * interaction grids are in xnl4v5_control.cpp.
+ * Q_CHKCONFIG, Q_ALLOCATE, Q_SUMMARY, Q_ERROR, Q_STACK, Q_DSCALE and Q_CHKCONS
+ * of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), members of the class
+ * Xnl (xnl4v5.h). The comments with the Fortran names and formats allow a line
+ * by line comparison with the Fortran code. The routines for the spectral and
+ * interaction grids are in xnl4v5_control.cpp. The changes from the Fortran
+ * code and the parts of the WW3 code that are kept for review are described
+ * below.
+ *
+ * This is a straight translation of the Fortran code without further
+ * development or refactoring. The top-level routines and the remaining
+ * routines of the former Fortran module are implemented in this file
+ * (XNL_INIT, XNL_MAIN, Q_XNL4V4, Q_SETCONFIG, Q_CHKCONFIG, Q_ALLOCATE,
+ * Q_SUMMARY, Q_ERROR, Q_STACK, Q_DSCALE, Q_CHKCONS) and xnl4v5_control.cpp
+ * (Q_INIT, Q_CTRGRID, Q_SEARCHGRID, Q_MAKEGRID); the computations are in the
+ * other files of the library (xnl4v5_kernel.h, xnl4v5_grid.h, ...). The
+ * output lines keep the Fortran formats (xnl4v5_format.h). Settings that are
+ * part of XnlConfig (xnl4v5_config.h) are kept there, as the Fortran module
+ * variables copied with XNL_CONFIG_GET/PUT.
+ *
+ * Changes from the Fortran code:
+ * - No files are opened: the configuration file is read by the caller, the
+ *   unit numbers (IUFIND, LUQ_CFG) and the log lines with the unit number of
+ *   the configuration file are removed.
+ * - No output by default: PRINT, LOGGING and SCREEN are 0 by default (as
+ *   before), and the lines that XNL_INIT wrote to the print output without a
+ *   test of PRINT (the banner with the version, the MPI process number, and
+ *   "For deep water only one grid suffices") are only written for PRINT >=
+ *   1. The banner is therefore written after the configuration (Q_SETCONFIG),
+ *   so that PRINT of the configuration file applies, and is followed by the
+ *   print line of Q_SETCONFIG ("geometric scaling disabled"), as before. The
+ *   warnings and errors are always reported.
+ * - The stack of routines (Q_STACK) is a scope object (StackFrame), used for
+ *   the trace of the messages only. Pushes and pops are always balanced, and
+ *   the depth is at most 7, so that the errors STACKMAX, STACKNAME and
+ *   STACKCALL of Q_STACK cannot occur and are removed.
+ * - Guards against invalid input that the Fortran code did not check (it
+ *   then accessed arrays out of bounds): Xnl::init returns 9 for fewer than
+ *   one frequency or two directions, and 8 if the arrays cannot be allocated
+ *   (Q_ALLOCATE reported the error MEMORY, but XNL_INIT continued with
+ *   unallocated arrays); Xnl::compute gives the error GRID if the spectral
+ *   grid differs in size from the grid of Xnl::init.
+ *
+ * Kept as in the WW3 code (please review, not tested unless stated):
+ * - IERR of XNL_MAIN is the number of errors (IQ_ERR) of the call. The
+ *   warning for a depth below Q_MINDEPTH sets IERR = 1, which is then
+ *   overwritten, so that 0 is returned (with a zero transfer).
+ * - The error 'wrtvv' of XNL_MAIN cannot occur, since Q_XNL4V4 always
+ *   returns IERR = 0 (its errors are counted in IQ_ERR).
+ * - For IQUAD outside 1 to 3, IERR of XNL_MAIN was undefined before the
+ *   conservation check (XNL_INIT rejects these values, so that this is not
+ *   reached); it is 0 here.
+ * - The number of warnings in the log (IQ_WARN) is never reset, so that it
+ *   counts all warnings since the first call, while the number of errors is
+ *   that of the call.
+ * - With SEARCH = 1 (IQUAD = 3), Q_XNL4V4 does not call Q_INIT, so that the
+ *   wavenumbers passed to the kernel are those of the last call of Q_INIT
+ *   (the last depth of XNL_INIT), not those of the actual depth.
+ * - Possible bug of the host model interface: the Fortran library had one
+ *   state. In WAVEWATCH III, the NL2 interface (NL2_ww3.h) still uses a
+ *   single instance, which INSNL2 initializes each time a model definition
+ *   file is read, so that with several grids (ww3_multi) the settings and
+ *   interaction grids of the last grid are used for all grids, which is
+ *   wrong if the spectral grids differ. Each Xnl instance has its own state,
+ *   so that a host model can use one instance per grid.
+ * See also the notes in the headers of the computations.
  *
  * Attribution: translated from the Xnl library (GurboQuad version 5.03),
  * 1999-2003, Gerbrant Ph. van Vledder, ALKYON Hydraulic Consultancy &
@@ -31,7 +91,7 @@
  * Q_STACK, Q_SETVERSION, Q_DSCALE, Q_CHKCONS) of the Xnl library by G. Ph.
  * van Vledder, as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -199,9 +259,9 @@ void Xnl::error(const char type, const std::string_view name,
  * @details Translation of XNL_INIT: version, settings, checks of the
  * spectral grid, configuration (Q_SETCONFIG, Q_CHKCONFIG), summary,
  * allocation and the interaction grids for the depths (Q_INIT, Q_CTRGRID).
- * See xnl4v5.h for the changes from the Fortran code.
+ * See the file description for the changes from the Fortran code.
  * @param input The input.
- * @return The error code IERR, see xnl4v5.h.
+ * @return The error code IERR, see the file description.
  * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
@@ -335,7 +395,8 @@ int Xnl::init(const InitInput &input) {
 // --- Xnl::compute -----------------------------------------------------------
 /**
  * @brief Transfer and diagonal term (XNL_MAIN).
- * @details Translation of XNL_MAIN. See xnl4v5.h for the notes on IERR.
+ * @details Translation of XNL_MAIN. See the file description for the notes
+ * on IERR.
  * @param action Action density A(sigma, theta), sigma fastest.
  * @param sigma Radian frequencies.
  * @param direction Directions in radians.

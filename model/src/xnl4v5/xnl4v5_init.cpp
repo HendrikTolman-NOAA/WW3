@@ -7,13 +7,53 @@
  * @brief Implementation of the setup of the spectral grid of the Xnl library
  * for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of Q_INIT of the Xnl library by G. Ph. van
- * Vledder, called from Xnl::init_grid (xnl4v5_control.cpp). Sixth stage of
- * the translation of the Xnl library, which
- * is kept as a separate library (namespace xnl4v5, CMake target
- * xnl4v5_lib). The method, the changes from the Fortran code, and the parts
- * of the WW3 code that are kept for review are described in xnl4v5_init.h.
- * The possible bugs that are kept are also marked with a "Possible bug"
- * comment at the corresponding lines of code below.
+ * Vledder, called from Xnl::init_grid (xnl4v5_control.cpp), with the
+ * declarations in xnl4v5_init.h. Sixth stage of the translation of the Xnl
+ * library, which is kept as a separate library (namespace xnl4v5, CMake target
+ * xnl4v5_lib). The method, the changes from the Fortran code, and the parts of
+ * the WW3 code that are kept for review are described below. The possible bugs
+ * that are kept are also marked with a "Possible bug" comment at the
+ * corresponding lines of code below.
+ *
+ * This is the sixth stage of the translation of the Xnl library. For a given
+ * depth, Q_INIT sets up the spectral grid of the Xnl library from the
+ * frequency range and the directions of the host model (WW3) and the
+ * settings:
+ * - the power of the spectral tail of N(k) from that of E(f), QK_TAIL =
+ *   (QF_TAIL - 2) / 2;
+ * - geometrically spaced frequencies from FQMIN to FQMAX, with the radian
+ *   frequencies, wavenumbers (Z_WNUMB), group velocities (Z_CMPCG), the
+ *   filter powers (k1/k)**7.5, and the bandwidths (Z_STEPS);
+ * - the steps above each wavenumber (Q_SK, SK_MAX = 50 above the grid), the
+ *   largest wavenumber position WK_MAX and the geometric factor Q_KFAC;
+ * - the directions in degrees and radians, and the direction indices of the
+ *   reference wavenumber, the loops and the interaction grid.
+ * The print output of Q_INIT (IQ_PRT >= 1) is in Xnl::init_grid.
+ *
+ * Changes from the Fortran code:
+ * - EPS_K, REL_K and the extended wavenumber array Q_XK, which were set but
+ *   never used, are removed.
+ *
+ * Kept as in the WW3 code (please review, see the code below for details):
+ * - For the full circle (IQ_GRID = 3), the first direction is 0 degrees. WW3
+ *   can shift its directions (RTH0, namelist THOFF), which Q_INIT ignores.
+ *   Since the interactions are invariant under a rotation of the spectrum,
+ *   this does not change the transfer; it only rotates the momentum
+ *   integrals of Q_CHKCONS (print output).
+ * - For the full circle, Q_ANG2 is computed as 360 - Q_DELTA, with Q_DELTA in
+ *   radians and from the previous call (zero in the first call), instead of
+ *   360 - Q_DELTAD. Q_ANG2 is only written to the print output (status
+ *   report).
+ * - For sector grids, the half width of the sector is taken from the first
+ *   and last direction of the host model, which XNL_INIT expects in
+ *   degrees. WW3 (INSNL2) passes its directions in radians. This has no
+ *   effect in WW3, which always uses the full circle (IQ_GRID = 3). This
+ *   also overwrites the key SECTOR of the configuration file.
+ * - The wavenumber step above the grid (Q_SK(NKQ)) is the constant SK_MAX =
+ *   50, which the Fortran code describes as "maximum wave number".
+ * - For IQ_GRID other than 1 to 3 (rejected by XNL_INIT and Q_CHKCONFIG),
+ *   the direction indices are undefined in the Fortran code. The C++ code
+ *   sets them to zero.
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. Real powers (x**y) are evaluated with std::pow in single
@@ -44,7 +84,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_INIT), as included in WAVEWATCH III (WW3) for
  * the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -224,8 +264,8 @@ void direction_grid(const XnlInitSettings &settings, const InitArrays &arrays,
 // --- compute_q_init ---------------------------------------------------------
 /**
  * @brief Sets up the spectral grid of the Xnl library (Q_INIT).
- * @details Translation of Q_INIT of mod_xnl4v5.f90 (see xnl4v5_init.h). The
- * factor (iaq - 1.) of the directions is exact in single precision, so that
+ * @details Translation of Q_INIT of mod_xnl4v5.f90 (see file description).
+ * The factor (iaq - 1.) of the directions is exact in single precision, so that
  * it is computed from the 0-based index.
  * @param settings Input of the setup.
  * @param[out] arrays The grid arrays.

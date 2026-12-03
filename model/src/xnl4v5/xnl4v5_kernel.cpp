@@ -8,14 +8,63 @@
  * library for the WRT (exact) nonlinear four-wave interactions.
  * @details Pure C++20 translation of the kernel of the Webb-Resio-Tracy method
  * of the Xnl library by G. Ph. van Vledder (Q_XNL4V4, Q_T13V4, Q_GETLOCUS),
- * called from Xnl::compute_transfer (xnl4v5.cpp, former Q_XNL4V4). The
- * service routines Z_CMPCG and Z_WNUMB, translated in the first stage, are in
- * xnl4v5_physics.cpp since the second stage. First stage of the translation of
- * the Xnl library, which is kept as a separate library (namespace xnl4v5, CMake
- * target xnl4v5_lib). The method and the input and output spectrum are
- * described in xnl4v5_kernel.h. Each routine has its
- * full documentation (details, contracts and heritage) in front of its
- * definition, and a shorter version with its declaration in xnl4v5_kernel.h.
+ * called from Xnl::compute_transfer (xnl4v5.cpp, former Q_XNL4V4), with the
+ * declarations in xnl4v5_kernel.h. The service routines Z_CMPCG and Z_WNUMB,
+ * translated in the first stage, are in xnl4v5_physics.cpp since the second
+ * stage. First stage of the translation of the Xnl library, which is kept as a
+ * separate library (namespace xnl4v5, CMake target xnl4v5_lib). The method and
+ * the input and output spectrum are described below. Each routine has its full
+ * documentation (details, contracts and heritage) in front of its definition,
+ * and a shorter version with its declaration in xnl4v5_kernel.h.
+ *
+ * This is the first stage of the translation of the Xnl library. The kernel
+ * covers the computations of Q_XNL4V4, Q_T13V4 and Q_GETLOCUS (and uses the
+ * service routine Z_CMPCG, which is in xnl4v5_physics.cpp since the second
+ * stage): the nonlinear transfer and its diagonal term for a given spectrum,
+ * using an interaction grid that is computed or read from a grid file.
+ * Grid generation, grid selection, depth scaling, file I/O, logging and
+ * error handling were translated in later stages (xnl4v5_grid.h,
+ * xnl4v5_main.h, xnl4v5_io.h, xnl4v5_report.h, xnl4v5.h).
+ *
+ * Method: the rate of change of action density N_1 at wavenumber k_1 is
+ * written as dN_1/dt = 2 int T(k_1, k_3) dk_3, where the function T13 is a
+ * line integral along the locus of wavenumbers k_2 (and k_4 = k_1 + k_2 -
+ * k_3) that satisfy the resonance conditions for the given k_1 and k_3:
+ * T(k_1, k_3) = sum over the locus of Z [N_1 N_3 (N_4 - N_2) + N_2 N_4 (N_3 -
+ * N_1)]. The precomputed factor Z combines the coupling coefficient, the
+ * step along the locus, the symmetry factor and the Jacobian. N_2 and N_4 are
+ * bilinear interpolations of the spectrum at the locus points. Loci are only
+ * stored for a reference k_1 (the first wavenumber and reference direction),
+ * and are transformed to other k_1 and k_3 using the geometric scaling of the
+ * wavenumber grid (factor lambda^(13/2) on Z for deep water) and rotation and
+ * mirroring of the directions. Interactions are filtered on the directional
+ * difference and wavenumber ratio of k_1 and k_3 and on the action density,
+ * and the symmetry of the integrand can be used to halve the work. The
+ * diagonal term for implicit integration is the derivative of the integrand
+ * with respect to N_1.
+ *
+ * Input and output spectrum: the input is the action density spectrum
+ * A(sigma,theta) as a function of radian frequency and direction, as passed
+ * to XNL_MAIN (Xnl::compute) by W3SNL2, stored in Fortran (column-major) order
+ * aspec(ik, ia), so that the 1-D index of wavenumber ik and direction ia
+ * (both 0-based) is ik + nk * ia. It is converted to N(k,theta) internally
+ * and the transfer is converted back, so that xnl is the rate of change of
+ * A(sigma,theta), stored in the same order. Note that this is the transposed
+ * order of the WW3 spectra.
+ *
+ * Depth and scale factor with the grid search (SEARCH = 1): the depth
+ * (Q_DEPTH) and the scale factor (Q_SCALE) are set by Q_SEARCHGRID
+ * (Xnl::search_grid, xnl4v5_control.cpp). Bug fixed there on 2026-12-02 (in
+ * the Fortran code, before its translation): when a grid file existed
+ * for the target depth, the depth passed to the kernel was undefined (a
+ * value left on the stack) and the scale factor kept the value of the
+ * previous call; the transfer was wrong or zero for these depths, depending
+ * on the compiler and optimization. The depth is now the target depth and
+ * the scale factor 1. Because the original code used an undefined value,
+ * the results with SEARCH = 1 at these depths are no longer bitwise
+ * identical to those of the original Fortran code (they are with the same
+ * fix applied to it). Results without SEARCH (the WW3 default) are not
+ * affected.
  *
  * References:
  * - Hasselmann, K., 1962: On the non-linear energy transfer in a gravity wave
@@ -64,7 +113,7 @@
  * (Z_CMPCG, Z_WNUMB), as included in WAVEWATCH III (WW3) for the NL2 source
  * term (w3snl2md.F90 by Hendrik L. Tolman and G. Ph. van Vledder).
  * @date Initial: 2026-11-25
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local
@@ -800,7 +849,7 @@ void add_contribution(const KernelContext &context, const int ik1,
   const bool symmetry = settings.use_symmetry == 1;
   // grid_scale: scale factor of the grid search (Q_SCALE); for the grid of
   // the target depth, it kept the value of the previous call before the bug
-  // fix of 2026-12-02 in Q_SEARCHGRID (now 1, see xnl4v5_kernel.h)
+  // fix of 2026-12-02 in Q_SEARCHGRID (now 1, see the file description)
   float t13 = t13_result.t13 * settings.grid_scale;
   float diag_k1 = t13_result.diag_k1 * settings.grid_scale;
   float diag_k3 = t13_result.diag_k3 * settings.grid_scale;

@@ -9,18 +9,11 @@
  * @details Declares the C++20 ST1 routines for the mean wave parameters
  * (W3SPR1), wind input (W3SIN1) and whitecapping dissipation (W3SDS1) for one
  * spatial point, and their C-compatible interfaces called from the WAVEWATCH
- * III (WW3) Fortran module w3src1md.F90. Implementations are in ST1_ww3.cpp.
- * The ww4_st1 routines use descriptive variable names. The extern "C"
- * wrappers keep the WW3 Fortran names (A, K, SIG2, EMEAN, ...) for easy
- * cross-referencing with w3src1md.F90.
- *
- * Input spectrum: all routines take the wave action density spectrum
- * N(k,theta) = F(k,theta) / sigma, as a function of wavenumber k and wave
- * direction theta, where F(k,theta) is the variance (energy) density spectrum
- * and sigma the radian (intrinsic) frequency. This is the spectrum used
- * internally by WW3. The 2-D spectrum is stored in Fortran (column-major)
- * order A(ith, ik), so that the 1-D (flattened) index of direction ith and
- * wavenumber ik (both 0-based) is is = ith + nth * ik.
+ * III (WW3) Fortran module w3src1md.F90. The spectra are wave action density
+ * spectra N(k,theta), stored as 1-D arrays in Fortran order. The spectrum
+ * layout and the references are described in ST1_ww3.cpp. The ww4_st1 routines
+ * use descriptive variable names. The extern "C" wrappers keep the WW3 Fortran
+ * names (A, K, SIG2, EMEAN, ...) for easy cross-referencing with w3src1md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -34,7 +27,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3src1md.F90 (W3SPR1, W3SIN1, W3SDS1) by Hendrik L. Tolman.
  * @date Initial: 2026-11-18
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_ST1_WW3_H
@@ -52,7 +45,7 @@ namespace ww4_st1 {
  * @details WAM-3 wind input of Snyder et al. (1981) as adapted by Komen et al.
  * (1984), S_in = D * N with diagonal term D.
  * @param[in] action_density Wave action density spectrum N(k,theta) in 1-D
- * (flattened) form (size nspec = nth * nk), see file description.
+ * (flattened) form (size nspec = nth * nk), see ST1_ww3.cpp.
  * @param[in] wavenumber Wavenumber of each spectral bin (size nspec).
  * @param[in] friction_velocity Wind friction velocity u_*.
  * @param[in] cos_wind_dir Cosine of the wind (friction velocity) direction
@@ -91,7 +84,7 @@ void compute_w3sin1(std::span<const float> action_density,
  * @details WAM-3 whitecapping of Komen et al. (1984), S_ds = D * N with
  * diagonal term D.
  * @param[in] action_density Wave action density spectrum N(k,theta) in 1-D
- * (flattened) form (size nspec = nth * nk), see file description.
+ * (flattened) form (size nspec = nth * nk), see ST1_ww3.cpp.
  * @param[in] wavenumber Wavenumber of each spectral bin (size nspec).
  * @param[in] total_variance Total wave variance (energy) E of the spectrum.
  * @param[in] mean_frequency Mean wave frequency f_hat (Hz).

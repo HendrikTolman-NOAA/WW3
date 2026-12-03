@@ -10,35 +10,14 @@
  * routines INSNL2 (initialization) and W3SNL2 (source term for one spatial
  * point) of w3snl2md.F90, and their C-compatible interface called from the
  * Fortran module w3snl2md.F90. The computations are done by the Xnl library
- * (class xnl4v5::Xnl, model/src/xnl4v5/xnl4v5.h), a C++ translation of the
- * Xnl library by G. Ph. van Vledder. Implementations are in NL2_ww3.cpp. The
- * ww4_nl2 routines use descriptive variable names. The extern "C" wrappers
- * keep the WW3 Fortran names (A, CG, SIG, TH, NLTAIL, DPTHNL, ...) for easy
+ * (class xnl4v5::Xnl, model/src/xnl4v5/xnl4v5.h), a C++ translation of the Xnl
+ * library by G. Ph. van Vledder. The spectra are wave action density spectra
+ * N(k,theta) in the WW3 layout A(ITH,IK). The conversion of the spectra, the
+ * single Xnl instance of the C interface, the parts of the WW3 code that are
+ * kept for review and the references are described in NL2_ww3.cpp. The ww4_nl2
+ * routines use descriptive variable names. The extern "C" wrappers keep the WW3
+ * Fortran names (A, CG, SIG, TH, NLTAIL, DPTHNL, ...) for easy
  * cross-referencing with w3snl2md.F90.
- *
- * Spectra: WW3 stores the action density spectrum N(k,theta) as A(ITH,IK)
- * (direction fastest), the Xnl library uses the action density spectrum
- * A(sigma,theta) as a function of radian frequency and direction, with
- * frequency fastest. W3SNL2 converts the spectrum (transposition and
- * A(sigma,theta) = N(k,theta) / c_g), and converts the transfer and diagonal
- * term back (S = S2 c_g, D = D2), as the Fortran code.
- *
- * The C interface uses a single Xnl instance, as the former Fortran module
- * m_xnldata of the Xnl library. The configuration file xnl4v5.cfg is read by
- * INSNL2 in Fortran and passed with nl2_config_entry_add_cpp. The status
- * report of the library (warnings, errors and output lines) is read by
- * W3SNL2M in Fortran with the nl2_message_*, nl2_output_* and
- * nl2_report_clear_cpp functions, and written to the WW3 output units and
- * the files xnl4v5.log and xnl4v5.prt.
- *
- * Kept as in the WW3 code (please review, not tested):
- * - INSNL2 passes the directions TH in radians, while XNL_INIT expects
- *   degrees. This has no effect for the full circle (IGRD = 3) used here
- *   (see xnl4v5_init.h).
- * - There is one Xnl instance. INSNL2 initializes it each time a model
- *   definition file is read, so that with several grids (ww3_multi) the setup
- *   of the last grid is used for all grids, which is wrong if the spectral
- *   grids differ.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
@@ -52,7 +31,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snl2md.F90
  * (INSNL2, W3SNL2) by Hendrik L. Tolman and Gerbrant Ph. van Vledder.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_NL2_WW3_H

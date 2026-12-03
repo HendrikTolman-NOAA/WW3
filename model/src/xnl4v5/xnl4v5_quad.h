@@ -8,23 +8,12 @@
  * of the Xnl library for the WRT (exact) nonlinear four-wave interactions.
  * @details The QUAD arrays hold the precomputed interaction grid: for each
  * combination of the wavenumbers k1 and k3 (entry (k, a) of dimensions (mk,
- * ma)), the number of points on the locus, and for each point the grid
- * indices and bilinear weights of k2 and k4 and the factor Z (dimensions (mk,
- * ma, nl)). They are computed by xnl4v5_grid.cpp, read and written in the
- * grid files quadNNNNN_bqf.nc (xnl4v5_io.cpp, formerly the BQF files), and
- * used by the kernel (xnl4v5_kernel.cpp).
- *
- * The arrays are owned by QuadStorage. The storage replaces the allocation
- * in Q_ALLOCATE of mod_xnl4v5.f90 (translated from the Xnl library by G. Ph.
- * van Vledder). Each Xnl instance (xnl4v5.h) has its own storage, allocated
- * by Xnl::allocate (former Q_ALLOCATE). The single storage of the library
- * (quad_storage) and the pointers for the Fortran code (XNL_QUAD_POINTERS,
- * xnl_quad_allocate_cpp) are removed with the Fortran code.
- *
- * Changes from the Fortran code: the arrays are initialized at allocation
- * (QUAD_NLOC to -1, all other values to zero), instead of being undefined.
- * The grid computation sets the same values before it fills the arrays, and
- * reading a grid file sets all values, so that the results do not change.
+ * ma)), the number of points on the locus, and for each point the grid indices
+ * and bilinear weights of k2 and k4 and the factor Z (dimensions (mk, ma, nl)).
+ * They are computed by xnl4v5_grid.cpp, read and written in the grid files
+ * quadNNNNN_bqf.nc (xnl4v5_io.cpp, formerly the BQF files), and used by the
+ * kernel (xnl4v5_kernel.cpp). The ownership of the storage and the changes from
+ * the Fortran code are described in xnl4v5_quad.cpp.
  *
  * Attribution: the dimensions follow Q_ALLOCATE of the original Xnl library
  * (GurboQuad version 5.03), 1999-2003, Gerbrant Ph. van Vledder, ALKYON
@@ -44,7 +33,7 @@
  * Q_ALLOCATE of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), as included
  * in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 #ifndef XNL4V5_QUAD_H

@@ -8,11 +8,44 @@
  * breaking (DB1) source term routine for WAVEWATCH IV (WW4).
  * @details Pure C++20 implementation of the DB1 depth-induced breaking source
  * term (W3SDB1) for one spatial point, with a C-compatible interface called
- * from the WAVEWATCH III (WW3) Fortran module w3sdb1md.F90. Starting point of
- * the WW4 conversion of the DB1 source term. The input and output spectrum
- * (wave action density N(k,theta)) is described in DB1_ww3.h. Each routine has
- * its full documentation (details, contracts and heritage) in front of its
+ * from the WAVEWATCH III (WW3) Fortran module w3sdb1md.F90 (declarations in
+ * DB1_ww3.h). Starting point of the WW4 conversion of the DB1 source term. The
+ * method, the differences from the WW3 code and the input and output spectrum
+ * (wave action density N(k,theta)) are described below. Each routine has its
+ * full documentation (details, contracts and heritage) in front of its
  * definition, and a shorter version with its declaration in DB1_ww3.h.
+ *
+ * Depth-induced breaking according to the bore model of Battjes and Janssen
+ * (1978). The source term is linear in the spectrum,
+ * S_db(k,theta) = D_db N(k,theta), with a diagonal term D_db that is the same
+ * for all spectral components. The maximum wave height H_max is either
+ * H_max = gamma d (McCowan-type limit, FDONLY true), or
+ * H_max = (gamma / k_m) tanh(k_m d) (Miche-type limit, FDONLY false), with
+ * gamma the breaker index (SDBC2, BJGAM), d the water depth and k_m the mean
+ * wavenumber. With H_rms = sqrt(8 E) and b^2 = H_rms^2 / H_max^2, the fraction
+ * of breaking waves Q_b follows from (1 - Q_b) / (-ln Q_b) = b^2, and is
+ * obtained by iteration. The diagonal term is
+ * D_db = -2 alpha f_m Q_b / b^2 for b^2 < 1, and D_db = -2 alpha f_m b^2 in the
+ * degenerate regime b^2 >= 1, where all waves are broken and the excess
+ * energy is removed smoothly. Here alpha is the proportionality constant
+ * (SDBC1, BJALFA), E the total wave energy and f_m the mean frequency. Q_b and
+ * D_db are computed in double precision, as in WW3.
+ *
+ * Differences from the WW3 Fortran code: the second breaking formulation in
+ * W3SDB1 (IWB = 2), which cannot be selected in WW3 (IWB is fixed to 1), is not
+ * part of DB1. In WW4 it is the separate source term DB2 (DB2_ww3.h). The
+ * spectral integrals ETOT and FMEAN2 of W3SDB1 are only used by that
+ * formulation and by debug output (W3_DEBUGRUN), and are not computed.
+ *
+ * Input and output spectrum: the source term is a wave action density source
+ * term S_db(k,theta) on the same (k,theta) spectral grid as the action density
+ * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
+ * F(k,theta) is the variance (energy) density spectrum and sigma the radian
+ * (intrinsic) frequency. As D_db does not depend on k or theta, the same D_db
+ * applies to energy and action density spectra. The spectra are
+ * stored as 1-D (flattened) arrays in Fortran order, so that the index of
+ * direction ith and wavenumber ik (both 0-based) is is = ith + nth * ik, with
+ * nth the number of directions.
  *
  * References:
  * - Battjes, J. A. and J. P. F. M. Janssen, 1978: Energy loss and set-up due
@@ -40,7 +73,7 @@
  * w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik L. Tolman, with
  * contributions by A. Roland.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-20
+ * @date Last update: 2026-12-03
  */
 
 // Local

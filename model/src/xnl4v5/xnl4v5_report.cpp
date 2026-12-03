@@ -6,7 +6,26 @@
  * @file xnl4v5_report.cpp
  * @brief Implementation of the status report of the Xnl library for the WRT
  * (exact) nonlinear four-wave interactions.
- * @details The report and its use are described in xnl4v5_report.h.
+ * @details Implementation of the status report of the Xnl library (declarations
+ * and contents in xnl4v5_report.h). The use of the report and the changes from
+ * the Fortran code are described below.
+ *
+ * Each Xnl instance (xnl4v5.h) owns its report. In WAVEWATCH III, W3SNL2M
+ * (w3snl2md.F90) reads the report of the library after XNL_INIT (INSNL2) and
+ * XNL_MAIN (W3SNL2) through the C interface of NL2_ww3.h: it prints the
+ * messages to NDSE and stops the model after an error, writes the log and
+ * print lines to the files xnl4v5.log and xnl4v5.prt, and the screen lines
+ * to NDSO.
+ *
+ * Changes from the Fortran code: trailing blanks of the texts are removed;
+ * the lines with the unit numbers of the files, the unconditional screen
+ * output of terminating errors, and the explanation of errors from the file
+ * xnl5_errors.txt (not distributed with WAVEWATCH III, so never used) are
+ * removed. The settings TEST and TRACE are removed with their output (the
+ * test file xnl4v5.tst and the trace of the routines), as the S and T switch
+ * code of the converted WAVEWATCH III source terms. The report is not
+ * thread-safe, as the Xnl instance that owns it (the mutex of the former
+ * single report of the library is removed).
  *
  * The National Weather Service (NWS) often uses Generative SI (GenSI, formerly
  * identified as GenAI) for code development and refactoring. Whenever GenSI is
@@ -15,7 +34,7 @@
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-03
  */
 
 // Local

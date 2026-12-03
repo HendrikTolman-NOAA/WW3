@@ -1,0 +1,218 @@
+name: nl3_cpp_vs_fortran
+# Checks that the C++ NL3 routine (NL3_ww3.cpp, called from W3SNL3 in
+# w3snl3md.F90) gives bit-identical results to the original all-Fortran
+# w3snl3md.F90.
+#
+# For each regression test using NL3, WW3 is built and run twice from the same checkout:
+#   work_<sw>      : current code (W3SNL3 calls the C++ routine)
+#   work_<sw>_ftn  : same code, but with w3snl3md.F90 restored to the all-Fortran
+#                    version, compiled with -fno-tree-vectorize
+# The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
+#
+# Why -fno-tree-vectorize for the reference: gfortran vectorizes the loop of
+# the scaling functions in W3SNL3 (section 1.c) in blocks of frequencies, and
+# uses the vector powf of glibc (libmvec, _ZGVbN4vv_powf) for these blocks and
+# the scalar powf for the remaining frequencies. The two differ in the last
+# bit, so that the Fortran result depends on the vectorization (compiler
+# version and flags). The C++ code uses the scalar powf for all frequencies,
+# as the Fortran code without vectorization (see NL3_ww3.h).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'model/src/w3snl3md.F90'
+      - 'model/src/NL3_ww3.cpp'
+      - 'model/src/NL3_ww3.h'
+      - 'model/src/CMakeLists.txt'
+      - '.github/workflows/nl3_cpp_vs_fortran.yml'
+  push:
+    paths:
+      - 'model/src/w3snl3md.F90'
+      - 'model/src/NL3_ww3.cpp'
+      - 'model/src/NL3_ww3.h'
+      - 'model/src/CMakeLists.txt'
+      - '.github/workflows/nl3_cpp_vs_fortran.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  cache_key: gnu11-1
+  CC: gcc-14
+  FC: gfortran-14
+  CXX: g++-14
+  # Last commit with the all-Fortran w3snl3md.F90 (parent of the commit that introduced the C++ call).
+  FORTRAN_REF: c7b06b41
+
+jobs:
+  # Same Spack/OASIS setup and cache key as regtest_gnu.yml, so an existing cache is reused.
+  setup:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: checkout-ww3
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        uses: actions/checkout@v3
+        with:
+            path: ww3
+
+      - name: cache-env
+        id: cache-env
+        uses: actions/cache@v3
+        with:
+          path: |
+            spack
+            ~/.spack
+            work_oasis3-mct
+          key: spack-${{ runner.os }}-${{ env.cache_key }}-${{ hashFiles('ww3/model/ci/spack_gnu.yaml') }}
+
+      - name: install-dependencies-with-spack
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        run: |
+          sudo apt install cmake
+          git clone -c feature.manyFiles=true --depth=2 --branch=spack-stack-1.9.3 https://github.com/JCSDA/spack.git
+          source spack/share/spack/setup-env.sh
+          spack env create ww3-gnu ww3/model/ci/spack_gnu.yaml
+          spack env activate ww3-gnu
+          spack compiler find
+          spack external find cmake
+          spack config add "packages:all:require:['target=x86_64']"
+          spack add mpich@3.4.2
+          spack concretize
+          spack install --dirty -v
+
+      - name: build-oasis
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        run: |
+          source spack/share/spack/setup-env.sh
+          spack env activate ww3-gnu
+          export WWATCH3_DIR=${GITHUB_WORKSPACE}/ww3/model
+          export OASIS_INPUT_PATH=${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/oasis3-mct
+          export OASIS_WORK_PATH=${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/work_oasis3-mct
+          cd ww3/regtests/ww3_tp2.14/input/oasis3-mct/util/make_dir
+          cmake .
+          make VERBOSE=1
+          cp -r ${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/work_oasis3-mct ${GITHUB_WORKSPACE}
+
+  compare:
+    needs: setup
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ww3_ts1 -s ST4_GMD is the only regression test with NL3 (default
+          # settings: one traditional DIA quadruplet, deep water scaling
+          # only). GMD15, GMDM and GMDS are local variants created in the
+          # create-nl3-test-variants step: GMD15 the default settings at 15 m
+          # depth, GMDM four quadruplets (traditional, with mu > 0 and shallow
+          # water scaling only, extended layout with Delta theta = 20 degrees,
+          # and deep water scaling only) in deep water, and GMDS the same at
+          # 15 m depth. A run with deliberately perturbed C++ NL3 code (the
+          # interaction contributions times 1.001) changed out_grd.ww3,
+          # out_pnt.ww3 and tab49.ww3 in each test.
+          # name : work directory suffix, switch : -s option, input : -i option.
+          - { test: ww3_ts1, name: ST4_GMD, switch: ST4_GMD }
+          - { test: ww3_ts1, name: GMD15, switch: ST4_GMD, input: input_GMD15 }
+          - { test: ww3_ts1, name: GMDM, switch: ST4_GMD, input: input_GMDM }
+          - { test: ww3_ts1, name: GMDS, switch: ST4_GMD, input: input_GMDS }
+
+    steps:
+      - name: checkout-ww3
+        uses: actions/checkout@v3
+        with:
+            path: ww3
+            fetch-depth: 0
+
+      - name: cache-env
+        id: cache-env
+        uses: actions/cache@v3
+        with:
+          path: |
+            spack
+            ~/.spack
+            work_oasis3-mct
+          key: spack-${{ runner.os }}-${{ env.cache_key }}-${{ hashFiles('ww3/model/ci/spack_gnu.yaml') }}
+
+      - name: create-fortran-reference-source
+        run: |
+          cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
+          cd ${GITHUB_WORKSPACE}/ww3_ftn
+          git show ${FORTRAN_REF}:model/src/w3snl3md.F90 > model/src/w3snl3md.F90
+          if grep -q "_CPP" model/src/w3snl3md.F90; then
+            echo "Reference w3snl3md.F90 still calls C++ routines"; exit 1
+          fi
+          # No vectorization of the reference w3snl3md.F90 (see the header)
+          sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3snl3md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize)/' model/src/CMakeLists.txt
+          grep -q "w3snl3md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize" model/src/CMakeLists.txt || \
+            { echo "Compile option of the reference not set"; exit 1; }
+          git diff --stat
+
+      - name: create-nl3-test-variants
+        run: |
+          # Copies of the ww3_ts1 input at 15 m depth, with four quadruplets,
+          # and with four quadruplets at 15 m depth, in both the C++ and the
+          # Fortran reference trees.
+          for tree in ww3 ww3_ftn; do
+            r=${GITHUB_WORKSPACE}/$tree/regtests/ww3_ts1
+            cp -r $r/input $r/input_GMD15
+            sed -i 's/-5\. 5\.75  10  -2500\. 3 1/-5. 5.75  10  -15. 3 1/' $r/input_GMD15/ww3_grid.inp
+            cp -r $r/input $r/input_GMDM
+            sed -i 's/^END OF NAMELISTS/  \&SNL3 NQDEF = 4, MSC = 0.00, NSC = -3.50 \/\n  \&ANL3 QPARMS = 0.25, 0.00, -1.0, 1.0E7, 1.0E6,\n                 0.10, 0.05, -1.0, 0.0, 3.0E6,\n                 0.30, 0.20, 20.0, 3.0E6, 1.0E6,\n                 0.12, 0.00, -1.0, 2.0E7, 0.0 \/\nEND OF NAMELISTS/' $r/input_GMDM/ww3_grid.inp
+            cp -r $r/input_GMDM $r/input_GMDS
+            sed -i 's/-5\. 5\.75  10  -2500\. 3 1/-5. 5.75  10  -15. 3 1/' $r/input_GMDS/ww3_grid.inp
+            grep -n "SNL3\|ANL3\|-15\." $r/input_GMD*/ww3_grid.inp
+          done
+
+      - name: run-cpp-and-fortran
+        run: |
+          source ${GITHUB_WORKSPACE}/spack/share/spack/setup-env.sh
+          spack env activate ww3-gnu
+          export CC=mpicc
+          export FC=mpif90
+          export CXX=mpicxx
+          export OASISDIR=${GITHUB_WORKSPACE}/work_oasis3-mct
+          export LD_LIBRARY_PATH="/home/runner/work/WW3/WW3/spack/var/spack/environments/ww3-gnu/.spack-env/view/:$LD_LIBRARY_PATH"
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          opts=""
+          if [ -n "${{ matrix.switch }}" ]; then opts="$opts -s ${{ matrix.switch }}"; fi
+          if [ -n "${{ matrix.input }}" ]; then opts="$opts -i ${{ matrix.input }}"; fi
+
+          run_case () {
+            # $1 = repository copy, $2 = work directory name
+            cd ${GITHUB_WORKSPACE}/$1/regtests
+            if ! ./bin/run_cmake_test -o native $opts -w $2 ../model $tst; then
+              echo "=== $1 $tst $2 failed: build.log ==="; cat $tst/$2/build.log
+              for f in $tst/$2/*.out; do echo "=== $f ==="; cat $f; done
+              exit 1
+            fi
+          }
+
+          run_case ww3     work_${sw}
+          run_case ww3_ftn work_${sw}_ftn
+
+          # Put the Fortran run next to the C++ run so test.comp can compare them
+          cp -r ${GITHUB_WORKSPACE}/ww3_ftn/regtests/$tst/work_${sw}_ftn ${GITHUB_WORKSPACE}/ww3/regtests/$tst/
+
+      - name: compare-outputs
+        run: |
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          cd ${GITHUB_WORKSPACE}/ww3/regtests
+          ./bin/test.comp $tst work_${sw} work_${sw}_ftn | tee comp_all.txt
+          # Build products (build/, exe/) always differ between the two builds
+          # (different source paths and w3snl3md.F90), so only model output is checked.
+          grep -vE "(^|Warning: )(build|exe)/" comp_all.txt > comp.txt || true
+          nsame=$(grep -c " is identical" comp.txt || true)
+          ndiff=$(grep -c " is different" comp.txt || true)
+          echo "Identical model output files: $nsame, different: $ndiff"
+          echo "### $tst $sw: $nsame identical, $ndiff different model output files" >> $GITHUB_STEP_SUMMARY
+          grep " is different" comp.txt >> $GITHUB_STEP_SUMMARY || true
+          if [ "$nsame" -eq 0 ]; then
+            echo "No output files were compared"; exit 1
+          fi
+          if [ "$ndiff" -ne 0 ]; then
+            echo "C++ and Fortran NL3 results differ"; exit 1
+          fi

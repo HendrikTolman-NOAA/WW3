@@ -1,10 +1,10 @@
 name: nl3_cpp_vs_fortran
-# Checks that the C++ NL3 routine (NL3_ww3.cpp, called from W3SNL3 in
-# w3snl3md.F90) gives bit-identical results to the original all-Fortran
-# w3snl3md.F90.
+# Checks that the C++ NL3 routines (NL3_ww3.cpp, called from W3SNL3 and
+# INSNL3 in w3snl3md.F90) give bit-identical results to the original
+# all-Fortran w3snl3md.F90.
 #
 # For each regression test using NL3, WW3 is built and run twice from the same checkout:
-#   work_<sw>      : current code (W3SNL3 calls the C++ routine)
+#   work_<sw>      : current code (W3SNL3 and INSNL3 call the C++ routines)
 #   work_<sw>_ftn  : same code, but with w3snl3md.F90 restored to the all-Fortran
 #                    version, compiled with -fno-tree-vectorize
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
@@ -111,12 +111,16 @@ jobs:
           # and deep water scaling only) in deep water, and GMDS the same at
           # 15 m depth. A run with deliberately perturbed C++ NL3 code (the
           # interaction contributions times 1.001) changed out_grd.ww3,
-          # out_pnt.ww3 and tab49.ww3 in each test.
+          # out_pnt.ww3 and tab49.ww3 in each test. ST1_GMD is ST1 with NL3
+          # instead of NL1 (default NL3 settings), the only test without the
+          # ST4 switch, with which INSNL3 uses NKD = 275 instead of the NKD =
+          # 1300 of W3GDATMD (possible bug documented in NL3_ww3.cpp).
           # name : work directory suffix, switch : -s option, input : -i option.
           - { test: ww3_ts1, name: ST4_GMD, switch: ST4_GMD }
           - { test: ww3_ts1, name: GMD15, switch: ST4_GMD, input: input_GMD15 }
           - { test: ww3_ts1, name: GMDM, switch: ST4_GMD, input: input_GMDM }
           - { test: ww3_ts1, name: GMDS, switch: ST4_GMD, input: input_GMDS }
+          - { test: ww3_ts1, name: ST1_GMD, switch: ST1_GMD }
 
     steps:
       - name: checkout-ww3
@@ -152,8 +156,8 @@ jobs:
       - name: create-nl3-test-variants
         run: |
           # Copies of the ww3_ts1 input at 15 m depth, with four quadruplets,
-          # and with four quadruplets at 15 m depth, in both the C++ and the
-          # Fortran reference trees.
+          # and with four quadruplets at 15 m depth, and the switch file
+          # ST1_GMD, in both the C++ and the Fortran reference trees.
           for tree in ww3 ww3_ftn; do
             r=${GITHUB_WORKSPACE}/$tree/regtests/ww3_ts1
             cp -r $r/input $r/input_GMD15
@@ -163,6 +167,8 @@ jobs:
             cp -r $r/input_GMDM $r/input_GMDS
             sed -i 's/-5\. 5\.75  10  -2500\. 3 1/-5. 5.75  10  -15. 3 1/' $r/input_GMDS/ww3_grid.inp
             grep -n "SNL3\|ANL3\|-15\." $r/input_GMD*/ww3_grid.inp
+            sed 's/\bNL1\b/NL3/' $r/input/switch_ST1 > $r/input/switch_ST1_GMD
+            grep -qw NL3 $r/input/switch_ST1_GMD || { echo "switch_ST1_GMD without NL3"; exit 1; }
           done
 
       - name: run-cpp-and-fortran

@@ -5,11 +5,13 @@
  *
  * @file NL3_ww3.cpp
  * @brief Implementation of the single-point Generalized Multiple DIA (GMD,
- * NL3) source term routine for WAVEWATCH IV (WW4).
+ * NL3) source term routine and its initialization for WAVEWATCH IV (WW4).
  * @details Translation of W3SNL3 with its embedded routines EXPAND and
- * EXPND2 of w3snl3md.F90 (declarations in NL3_ww3.h). The possible bugs that
- * are kept are also marked with a "Possible bug" comment at the
- * corresponding lines below.
+ * EXPND2, and of INSNL3 with its embedded functions MINLAM and MAXLAM and
+ * the dispersion relation WAVNU2 of w3dispmd.F90, of w3snl3md.F90
+ * (declarations in NL3_ww3.h). The possible bugs that are kept are also
+ * marked with a "Possible bug" comment at the corresponding lines below and
+ * in w3snl3md.F90.
  *
  * Generalized Multiple DIA (Tolman, 2013): the Discrete Interaction
  * Approximation (DIA, Hasselmann et al., 1985) with several representative
@@ -22,10 +24,25 @@
  * at the quadruplet components interpolated from the expanded pseudo
  * spectrum), and then combined into the interactions and the diagonal term.
  * The layout of the quadruplets for each relative depth is given by lookup
- * tables (QST1 to QST6) for NKD relative depths, computed by INSNL3 in
- * w3snl3md.F90. The spectral space is expanded to lower and higher
- * frequencies (NFRMIN to NFRMAX) and directionally (NTHMAX extra directions
- * on each side) for relative addressing.
+ * tables (QST1 to QST6) for NKD relative depths, computed by INSNL3. The
+ * spectral space is expanded to lower and higher frequencies (NFRMIN to
+ * NFRMAX) and directionally (NTHMAX extra directions on each side) for
+ * relative addressing.
+ *
+ * Initialization (INSNL3): the tables are computed for a depth of 1 m and
+ * NKD nondimensional radian frequencies sigma (d / g)^(1/2) from SITMIN to
+ * SITMAX (relative depths KDMIN to KDMAX), with the dispersion relation
+ * solved with Newton iterations (WAVNU2). For each relative depth and
+ * quadruplet realization, QST1 to QST3 give the offsets, interpolation
+ * weights, scaling factors and constants for the spectral densities at the
+ * quadruplet components (section 2), and QST4 to QST6 the offsets and
+ * weights for combining the contributions into the interactions and the
+ * diagonal term (section 3). The dimensions of the expanded spectral space
+ * follow from the largest offsets. The arrays stay in the Fortran data
+ * structure of each grid (MPARS(IGRID)%SNLPS): INSNL3 calls
+ * insnl3_sizes_cpp for the checks and the dimensions, allocates the arrays
+ * and calls insnl3_cpp to fill them. The error messages are written by
+ * INSNL3 with the formats of the Fortran code.
  *
  * Input and output spectrum: the routine takes the wave action density
  * spectrum N(k,theta), as used internally by WW3, in Fortran order A(ith, ik)
@@ -33,7 +50,7 @@
  * 2 pi N sigma / c_g is used. The source term and the diagonal term are
  * returned on the same grid; the source term in action density form.
  *
- * Changes from the Fortran code:
+ * Changes from the Fortran code of W3SNL3:
  * - The wavenumbers and group velocities of the extended frequencies
  *   (NFR+1 to NFRMAX) are computed by the Fortran wrapper with WAVNU1 (or
  *   WAVNU3 with the PDLIB switch) of W3DISPMD and passed in, so that the
@@ -49,7 +66,45 @@
  *   of INSNL3), the frequency range of section 5 was undefined; it is 1 to
  *   NFR here.
  *
+ * Changes from the Fortran code of INSNL3:
+ * - Sections 1 and 2 are computed twice, by insnl3_sizes_cpp for the
+ *   dimensions and by insnl3_cpp for the tables, so that no state is kept
+ *   in C++ between the two calls (as for INSNL1 in NL1_ww3.cpp). The cost
+ *   is small, as for the initialization of the other source terms.
+ * - The S and T switch code (subroutine tracing, test output of the T, T1,
+ *   T2 and T3 switches) is removed, as for the other converted source
+ *   terms.
+ * - The dispersion relation of the reference frequency at the start of
+ *   section 3.a is not computed, as its results are not used.
+ * - WAVNU2 of W3DISPMD is translated as a local function (only the
+ *   arguments used here: EPS = 1e-6, NMAX = 25); the convergence flag is
+ *   not computed, as INSNL3 does not use it.
+ * - An exception (allocation failure of the work arrays) gives the error
+ *   code 1, for which INSNL3 writes a message and stops the program, as
+ *   the failure of an ALLOCATE of the Fortran code.
+ * - The directional offsets JTH and JTH1 of section 3, of which only the
+ *   entry of the current component is used, are zero at the start of each
+ *   relative depth instead of keeping the values of section 2 and of the
+ *   previous depth. This does not change the results.
+ *
  * Kept as in the WW3 code (please review, not tested unless stated):
+ * - Possible bug (tested): with the ST4 switch, INSNL3 used NKD = 1300 of
+ *   W3GDATMD (the dimension of the ST4 dissipation tables, use associated
+ *   through USE W3GDATMD without ONLY, which hides NKD = 275 of
+ *   W3SNL3MD) instead of NKD = 275. The tables then have 1300 relative
+ *   depths and XSIT is computed for 1300 depths, while W3SNL3 limits the
+ *   index of the relative depth to NKD = 275. With the default KDMIN and
+ *   KDMAX, entry 275 corresponds to kd = 0.075, so that for nearly all
+ *   wave components the quadruplet layout of very shallow water is used,
+ *   and the deep water layout is never used. Without the ST4 switch both
+ *   routines use NKD = 275. The Fortran code passes the same NKD as before
+ *   (setup.nkd), so that the results do not change; all regression tests
+ *   with NL3 use ST4.
+ * - The convergence of WAVNU2 is not checked by INSNL3 (IERR is not used).
+ *   With 25 Newton iterations this has no effect in practice.
+ * - The check of LAMMAX and DELTHM (error 1000) tests two parameters of
+ *   the module, so it can never fail; the traditional layout is checked
+ *   against 0.5 instead of LAMMAX.
  * - Possible bug: the conversion of the source term back to action density
  *   (section 5) uses the frequency range IF2MIN to IF2MAX of the last
  *   quadruplet realization only. With several quadruplets with different
@@ -85,11 +140,17 @@
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. Real powers (x**y) are evaluated with std::pow in single
- * precision (powf), integer powers with the multiplications of gfortran
- * (x**2 = x * x, x**11 with the chain of eleventh_power), and NINT with
- * std::lround. The order of all operations follows the Fortran expressions.
- * The scalar powf is used for all frequencies, as the Fortran code without
- * vectorization (see the possible bug on the vector powf above).
+ * precision (powf), constant integer powers with the multiplications of
+ * gfortran (x**2 = x * x, x**4 = (x * x) * (x * x), x**11 with the chain of
+ * eleventh_power), variable integer powers with the repeated squaring of
+ * __powisf2 of libgcc (integer_power), NINT with std::lround, SIGN(1., x)
+ * with std::copysign and INT with truncation. The order of all operations
+ * follows the Fortran expressions. The scalar powf is used for all
+ * frequencies, as the Fortran code without vectorization (see the possible
+ * bug on the vector powf above). gfortran evaluates SITMIN and SITMAX
+ * (and ATAN(1.) of MINLAM and MAXLAM) at compile time, as their arguments
+ * are parameters; the C++ code evaluates them at run time, which gives the
+ * same values (tested).
  *
  * References:
  * - Hasselmann, S., K. Hasselmann, J. H. Allender and T. P. Barnett, 1985:
@@ -134,7 +195,8 @@
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snl3md.F90
- * (W3SNL3, EXPAND, EXPND2) by Hendrik L. Tolman.
+ * (W3SNL3, EXPAND, EXPND2, INSNL3, MINLAM, MAXLAM) and w3dispmd.F90 (WAVNU2)
+ * by Hendrik L. Tolman.
  * @date Initial: 2026-12-03
  * @date Last update: 2026-12-03
  */
@@ -147,7 +209,9 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace ww4_nl3 {
@@ -750,7 +814,1011 @@ void compute_w3snl3(const std::span<const float> action_density,
   }
 }
 
+// --- INSNL3 -----------------------------------------------------------------
+
+namespace {
+
+/// Number of quadruplet components.
+constexpr std::size_t kNumComponents = 4;
+/// Largest number of realizations of one quadruplet.
+constexpr int kMaxRealizations = 4;
+/// Relative accuracy of the dispersion relation in INSNL3 (WAVNU2 EPS).
+constexpr float kDispersionAccuracy = 1.0E-6F;
+/// Largest number of iterations of the dispersion relation (WAVNU2 NMAX).
+constexpr int kDispersionIterations = 25;
+/// Limit on k h (and 2 k h) above which WAVNU2 uses deep water expressions.
+constexpr float kDeepLimit = 25.0F;
+/// Limit on mu below which the angles of components 1 and 2 are zero for
+/// the traditional layout.
+constexpr float kSmallMu = 1.0E-4F;
+/// Limit on lambda and mu for the traditional layout.
+constexpr float kHalf = 0.5F;
+/// Factor of MAXLAM.
+constexpr float kQuarter = 0.25F;
+/// Degrees in the angle atan(1) of MINLAM and MAXLAM.
+constexpr float kDegrees45 = 45.0F;
+
+// Error labels of INSNL3 (the formats of w3snl3md.F90).
+constexpr int kErrorParameters = 1000;  ///< LAMMAX or DELTHM out of range.
+constexpr int kErrorTraditional = 1001; ///< Mu or lambda out of range.
+constexpr int kErrorGeneral = 1002;     ///< Mu, lambda or theta out of range.
+constexpr int kErrorNthmax = 1010;      ///< NTHMAX less than NTHMX2.
+constexpr int kErrorNqa = 1011;         ///< NQA inconsistent.
+
+// --- item -------------------------------------------------------------------
+/**
+ * @brief Element of a fixed-size array with a run-time index.
+ * @details Through a span, as the run-time indices are bounded by the loops
+ * over the quadruplet components.
+ * @param values The array.
+ * @param index The index (0-based, less than N).
+ * @return The element.
+ */
+template <typename T, std::size_t N>
+constexpr T &item(std::array<T, N> &values, const std::size_t index) noexcept {
+  return std::span<T, N>(values)[index];
+}
+
+// --- item -------------------------------------------------------------------
+/**
+ * @brief Element of a constant fixed-size array with a run-time index.
+ * @param values The array.
+ * @param index The index (0-based, less than N).
+ * @return The element.
+ */
+template <typename T, std::size_t N>
+constexpr const T &item(const std::array<T, N> &values,
+                        const std::size_t index) noexcept {
+  return std::span<const T, N>(values)[index];
+}
+
+// --- Dispersion -------------------------------------------------------------
+/**
+ * @brief Wavenumber and group velocity of a radian frequency.
+ */
+struct Dispersion {
+  float wavenumber;     ///< Wavenumber K.
+  float group_velocity; ///< Group velocity CG.
+};
+
+// --- wavnu2 -----------------------------------------------------------------
+/**
+ * @brief Solution of the dispersion relation with Newton iterations (WAVNU2
+ * of w3dispmd.F90).
+ * @details Translation of WAVNU2 for the arguments used by INSNL3 (EPS =
+ * 1e-6, NMAX = 25). The convergence flag ICON is not returned, as INSNL3
+ * does not use it (see the file description).
+ * @param w Radian frequency.
+ * @param h Water depth.
+ * @param grav Acceleration of gravity.
+ * @return The wavenumber and the group velocity.
+ */
+Dispersion wavnu2(const float w, const float h, const float grav) noexcept {
+  float kold = 0.0F;
+  const float w0 = std::abs(w);
+  // 1st approach
+  float k = 0.0F;
+  if (w0 < std::sqrt(grav / h)) {
+    k = w0 / std::sqrt(grav * h);
+  } else {
+    k = w0 * w0 / grav;
+  }
+  // Refinement
+  for (int i = 1; i <= kDispersionIterations; ++i) {
+    const float dif = std::abs(k - kold);
+    const float rdif = (k != 0.0F) ? dif / k : 0.0F;
+    if (dif < kDispersionAccuracy && rdif < kDispersionAccuracy) {
+      break;
+    }
+    kold = k;
+    const float f = (grav * kold * std::tanh(kold * h)) - (w0 * w0);
+    float fd = 0.0F;
+    if (kold * h > kDeepLimit) {
+      fd = grav * std::tanh(kold * h);
+    } else {
+      const float c = std::cosh(kold * h);
+      fd = (grav * std::tanh(kold * h)) + (grav * kold * h / (c * c));
+    }
+    k = kold - (f / fd);
+  }
+  float cg = 0.0F;
+  if (2.0F * k * h > kDeepLimit) {
+    cg = w0 / k * kHalf;
+  } else {
+    cg = w0 / k * kHalf * (1.0F + (2.0F * k * h / std::sinh(2.0F * k * h)));
+  }
+  if (w < 0.0F) {
+    k = -k;
+    cg = -cg;
+  }
+  return {.wavenumber = k, .group_velocity = cg};
+}
+
+// --- integer_power ----------------------------------------------------------
+/**
+ * @brief Real value to an integer power, as gfortran (x**n with a variable
+ * integer n, __powisf2 of libgcc).
+ * @details Repeated squaring in single precision; for negative n the
+ * reciprocal of the positive power. The order of the multiplications
+ * defines the rounding, so it must not be changed.
+ * @param value The value x.
+ * @param exponent The power n.
+ * @return x**n.
+ */
+float integer_power(float value, const int exponent) noexcept {
+  unsigned int n = exponent < 0 ? 0U - static_cast<unsigned int>(exponent)
+                                : static_cast<unsigned int>(exponent);
+  float result = (n % 2U) != 0U ? value : 1.0F;
+  while ((n >>= 1U) != 0U) {
+    value = value * value;
+    if ((n % 2U) != 0U) {
+      result = result * value;
+    }
+  }
+  return exponent < 0 ? 1.0F / result : result;
+}
+
+// --- fortran_sign -----------------------------------------------------------
+/**
+ * @brief Fortran SIGN(1., x) as an integer offset (gfortran: copysign, so
+ * that -0. gives -1).
+ * @param value The value x.
+ * @return 1 or -1.
+ */
+int fortran_sign(const float value) noexcept {
+  return static_cast<int>(std::copysign(1.0F, value));
+}
+
+// --- lambda_factor ----------------------------------------------------------
+/**
+ * @brief Common factor of MINLAM and MAXLAM.
+ * @details BB = sqrt(max(0, (1+mu)**4 + (1-mu)**4 + 2 (1+mu)**2 (1-mu)**2
+ * cos(theta))) with mu limited to [0, 1] and theta in degrees, with the
+ * multiplications of gfortran for the constant powers (x**4 = (x*x)*(x*x)).
+ * @param mu Mu of the quadruplet.
+ * @param theta Delta theta in degrees.
+ * @return BB.
+ */
+float lambda_factor(const float mu, const float theta) noexcept {
+  const float muloc = std::max(0.0F, std::min(1.0F, mu));
+  const float thetar = theta * std::atan(1.0F) / kDegrees45;
+  const float plus2 = (1.0F + muloc) * (1.0F + muloc);
+  const float minus2 = (1.0F - muloc) * (1.0F - muloc);
+  const float bb = (plus2 * plus2) + (minus2 * minus2) +
+                   (2.0F * plus2 * minus2 * std::cos(thetar));
+  return std::sqrt(std::max(bb, 0.0F));
+}
+
+// --- minlam -----------------------------------------------------------------
+/**
+ * @brief Smallest allowed lambda of a quadruplet (MINLAM of INSNL3).
+ * @param mu Mu of the quadruplet.
+ * @param theta Delta theta in degrees.
+ * @return The smallest lambda.
+ */
+float minlam(const float mu, const float theta) noexcept {
+  if (theta < 0.0F) {
+    return 0.0F;
+  }
+  const float aux = std::max(0.0F, (kHalf * lambda_factor(mu, theta)) - 1.0F);
+  return std::sqrt(aux);
+}
+
+// --- maxlam -----------------------------------------------------------------
+/**
+ * @brief Largest allowed lambda of a quadruplet (MAXLAM of INSNL3).
+ * @param mu Mu of the quadruplet.
+ * @param theta Delta theta in degrees.
+ * @return The largest lambda.
+ */
+float maxlam(const float mu, const float theta) noexcept {
+  if (theta < 0.0F) {
+    return kHalf;
+  }
+  return kQuarter * lambda_factor(mu, theta);
+}
+
+// --- component_angles -------------------------------------------------------
+/**
+ * @brief Directions of the four quadruplet components relative to the
+ * reference direction (DELTH).
+ * @param th12 Delta theta in rad (negative for the traditional layout).
+ * @param off12 Mu (offset of components 1 and 2).
+ * @param wn Wavenumbers of the components 1 to 4 (WN1 to WN4).
+ * @param wn0 Wavenumber of the reference frequency (WN0).
+ * @return The angles DELTH(1:4) in rad.
+ */
+std::array<float, kNumComponents>
+component_angles(const float th12, const float off12,
+                 const std::array<float, kNumComponents> &wn,
+                 const float wn0) noexcept {
+  float bb = 0.0F;
+  if (th12 < 0.0F) {
+    bb = 2.0F * wn0;
+  } else {
+    bb = (wn[0] * wn[0]) + (wn[1] * wn[1]) +
+         (2.0F * wn[0] * wn[1] * std::cos(th12));
+    bb = std::sqrt(std::max(bb, 0.0F));
+  }
+  const auto angle_pair = [bb](const float cc, const float aa) {
+    const float aux1 = ((cc * cc) + (bb * bb) - (aa * aa)) / (2.0F * bb * cc);
+    const float aux2 = ((aa * aa) + (bb * bb) - (cc * cc)) / (2.0F * bb * aa);
+    return std::array<float, 2>{
+        -std::acos(std::max(0.0F, std::min(1.0F, aux1))),
+        std::acos(std::max(0.0F, std::min(1.0F, aux2))),
+    };
+  };
+  std::array<float, kNumComponents> delth{};
+  if (th12 < 0.0F && std::abs(off12) <= kSmallMu) {
+    delth[0] = 0.0F;
+    delth[1] = 0.0F;
+  } else {
+    const std::array<float, 2> a12 = angle_pair(wn[0], wn[1]);
+    delth[0] = a12[0];
+    delth[1] = a12[1];
+  }
+  const std::array<float, 2> a34 = angle_pair(wn[2], wn[3]);
+  delth[2] = a34[0];
+  delth[3] = a34[1];
+  return delth;
+}
+
+// --- FrequencyIndices -------------------------------------------------------
+/**
+ * @brief Bracketing frequency offsets and interpolation weights of the four
+ * components (JFR, JFR1, WFR, WFR1).
+ */
+struct FrequencyIndices {
+  std::array<int, kNumComponents> jfr{};    ///< Lower offset JFR.
+  std::array<int, kNumComponents> jfr1{};   ///< Other offset JFR1.
+  std::array<float, kNumComponents> wfr{};  ///< Weight of JFR.
+  std::array<float, kNumComponents> wfr1{}; ///< Weight of JFR1.
+};
+
+// --- frequency_indices ------------------------------------------------------
+/**
+ * @brief Frequency offsets and weights (sections 2.d and 3.c of INSNL3).
+ * @param auxfr Relative frequencies of the components (AUXFR).
+ * @param xfr Frequency increment factor (XFR).
+ * @param xfrln LOG(XFR).
+ * @return The offsets and weights.
+ */
+FrequencyIndices
+frequency_indices(const std::array<float, kNumComponents> &auxfr,
+                  const float xfr, const float xfrln) noexcept {
+  FrequencyIndices f;
+  for (std::size_t j = 0; j < kNumComponents; ++j) {
+    item(f.jfr, j) = static_cast<int>(std::log(item(auxfr, j)) / xfrln);
+    item(f.jfr1, j) = item(f.jfr, j) + fortran_sign(item(auxfr, j) - 1.0F);
+    item(f.wfr, j) = (integer_power(xfr, item(f.jfr1, j)) - item(auxfr, j)) /
+                     (integer_power(xfr, item(f.jfr1, j)) -
+                      integer_power(xfr, item(f.jfr, j)));
+    item(f.wfr1, j) = 1.0F - item(f.wfr, j);
+  }
+  return f;
+}
+
+// --- DirectionIndex ---------------------------------------------------------
+/**
+ * @brief Bracketing directional offsets and weights of one component (JTH,
+ * JTH1, WTH, WTH1).
+ */
+struct DirectionIndex {
+  int jth;    ///< Offset JTH.
+  int jth1;   ///< Other offset JTH1.
+  float wth;  ///< Weight of JTH.
+  float wth1; ///< Weight of JTH1.
+};
+
+// --- direction_index --------------------------------------------------------
+/**
+ * @brief Directional offsets and weights of one component (sections 2.e
+ * and 3.e of INSNL3).
+ * @param delth Angle of the component in rad (DELTH(J)).
+ * @param dth Directional increment in rad (DTH).
+ * @return The offsets and weights.
+ */
+DirectionIndex direction_index(const float delth, const float dth) noexcept {
+  const float aux1 = delth / dth;
+  const int jth = static_cast<int>(aux1);
+  const int jth1 = jth + fortran_sign(delth);
+  const float wth1 = std::abs(aux1) - static_cast<float>(std::abs(jth));
+  return {.jth = jth, .jth1 = jth1, .wth = 1.0F - wth1, .wth1 = wth1};
+}
+
+// --- QuadrupletDispersion ---------------------------------------------------
+/**
+ * @brief Radian frequency, wavenumber and group velocity of the reference
+ * (index 0) and of the four components (indices 1 to 4) of a quadruplet.
+ */
+struct QuadrupletDispersion {
+  std::array<float, kNumComponents + 1> s{};  ///< Radian frequencies S0-S4.
+  std::array<float, kNumComponents + 1> wn{}; ///< Wavenumbers WN0-WN4.
+  std::array<float, kNumComponents + 1> cg{}; ///< Group velocities CG0-CG4.
+};
+
+// --- quadruplet_dispersion --------------------------------------------------
+/**
+ * @brief Dispersion relation for the components of a quadruplet with
+ * reference radian frequency s0 (sections 2.c and 3.e of INSNL3).
+ * @param s0 Reference radian frequency.
+ * @param off12 Mu (offset of components 1 and 2).
+ * @param off34 Lambda (offset of components 3 and 4).
+ * @param depth Depth (1 m, nondimensional tables).
+ * @param grav Acceleration of gravity.
+ * @return Frequencies, wavenumbers and group velocities.
+ */
+QuadrupletDispersion quadruplet_dispersion(const float s0, const float off12,
+                                           const float off34, const float depth,
+                                           const float grav) noexcept {
+  QuadrupletDispersion q;
+  q.s = {
+      s0,
+      s0 * (1.0F + off12),
+      s0 * (1.0F - off12),
+      s0 * (1.0F + off34),
+      s0 * (1.0F - off34),
+  };
+  for (std::size_t j = 0; j <= kNumComponents; ++j) {
+    const Dispersion d = wavnu2(item(q.s, j), depth, grav);
+    item(q.wn, j) = d.wavenumber;
+    item(q.cg, j) = d.group_velocity;
+  }
+  return q;
+}
+
+// --- QuadrupletStore --------------------------------------------------------
+/**
+ * @brief Temporary storage of one quadruplet realization (TYPE QST of
+ * INSNL3).
+ */
+struct QuadrupletStore {
+  std::array<int, kNumComponents> ofr{};    ///< Frequency offsets (OFR).
+  std::array<int, kNumComponents> ofr1{};   ///< Other offsets (OFR1).
+  std::array<int, kNumComponents> oth{};    ///< Directional offsets (OTH).
+  std::array<int, kNumComponents> oth1{};   ///< Other offsets (OTH1).
+  std::array<float, kNumComponents> hfr{};  ///< Weights of OFR (HFR).
+  std::array<float, kNumComponents> hfr1{}; ///< Weights of OFR1 (HFR1).
+  std::array<float, kNumComponents> hth{};  ///< Weights of OTH (HTH).
+  std::array<float, kNumComponents> hth1{}; ///< Weights of OTH1 (HTH1).
+  std::array<float, kNumComponents> f{};    ///< Factors F1 to F4.
+  float cqd = 0.0F;                         ///< Deep constant (CQD).
+  float cqs = 0.0F;                         ///< Shallow constant (CQS).
+};
+
+// --- FirstTables ------------------------------------------------------------
+/**
+ * @brief Results of sections 1 and 2 of INSNL3.
+ */
+struct FirstTables {
+  Nl3Sizes sizes{};                    ///< Dimensions.
+  int nqd = 0;                         ///< Quadruplets with C_d > 0 (NQD).
+  int nqs = 0;                         ///< Quadruplets with C_s > 0 (NQS).
+  std::vector<QuadrupletStore> tstore; ///< TSTORE(SNLNQ*4, NKD).
+};
+
+// --- set_error --------------------------------------------------------------
+/**
+ * @brief Sets the error code and the real values of its message.
+ * @param error The error.
+ * @param code The error label.
+ * @param values The real values of the message.
+ */
+void set_error(Nl3Error &error, const int code,
+               const std::initializer_list<float> values) noexcept {
+  error.code = code;
+  std::ranges::copy(values, error.rvalues.begin());
+}
+
+// --- realizations -----------------------------------------------------------
+/**
+ * @brief Number of realizations of a quadruplet (JJ of INSNL3): 2 for the
+ * traditional layout (mu = 0, negative theta), otherwise 4.
+ * @param mu Mu of the quadruplet (SNLM).
+ * @param dtheta Delta theta of the quadruplet (SNLT).
+ * @return The number of realizations.
+ */
+int realizations(const float mu, const float dtheta) noexcept {
+  return (mu == 0.0F && dtheta < 0.0F) ? 2 : kMaxRealizations;
+}
+
+// --- negate -----------------------------------------------------------------
+/**
+ * @brief Negates the directional offsets of the components first to last
+ * (0-based, inclusive).
+ * @param jth Offsets JTH.
+ * @param jth1 Offsets JTH1.
+ * @param first First component.
+ * @param last Last component.
+ */
+void negate(std::array<int, kNumComponents> &jth,
+            std::array<int, kNumComponents> &jth1, const std::size_t first,
+            const std::size_t last) noexcept {
+  for (std::size_t j = first; j <= last; ++j) {
+    item(jth, j) = -item(jth, j);
+    item(jth1, j) = -item(jth1, j);
+  }
+}
+
+// --- check_quadruplet -------------------------------------------------------
+/**
+ * @brief Check of the definition of a quadruplet (section 2.b of INSNL3).
+ * @param setup Settings (DELTHM).
+ * @param off12 Mu of the quadruplet.
+ * @param off34 Lambda of the quadruplet.
+ * @param dtheta Delta theta in degrees (SNLT).
+ * @param th12 Delta theta in rad.
+ * @param[out] error Error code and values of its message (1001 or 1002).
+ * @return True if the definition is valid.
+ */
+bool check_quadruplet(const Nl3Setup &setup, const float off12,
+                      const float off34, const float dtheta, const float th12,
+                      Nl3Error &error) noexcept {
+  if (th12 < 0.0F) {
+    if (off12 < 0.0F || off12 > kHalf || off34 < 0.0F || off34 > kHalf) {
+      set_error(error, kErrorTraditional, {off12, off34});
+      return false;
+    }
+  } else {
+    if (dtheta > setup.delthm || off12 < 0.0F || off12 >= 1.0F ||
+        off34 < minlam(off12, dtheta) || off34 > maxlam(off12, dtheta)) {
+      set_error(
+          error, kErrorGeneral,
+          {off12, off34, dtheta, minlam(off12, dtheta), maxlam(off12, dtheta)});
+      return false;
+    }
+  }
+  return true;
+}
+
+// --- DirectionIndices -------------------------------------------------------
+/**
+ * @brief Directional offsets and weights of the four components (JTH, JTH1,
+ * WTH, WTH1).
+ */
+struct DirectionIndices {
+  std::array<int, kNumComponents> jth{};    ///< Offsets JTH.
+  std::array<int, kNumComponents> jth1{};   ///< Other offsets JTH1.
+  std::array<float, kNumComponents> wth{};  ///< Weights of JTH.
+  std::array<float, kNumComponents> wth1{}; ///< Weights of JTH1.
+};
+
+// --- store_realizations -----------------------------------------------------
+/**
+ * @brief Temporary storage of the realizations of a quadruplet (section 2.f
+ * of INSNL3).
+ * @param jj Number of realizations (2 or 4).
+ * @param cd Constant of the deep scaling (SNLCD).
+ * @param cs Constant of the shallow scaling (SNLCS).
+ * @param d Dispersion of the components.
+ * @param f Frequency offsets and weights.
+ * @param dir Directional offsets and weights (the offsets are mirrored for
+ * the realizations).
+ * @param[out] store Storage of the realizations (size jj).
+ */
+void store_realizations(const int jj, const float cd, const float cs,
+                        const QuadrupletDispersion &d,
+                        const FrequencyIndices &f, DirectionIndices dir,
+                        const std::span<QuadrupletStore> store) noexcept {
+  const float auxf = (d.wn[0] * d.s[0]) / d.cg[0];
+  for (int j = 1; j <= jj; ++j) {
+    if (j == 2 || j == 4) {
+      negate(dir.jth, dir.jth1, 2, 3);
+    } else if (j == 3) {
+      negate(dir.jth, dir.jth1, 0, 3);
+    }
+    QuadrupletStore &st = store[static_cast<std::size_t>(j - 1)];
+    st.ofr = f.jfr;
+    st.ofr1 = f.jfr1;
+    st.hfr = f.wfr;
+    st.hfr1 = f.wfr1;
+    st.oth = dir.jth;
+    st.oth1 = dir.jth1;
+    st.hth = dir.wth;
+    st.hth1 = dir.wth1;
+    if (jj == 2) {
+      st.cqd = cd * 2.0F;
+      st.cqs = cs * 2.0F;
+    } else {
+      st.cqd = cd;
+      st.cqs = cs;
+    }
+    for (std::size_t c = 1; c <= kNumComponents; ++c) {
+      item(st.f, c - 1) = auxf * item(d.cg, c) / (item(d.wn, c) * item(d.s, c));
+    }
+  }
+}
+
+// --- first_tables -----------------------------------------------------------
+/**
+ * @brief Sections 1 and 2 of INSNL3: checks, relative depths, quadruplet
+ * layout for the evaluation of the interactions (TSTORE) and the dimensions
+ * of the expanded spectral space.
+ * @param setup Settings and constants.
+ * @param q Quadruplet definitions.
+ * @param[out] error Error code and values of its message.
+ * @return The results (valid if error.code is 0).
+ */
+FirstTables first_tables(const Nl3Setup &setup, const Nl3Quadruplets &q,
+                         Nl3Error &error) {
+  FirstTables t;
+  // 1.a Checks
+  const float xfrln = std::log(setup.xfr);
+  if (setup.lammax <= 0.0F || setup.lammax > kHalf || setup.delthm < 0.0F) {
+    set_error(error, kErrorParameters, {setup.lammax, setup.delthm});
+    return t;
+  }
+  // 1.b Set up relative depths. Possible bug (kept): with the ST4 switch,
+  // NKD is 1300 instead of 275 (see the file description)
+  const auto nq = static_cast<std::size_t>(setup.snlnq);
+  const auto nkd = static_cast<std::size_t>(setup.nkd);
+  const std::size_t nstore = nq * kNumComponents;
+  t.tstore.resize(nstore * nkd);
+  const float depth = 1.0F;
+  const float sitmin = std::sqrt(setup.kdmin * std::tanh(setup.kdmin));
+  const float sitmax = std::sqrt(setup.kdmax * std::tanh(setup.kdmax));
+  const float xsit =
+      std::pow(sitmax / sitmin, 1.0F / static_cast<float>(setup.nkd - 1));
+
+  // 2. Building quadruplet data base for the quadruplet and interaction
+  // strength evaluation
+  int ifrmin = 0;
+  int ifrmax = 0;
+  int nthmax = 0;
+  int nqa = 0;
+  // 2.a Loop over relative depths
+  float s0 = sitmin * std::sqrt(setup.grav / depth) / xsit;
+  for (std::size_t ikd = 0; ikd < nkd; ++ikd) {
+    s0 = s0 * xsit;
+    // 2.b Loop over representative quadruplets
+    nqa = 0;
+    t.nqd = 0;
+    t.nqs = 0;
+    for (std::size_t iq = 0; iq < nq; ++iq) {
+      const float off12 = q.mu[iq];
+      const float off34 = q.lambda[iq];
+      const float th12 = q.dtheta[iq] * setup.dera;
+      if (q.cd[iq] > 0.0F) {
+        ++t.nqd;
+      }
+      if (q.cs[iq] > 0.0F) {
+        ++t.nqs;
+      }
+      if (!check_quadruplet(setup, off12, off34, q.dtheta[iq], th12, error)) {
+        return t;
+      }
+      // 2.c Offset angles (WAVNU2 for the reference frequency in 2.a)
+      const QuadrupletDispersion d =
+          quadruplet_dispersion(s0, off12, off34, depth, setup.grav);
+      const std::array<float, kNumComponents> auxfr{
+          d.s[1] / d.s[0],
+          d.s[2] / d.s[0],
+          d.s[3] / d.s[0],
+          d.s[4] / d.s[0],
+      };
+      const std::array<float, kNumComponents> delth = component_angles(
+          th12, off12, {d.wn[1], d.wn[2], d.wn[3], d.wn[4]}, d.wn[0]);
+      // 2.d Frequency indices
+      const FrequencyIndices f = frequency_indices(auxfr, setup.xfr, xfrln);
+      ifrmin = std::min(ifrmin, std::ranges::min(f.jfr1));
+      ifrmax = std::max(ifrmax, std::ranges::max(f.jfr1));
+      // 2.e Directional indices
+      DirectionIndices dir;
+      for (std::size_t j = 0; j < kNumComponents; ++j) {
+        const DirectionIndex di = direction_index(item(delth, j), setup.dth);
+        item(dir.jth, j) = di.jth;
+        item(dir.jth1, j) = di.jth1;
+        item(dir.wth, j) = di.wth;
+        item(dir.wth1, j) = di.wth1;
+      }
+      for (const int jth1 : dir.jth1) {
+        nthmax = std::max(nthmax, std::abs(jth1));
+      }
+      // 2.f Temp storage of data
+      const int jj = realizations(q.mu[iq], q.dtheta[iq]);
+      store_realizations(jj, q.cd[iq], q.cs[iq], d, f, dir,
+                         std::span(t.tstore).subspan(
+                             static_cast<std::size_t>(nqa) + (nstore * ikd),
+                             static_cast<std::size_t>(jj)));
+      nqa = nqa + jj;
+    }
+  }
+
+  // 2.g Expanded spectral range
+  nthmax = nthmax + 1;
+  Nl3Sizes &z = t.sizes;
+  z.nthmax = nthmax;
+  z.nfrmin = 1 + ifrmin;
+  z.nfrmax = setup.nfr + ifrmax - ifrmin;
+  z.nfrcut = setup.nfr - ifrmin;
+  z.nthexp = setup.nth + (2 * nthmax);
+  z.nspmin = 1 + ((z.nfrmin - 1) * z.nthexp) - nthmax;
+  z.nspmax = (z.nfrmax * z.nthexp) - nthmax;
+  z.nspmx2 = (z.nfrcut * z.nthexp) - nthmax;
+  z.nqa = nqa;
+  z.sitmin = sitmin;
+  z.xsit = xsit;
+  return t;
+}
+
+// --- table_index ------------------------------------------------------------
+/**
+ * @brief 0-based index of the Fortran entry (row, iqa, ikd) of a lookup
+ * table with nrow rows (1-based row and iqa, 0-based ikd).
+ * @param nrow Number of rows (16 or 6).
+ * @param nqa Number of quadruplet realizations.
+ * @param row Row (1-based).
+ * @param iqa Realization (1-based).
+ * @param ikd Relative depth (0-based).
+ * @return The index.
+ */
+constexpr std::size_t table_index(const std::size_t nrow, const std::size_t nqa,
+                                  const std::size_t row, const std::size_t iqa,
+                                  const std::size_t ikd) noexcept {
+  return (row - 1) + (nrow * ((iqa - 1) + (nqa * ikd)));
+}
+
+// --- fill_first_tables ------------------------------------------------------
+/**
+ * @brief Section 2.g (expanded frequencies) and 2.h (final storage of QST1
+ * to QST3) of INSNL3.
+ * @param setup Settings and constants.
+ * @param t Results of sections 1 and 2.
+ * @param sig Radian frequencies SIG(1:NFR).
+ * @param out Arrays to fill.
+ */
+void fill_first_tables(const Nl3Setup &setup, const FirstTables &t,
+                       const std::span<const float> sig,
+                       const Nl3TableOutput &out) noexcept {
+  const auto nfr = static_cast<std::size_t>(setup.nfr);
+  const auto nfrmax = static_cast<std::size_t>(t.sizes.nfrmax);
+  for (std::size_t ifr = 0; ifr < nfr; ++ifr) {
+    out.xsi[ifr] = sig[ifr];
+  }
+  for (std::size_t ifr = nfr; ifr < nfrmax; ++ifr) {
+    out.xsi[ifr] = out.xsi[ifr - 1] * setup.xfr;
+  }
+  for (std::size_t ifr = 0; ifr < nfrmax; ++ifr) {
+    out.frq[ifr] = out.xsi[ifr] * setup.tpiinv;
+  }
+  // 2.h.1 Basic data
+  const auto nqa = static_cast<std::size_t>(t.sizes.nqa);
+  const auto nkd = static_cast<std::size_t>(setup.nkd);
+  const std::size_t nstore =
+      static_cast<std::size_t>(setup.snlnq) * kNumComponents;
+  const int nthexp = t.sizes.nthexp;
+  for (std::size_t ikd = 0; ikd < nkd; ++ikd) {
+    for (std::size_t iqa = 1; iqa <= nqa; ++iqa) {
+      const QuadrupletStore &st = t.tstore[(iqa - 1) + (nstore * ikd)];
+      for (std::size_t j = 0; j < kNumComponents; ++j) {
+        const std::size_t row = (j * kPerComponent) + 1;
+        const auto at = [&](const std::size_t offset) {
+          return table_index(kNumOffsets, nqa, row + offset, iqa, ikd);
+        };
+        out.qst1[at(0)] = item(st.oth, j) + (item(st.ofr, j) * nthexp);
+        out.qst1[at(1)] = item(st.oth1, j) + (item(st.ofr, j) * nthexp);
+        out.qst1[at(2)] = item(st.oth, j) + (item(st.ofr1, j) * nthexp);
+        out.qst1[at(3)] = item(st.oth1, j) + (item(st.ofr1, j) * nthexp);
+        out.qst2[at(0)] = item(st.hfr, j) * item(st.hth, j);
+        out.qst2[at(1)] = item(st.hfr, j) * item(st.hth1, j);
+        out.qst2[at(2)] = item(st.hfr1, j) * item(st.hth, j);
+        out.qst2[at(3)] = item(st.hfr1, j) * item(st.hth1, j);
+      }
+      for (std::size_t c = 0; c < kNumComponents; ++c) {
+        out.qst3[table_index(kNumFactors, nqa, c + 1, iqa, ikd)] =
+            item(st.f, c);
+      }
+      out.qst3[table_index(kNumFactors, nqa, 5, iqa, ikd)] = st.cqd;
+      out.qst3[table_index(kNumFactors, nqa, 6, iqa, ikd)] = st.cqs;
+    }
+  }
+  for (std::size_t ikd = 0; ikd < nkd; ++ikd) {
+    for (std::size_t iqa = 1; iqa <= nqa; ++iqa) {
+      if (t.nqd > 0) {
+        float &v = out.qst3[table_index(kNumFactors, nqa, 5, iqa, ikd)];
+        v = v / static_cast<float>(t.nqd);
+      }
+      if (t.nqs > 0) {
+        float &v = out.qst3[table_index(kNumFactors, nqa, 6, iqa, ikd)];
+        v = v / static_cast<float>(t.nqs);
+      }
+    }
+  }
+}
+
+// --- SecondTables -----------------------------------------------------------
+/**
+ * @brief Work arrays and output of section 3 of INSNL3.
+ */
+struct SecondTables {
+  std::vector<int> ast1; ///< Frequency offsets AST1(16,NQA,NKD).
+  std::vector<int> ast2; ///< Directional offsets AST2(16,NQA,NKD).
+  std::span<float> qst5; ///< Weights for the interactions (16,NQA,NKD).
+  std::span<float> qst6; ///< Weights for the diagonal (16,NQA,NKD).
+  std::size_t nqa;       ///< Number of quadruplet realizations (NQA).
+};
+
+// --- Combination ------------------------------------------------------------
+/**
+ * @brief One frequency offset of one component of a quadruplet in section
+ * 3.e of INSNL3.
+ */
+struct Combination {
+  int jj;            ///< Number of realizations (2 or 4).
+  std::size_t jiq;   ///< Component (0-based JIQ).
+  std::size_t jof;   ///< Frequency offset (0-based JOF).
+  int ifr;           ///< Frequency offset IFR.
+  float wf;          ///< Sign of the contribution (WF).
+  float wfroff;      ///< Frequency weight (WFROFF).
+  float wth;         ///< Directional weight of JTH.
+  float wth1;        ///< Directional weight of JTH1.
+  std::size_t first; ///< Realizations stored before this quadruplet (NQA).
+  std::size_t ikd;   ///< Relative depth (0-based).
+};
+
+// --- store_combinations -----------------------------------------------------
+/**
+ * @brief Storage for the realizations of one frequency offset of one
+ * component (section 3.f of INSNL3).
+ * @param c The component and frequency offset.
+ * @param jth Directional offsets JTH, mirrored for the realizations as in
+ * the Fortran code (only the entry of the component is used).
+ * @param jth1 Other directional offsets JTH1, mirrored in the same way.
+ * @param w Work arrays and output.
+ */
+void store_combinations(const Combination &c,
+                        std::array<int, kNumComponents> &jth,
+                        std::array<int, kNumComponents> &jth1,
+                        SecondTables &w) noexcept {
+  for (int jqr = 1; jqr <= c.jj; ++jqr) {
+    if (jqr == 2 || jqr == 4) {
+      negate(jth, jth1, 2, 3);
+    } else {
+      negate(jth, jth1, 0, 3);
+    }
+    const std::size_t iqa = c.first + static_cast<std::size_t>(jqr);
+    const std::size_t ist = (c.jiq * kPerComponent) + (c.jof * 2) + 1;
+    const std::size_t i0 = table_index(kNumOffsets, w.nqa, ist, iqa, c.ikd);
+    const std::size_t i1 = table_index(kNumOffsets, w.nqa, ist + 1, iqa, c.ikd);
+    w.ast1[i0] = c.ifr;
+    w.ast2[i0] = item(jth, c.jiq);
+    w.qst5[i0] = c.wf * (c.wfroff * c.wth);
+    w.qst6[i0] = c.wf * ((c.wfroff * c.wth) * (c.wfroff * c.wth));
+    w.ast1[i1] = c.ifr;
+    w.ast2[i1] = item(jth1, c.jiq);
+    w.qst5[i1] = c.wf * (c.wfroff * c.wth1);
+    w.qst6[i1] = c.wf * ((c.wfroff * c.wth1) * (c.wfroff * c.wth1));
+  }
+}
+
+// --- finalize_second_tables -------------------------------------------------
+/**
+ * @brief Section 3.g of INSNL3: offsets QST4 and the checks of the
+ * dimensions (errors 1010 and 1011).
+ * @param w Work arrays of section 3.
+ * @param sizes Dimensions from sections 1 and 2.
+ * @param nthmx2 Largest directional offset of section 3 (NTHMX2).
+ * @param nqa Number of realizations of section 3 (NQA).
+ * @param[out] qst4 Lookup table QST4(16,NQA,NKD).
+ * @param[out] error Error code and values of its message.
+ */
+void finalize_second_tables(const SecondTables &w, const Nl3Sizes &sizes,
+                            const int nthmx2, const int nqa,
+                            const std::span<int> qst4,
+                            Nl3Error &error) noexcept {
+  for (std::size_t i = 0; i < qst4.size(); ++i) {
+    qst4[i] = (w.ast1[i] * sizes.nthexp) + w.ast2[i];
+  }
+  if (sizes.nthmax < nthmx2) {
+    error.code = kErrorNthmax;
+    error.ivalues = {sizes.nthmax, nthmx2};
+    return;
+  }
+  if (nqa != sizes.nqa) {
+    error.code = kErrorNqa;
+    error.ivalues = {nqa, sizes.nqa};
+  }
+}
+
+// --- fill_second_tables -----------------------------------------------------
+/**
+ * @brief Section 3 of INSNL3: quadruplet layout for combining the
+ * contributions into the interactions and the diagonal term (QST4 to QST6).
+ * @param setup Settings and constants.
+ * @param q Quadruplet definitions.
+ * @param sizes Dimensions from sections 1 and 2.
+ * @param out Arrays to fill.
+ * @param[out] error Error code and values of its message.
+ */
+void fill_second_tables(const Nl3Setup &setup, const Nl3Quadruplets &q,
+                        const Nl3Sizes &sizes, const Nl3TableOutput &out,
+                        Nl3Error &error) {
+  const float xfrln = std::log(setup.xfr);
+  const float depth = 1.0F;
+  const auto nq = static_cast<std::size_t>(setup.snlnq);
+  const auto nkd = static_cast<std::size_t>(setup.nkd);
+  int nthmx2 = 0;
+  SecondTables w{
+      .ast1 = std::vector<int>(out.qst4.size(), 0),
+      .ast2 = std::vector<int>(out.qst4.size(), 0),
+      .qst5 = out.qst5,
+      .qst6 = out.qst6,
+      .nqa = static_cast<std::size_t>(sizes.nqa),
+  };
+  int nqa = 0;
+  // 3.a Loop over relative depths (the dispersion relation for S0 of the
+  // Fortran code is omitted, its results are not used)
+  float s0 = sizes.sitmin * std::sqrt(setup.grav / depth) / sizes.xsit;
+  for (std::size_t ikd = 0; ikd < nkd; ++ikd) {
+    s0 = s0 * sizes.xsit;
+    // 3.b Loop over representative quadruplets
+    nqa = 0;
+    // Directional offsets, kept between the components and quadruplets as
+    // in the Fortran code (only the entry of the current component is used)
+    std::array<int, kNumComponents> jth{};
+    std::array<int, kNumComponents> jth1{};
+    for (std::size_t iq = 0; iq < nq; ++iq) {
+      const float off12 = q.mu[iq];
+      const float off34 = q.lambda[iq];
+      const float th12 = q.dtheta[iq] * setup.dera;
+      // 3.c Frequency indices
+      const FrequencyIndices f = frequency_indices(
+          {1.0F + off12, 1.0F - off12, 1.0F + off34, 1.0F - off34}, setup.xfr,
+          xfrln);
+      const int jj = realizations(q.mu[iq], q.dtheta[iq]);
+      // 3.d Loop over quadruplet components
+      for (std::size_t jiq = 0; jiq < kNumComponents; ++jiq) {
+        const float wf = jiq < 2 ? -1.0F : 1.0F;
+        // 3.e Loop over frequency offsets, get directional offsets
+        for (std::size_t jof = 0; jof < 2; ++jof) {
+          const int ifr = jof == 0 ? -item(f.jfr, jiq) : -item(f.jfr1, jiq);
+          const float wfroff = jof == 0 ? item(f.wfr, jiq) : item(f.wfr1, jiq);
+          const float sioff = s0 * integer_power(setup.xfr, ifr);
+          const QuadrupletDispersion d =
+              quadruplet_dispersion(sioff, off12, off34, depth, setup.grav);
+          const std::array<float, kNumComponents> delth = component_angles(
+              th12, off12, {d.wn[1], d.wn[2], d.wn[3], d.wn[4]}, d.wn[0]);
+          const DirectionIndex di =
+              direction_index(item(delth, jiq), setup.dth);
+          item(jth, jiq) = di.jth;
+          item(jth1, jiq) = di.jth1;
+          nthmx2 = std::max(nthmx2, std::abs(item(jth1, jiq)));
+          // 3.f Loop over quadruplet realizations
+          const Combination c{
+              .jj = jj,
+              .jiq = jiq,
+              .jof = jof,
+              .ifr = ifr,
+              .wf = wf,
+              .wfroff = wfroff,
+              .wth = di.wth,
+              .wth1 = di.wth1,
+              .first = static_cast<std::size_t>(nqa),
+              .ikd = ikd,
+          };
+          store_combinations(c, jth, jth1, w);
+        }
+      }
+      nqa = nqa + jj;
+    }
+  }
+  finalize_second_tables(w, sizes, nthmx2, nqa, out.qst4, error);
+}
+
+} // namespace
+
+// --- compute_insnl3_sizes ---------------------------------------------------
+/**
+ * @brief Checks of the quadruplets and dimensions of the lookup tables
+ * (sections 1 and 2 of INSNL3).
+ * @details Translation of sections 1 and 2 of INSNL3, up to the
+ * dimensions of section 2.g: checks of the settings and of the quadruplet
+ * definitions (errors 1000, 1001 and 1002), the relative depths of the
+ * tables (SITMIN, XSIT), the layout of the quadruplets for all relative
+ * depths, and the dimensions of the expanded spectral space. The tables of
+ * section 2 are computed again by compute_insnl3 (see the file
+ * description).
+ * @param setup Settings and constants.
+ * @param quadruplets Quadruplet definitions.
+ * @param[out] sizes Dimensions, set if there is no error.
+ * @param[out] error Error code and values of its message.
+ * @return The error code (0 without error, otherwise 1000, 1001 or 1002).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 INSNL3 (w3snl3md.F90) by Hendrik
+ * L. Tolman.
+ * @date Initial: 2026-12-03
+ * @date Last update: 2026-12-03
+ */
+int compute_insnl3_sizes(const Nl3Setup &setup,
+                         const Nl3Quadruplets &quadruplets, Nl3Sizes &sizes,
+                         Nl3Error &error) {
+  error = Nl3Error{};
+  const FirstTables t = first_tables(setup, quadruplets, error);
+  if (error.code == 0) {
+    sizes = t.sizes;
+  }
+  return error.code;
+}
+
+// --- compute_insnl3 ---------------------------------------------------------
+/**
+ * @brief Lookup tables of the GMD (INSNL3).
+ * @details Translation of INSNL3 without the allocations, which are done
+ * by the Fortran code between the two calls: sections 1 and 2 (as
+ * compute_insnl3_sizes), the expanded frequencies XSI and FRQ (2.g), the
+ * tables QST1 to QST3 (2.h), and the tables QST4 to QST6 with the checks of
+ * section 3.g (errors 1010 and 1011). The tables are not complete after an
+ * error.
+ * @param setup Settings and constants.
+ * @param quadruplets Quadruplet definitions.
+ * @param radian_frequency Radian frequencies SIG(1:NFR) (size nfr).
+ * @param[out] tables Arrays to fill.
+ * @param[out] error Error code and values of its message.
+ * @return The error code (0 without error, otherwise 1000, 1001, 1002, 1010
+ * or 1011).
+ * @pre The spans of tables have the sizes given by compute_insnl3_sizes for
+ * the same setup and quadruplets.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 INSNL3 (w3snl3md.F90) by Hendrik
+ * L. Tolman.
+ * @date Initial: 2026-12-03
+ * @date Last update: 2026-12-03
+ */
+int compute_insnl3(const Nl3Setup &setup, const Nl3Quadruplets &quadruplets,
+                   const std::span<const float> radian_frequency,
+                   const Nl3TableOutput &tables, Nl3Error &error) {
+  error = Nl3Error{};
+  const FirstTables t = first_tables(setup, quadruplets, error);
+  if (error.code != 0) {
+    return error.code;
+  }
+  fill_first_tables(setup, t, radian_frequency, tables);
+  fill_second_tables(setup, quadruplets, t.sizes, tables, error);
+  return error.code;
+}
+
 } // namespace ww4_nl3
+
+namespace {
+
+// --- quadruplets_from_fortran -----------------------------------------------
+/**
+ * @brief Non-owning views of the quadruplet definitions of the Fortran code.
+ * @param setup Settings (SNLNQ).
+ * @param SNLL Lambda of the quadruplets.
+ * @param SNLM Mu of the quadruplets.
+ * @param SNLT Delta theta of the quadruplets in degrees.
+ * @param SNLCD Constants of the deep scaling.
+ * @param SNLCS Constants of the shallow scaling.
+ * @return The views.
+ */
+ww4_nl3::Nl3Quadruplets
+quadruplets_from_fortran(const Nl3Setup &setup, const float *const SNLL,
+                         const float *const SNLM, const float *const SNLT,
+                         const float *const SNLCD,
+                         const float *const SNLCS) noexcept {
+  const auto nq = static_cast<std::size_t>(setup.snlnq);
+  return {
+      .lambda = std::span<const float>(SNLL, nq),
+      .mu = std::span<const float>(SNLM, nq),
+      .dtheta = std::span<const float>(SNLT, nq),
+      .cd = std::span<const float>(SNLCD, nq),
+      .cs = std::span<const float>(SNLCS, nq),
+  };
+}
+
+/// Error code of an exception (allocation failure) in the C interfaces.
+constexpr int kErrorException = 1;
+
+} // namespace
+
+// Layout of the structures shared with the BIND(C) types of w3snl3md.F90
+static_assert(std::is_standard_layout_v<Nl3Setup>);
+static_assert(std::is_standard_layout_v<Nl3Sizes>);
+static_assert(std::is_standard_layout_v<Nl3Error>);
+static_assert(sizeof(Nl3Error) == (3 * sizeof(int)) + (5 * sizeof(float)));
 
 // --- C-compatible ABI interfaces for Fortran interoperability ---------------
 extern "C" {
@@ -817,6 +1885,112 @@ void w3snl3_cpp(const float *const A, const float *const XWN,
     // allocation failure of the work arrays (see the file description)
     std::ranges::fill(source_term, 0.0F);
     std::ranges::fill(diagonal_term, 0.0F);
+  }
+}
+
+// --- insnl3_sizes_cpp -------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_nl3::compute_insnl3_sizes.
+ * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
+ * ww4_nl3::compute_insnl3_sizes. Bound in w3snl3md.F90 as
+ * BIND(C, name="insnl3_sizes_cpp"). An exception (allocation failure of the
+ * work arrays) gives the error code 1, for which INSNL3 stops the program.
+ * @param SETUP Settings and constants (NL3_SETUP).
+ * @param SNLL Lambda of the quadruplets (SNLNQ).
+ * @param SNLM Mu of the quadruplets (SNLNQ).
+ * @param SNLT Delta theta of the quadruplets in degrees (SNLNQ).
+ * @param SNLCD Constants of the deep scaling (SNLNQ).
+ * @param SNLCS Constants of the shallow scaling (SNLNQ).
+ * @param[out] SIZES Dimensions (NL3_SIZES).
+ * @param[out] ERR Error code and values of its message (NL3_ERROR).
+ * @return The error code (0 without error).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-03
+ * @date Last update: 2026-12-03
+ */
+int insnl3_sizes_cpp(const Nl3Setup *const SETUP, const float *const SNLL,
+                     const float *const SNLM, const float *const SNLT,
+                     const float *const SNLCD, const float *const SNLCS,
+                     Nl3Sizes *const SIZES, Nl3Error *const ERR) noexcept {
+  try {
+    return ww4_nl3::compute_insnl3_sizes(
+        *SETUP,
+        quadruplets_from_fortran(*SETUP, SNLL, SNLM, SNLT, SNLCD, SNLCS),
+        *SIZES, *ERR);
+  } catch (...) {
+    *ERR = Nl3Error{};
+    ERR->code = kErrorException;
+    return ERR->code;
+  }
+}
+
+// --- insnl3_cpp -------------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_nl3::compute_insnl3.
+ * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
+ * ww4_nl3::compute_insnl3. Bound in w3snl3md.F90 as
+ * BIND(C, name="insnl3_cpp"). The arrays are allocated by INSNL3 with the
+ * dimensions of insnl3_sizes_cpp. An exception (allocation failure of the
+ * work arrays) gives the error code 1, for which INSNL3 stops the program.
+ * @param SETUP Settings and constants (NL3_SETUP).
+ * @param SNLL Lambda of the quadruplets (SNLNQ).
+ * @param SNLM Mu of the quadruplets (SNLNQ).
+ * @param SNLT Delta theta of the quadruplets in degrees (SNLNQ).
+ * @param SNLCD Constants of the deep scaling (SNLNQ).
+ * @param SNLCS Constants of the shallow scaling (SNLNQ).
+ * @param SIG Radian frequencies SIG(1:NFR).
+ * @param SIZES Dimensions from insnl3_sizes_cpp (NL3_SIZES).
+ * @param[out] XSI Expanded radian frequencies (NFRMAX).
+ * @param[out] FRQ Expanded frequencies in Hz (NFRMAX).
+ * @param[out] QST1 Lookup table QST1(16,NQA,NKD).
+ * @param[out] QST2 Lookup table QST2(16,NQA,NKD).
+ * @param[out] QST3 Lookup table QST3(6,NQA,NKD).
+ * @param[out] QST4 Lookup table QST4(16,NQA,NKD).
+ * @param[out] QST5 Lookup table QST5(16,NQA,NKD).
+ * @param[out] QST6 Lookup table QST6(16,NQA,NKD).
+ * @param[out] ERR Error code and values of its message (NL3_ERROR).
+ * @return The error code (0 without error).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-03
+ * @date Last update: 2026-12-03
+ */
+int insnl3_cpp(const Nl3Setup *const SETUP, const float *const SNLL,
+               const float *const SNLM, const float *const SNLT,
+               const float *const SNLCD, const float *const SNLCS,
+               const float *const SIG, const Nl3Sizes *const SIZES,
+               float *const XSI, float *const FRQ, int *const QST1,
+               float *const QST2, float *const QST3, int *const QST4,
+               float *const QST5, float *const QST6,
+               Nl3Error *const ERR) noexcept {
+  const Nl3Setup &setup = *SETUP;
+  const auto nfrmax = static_cast<std::size_t>(SIZES->nfrmax);
+  const std::size_t n16 = ww4_nl3::kNumOffsets *
+                          static_cast<std::size_t>(SIZES->nqa) *
+                          static_cast<std::size_t>(setup.nkd);
+  const std::size_t n6 = ww4_nl3::kNumFactors *
+                         static_cast<std::size_t>(SIZES->nqa) *
+                         static_cast<std::size_t>(setup.nkd);
+  const ww4_nl3::Nl3TableOutput tables{
+      .xsi = std::span<float>(XSI, nfrmax),
+      .frq = std::span<float>(FRQ, nfrmax),
+      .qst1 = std::span<int>(QST1, n16),
+      .qst2 = std::span<float>(QST2, n16),
+      .qst3 = std::span<float>(QST3, n6),
+      .qst4 = std::span<int>(QST4, n16),
+      .qst5 = std::span<float>(QST5, n16),
+      .qst6 = std::span<float>(QST6, n16),
+  };
+  try {
+    return ww4_nl3::compute_insnl3(
+        setup, quadruplets_from_fortran(setup, SNLL, SNLM, SNLT, SNLCD, SNLCS),
+        std::span<const float>(SIG, static_cast<std::size_t>(setup.nfr)),
+        tables, *ERR);
+  } catch (...) {
+    *ERR = Nl3Error{};
+    ERR->code = kErrorException;
+    return ERR->code;
   }
 }
 

@@ -15,7 +15,7 @@ name: nl3_cpp_vs_fortran
 # the scalar powf for the remaining frequencies. The two differ in the last
 # bit, so that the Fortran result depends on the vectorization (compiler
 # version and flags). The C++ code uses the scalar powf for all frequencies,
-# as the Fortran code without vectorization (see NL3_ww3.h).
+# as the Fortran code without vectorization (see NL3_ww3.cpp).
 on:
   workflow_dispatch:
   pull_request:

@@ -101,7 +101,7 @@ MODULE W3SNL3MD
   !     - The computation of W3SNL3, with the former embedded routines
   !       EXPAND and EXPND2, is done in C++ (W3SNL3_CPP, NL3_ww3.cpp,
   !       declared in NL3_ww3.h) since 03-Dec-2026. The possible bugs
-  !       kept there are documented in NL3_ww3.h and in W3SNL3.
+  !       kept there are documented in NL3_ww3.cpp and in W3SNL3.
   !     - WAVNU2 is used in INSNL3  for accuracy in the computation of
   !       the layout of the quadruplets (higher computational cost is
   !       not an issue with initialization routine).
@@ -341,7 +341,7 @@ CONTAINS
     !       velocities of the extended frequencies are computed here with
     !       WAVNU1 (WAVNU3 with the PDLIB switch), as before. The S switch
     !       code is removed, as for the other converted source terms.
-    !     - Possible bug (kept, see NL3_ww3.h): the conversion of the
+    !     - Possible bug (kept, see NL3_ww3.cpp): the conversion of the
     !       source term back to wave action (section 5) uses the frequency
     !       range IF2MIN to IF2MAX of the last quadruplet realization only,
     !       so that with several quadruplets with different frequency
@@ -356,7 +356,7 @@ CONTAINS
     !       frequencies in the loop of SCALE1 and SCALE2 (section 1.c), and
     !       the scalar powf for the other frequencies. The C++ code uses the
     !       scalar powf throughout; it is bitwise identical to the former
-    !       Fortran code compiled with -fno-tree-vectorize (see NL3_ww3.h).
+    !       Fortran code compiled with -fno-tree-vectorize (see NL3_ww3.cpp).
     !
     !  8. Structure :
     !

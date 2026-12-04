@@ -1,7 +1,8 @@
 name: st4_cpp_vs_fortran
 # Checks that the C++ ST4 routines (ST4_ww3.cpp, called from w3src4md.F90)
 # give bit-identical results to the original all-Fortran w3src4md.F90. The
-# conversion of ST4 is done in stages; this stage covers W3SDS4.
+# conversion of ST4 is done in stages; the stages so far cover W3SDS4, W3SPR4,
+# W3SIN4 and CALC_USTAR.
 #
 # For each regression test using ST4, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (w3src4md.F90 calls the C++ routines)
@@ -107,9 +108,14 @@ jobs:
         include:
           # Serial regression tests with ST4 (see regtests/bin/matrix.base),
           # covering the three breaking options of W3SDS4 (default, T500,
-          # T700), the cumulative effect and the field outputs. A run
-          # with deliberately perturbed C++ ST4 code (dissipation times 1.001)
-          # changed the model output files in each test.
+          # T700), the cumulative effect, the tail stress of W3SIN4 from the
+          # tables TAUHFT2 (default) and TAUHFT (T707) and integrated (CAP,
+          # T713), the Charnock coefficient of CAPCHNK (CAP) and the field
+          # outputs. ST4_STAB3 and ST4_FLX5 are ww3_ts1 with the STAB3 switch
+          # and with FLX5 instead of FLX0 (switch files created in the
+          # create-st4-test-variants step). Runs with deliberately perturbed
+          # C++ ST4 code (dissipation or input times 1.001) changed the model
+          # output files in each test.
           # name : work directory suffix, switch : -s option, grid : -g option,
           # input : -i option, nml : -N option.
           - { test: ww3_ts1, name: ST4, switch: ST4, outp: true }
@@ -119,7 +125,10 @@ jobs:
           - { test: ww3_ts1, name: ST4_GMD, switch: ST4_GMD }
           - { test: ww3_ts1, name: ST4_TSA, switch: ST4_TSA }
           - { test: ww3_ts1, name: T701, grid: ST4_T701, input: input_10ms, nml: true }
+          - { test: ww3_ts1, name: T707, grid: ST4_T707, input: input_10ms, nml: true }
           - { test: ww3_ts1, name: T713, grid: ST4_T713, input: input_10ms, nml: true }
+          - { test: ww3_ts1, name: ST4_STAB3, switch: ST4_STAB3 }
+          - { test: ww3_ts1, name: ST4_FLX5, switch: ST4_FLX5 }
           - { test: ww3_ts2, name: ST4_PR1, switch: ST4_PR1 }
           - { test: ww3_ts2, name: ST4_PR3_UQ, switch: ST4_PR3_UQ }
           - { test: ww3_ts3, name: ST4_PR1, switch: ST4_PR1 }
@@ -157,6 +166,18 @@ jobs:
               { echo "Compile option not set in $tree"; exit 1; }
           done
           git diff --stat
+
+      - name: create-st4-test-variants
+        run: |
+          # Switch files of ww3_ts1 with STAB3 and with FLX5 instead of FLX0,
+          # in both the C++ and the Fortran reference trees.
+          for tree in ww3 ww3_ftn; do
+            r=${GITHUB_WORKSPACE}/$tree/regtests/ww3_ts1/input
+            sed 's/ ST4 / ST4 STAB3 /' $r/switch_ST4 > $r/switch_ST4_STAB3
+            sed 's/ FLX0 / FLX5 /' $r/switch_ST4 > $r/switch_ST4_FLX5
+            grep -qw STAB3 $r/switch_ST4_STAB3 || { echo "switch_ST4_STAB3 without STAB3"; exit 1; }
+            grep -qw FLX5 $r/switch_ST4_FLX5 || { echo "switch_ST4_FLX5 without FLX5"; exit 1; }
+          done
 
       - name: run-cpp-and-fortran
         run: |

@@ -6,14 +6,39 @@
  * @file ST4_ww3.cpp
  * @brief Implementation of the single-point Ardhuin et al. (ST4) source term
  * routines for WAVEWATCH IV (WW4).
- * @details Translation of W3SDS4 of w3src4md.F90 (declarations in
- * ST4_ww3.h), the first stage of the conversion of ST4. The possible bugs
- * that are kept are also marked with a "Possible bug" comment at the
- * corresponding lines below and in w3src4md.F90.
+ * @details Translation of W3SDS4 (first stage of the conversion of ST4) and
+ * of W3SPR4, W3SIN4 and CALC_USTAR (second stage) of w3src4md.F90
+ * (declarations in ST4_ww3.h). The possible bugs that are kept are also
+ * marked with a "Possible bug" comment at the corresponding lines below and
+ * in w3src4md.F90.
  *
- * Method: the dissipation of ST4 consists of a spontaneous breaking term, a
- * cumulative breaking term and a wave-turbulence interaction term. The
- * spontaneous breaking is selected with SSDSC(1) (SDSBCHOICE):
+ * Method of the wind input (W3SIN4): the input of Janssen (1991) as in WAM
+ * (ECWAM), with the growth parameter beta of the critical height of the
+ * wind profile, the inverse wave age shifted by ZZALP and the power SSINTHP
+ * of the cosine of the angle with the stress. The stress of the wind on the
+ * resolved waves reduces the stress seen by shorter waves (sheltering,
+ * TTAUWSHELTER, Ardhuin et al., 2010). The negative input of swell (swell
+ * dissipation, SSWELLF) combines a viscous and a turbulent part, weighted
+ * with the Reynolds number of the orbital motion, with the friction factor
+ * of FWTABLE. The stress supported by the unresolved tail is integrated over
+ * the tail wavenumbers (with an optional capillary peak, SINTAILPAR(3)) or
+ * interpolated in the tables TAUHFT (TAUHFT2 with sheltering). The
+ * wave-supported stress is limited to the total stress (as ECWAM). With the
+ * STAB3 switch, the input is averaged over two friction velocities for the
+ * gustiness of an unstable atmosphere (Abdalla and Cavaleri, 2002).
+ *
+ * Method of the mean parameters and the friction velocity (W3SPR4 and
+ * CALC_USTAR): mean energy, frequencies and wavenumber with the parametric
+ * tail, the mean direction of the long waves, and the friction velocity of
+ * the quasi-linear theory of Janssen (1991) for the wind speed and the
+ * wave-supported stress, interpolated in the table TAUT or solved with
+ * Newton iterations (with the optional Charnock coefficient of CAPCHNK). With
+ * the FLX5 switch the stress of the atmosphere is used (W3FLX5, Fortran).
+ *
+ * Method of the dissipation (W3SDS4): the dissipation of ST4 consists of a
+ * spontaneous breaking term, a cumulative breaking term and a wave-turbulence
+ * interaction term. The spontaneous breaking is selected with SSDSC(1)
+ * (SDSBCHOICE):
  * - 1: saturation-based breaking of Ardhuin et al. (2010), with an isotropic
  *   and a direction-dependent part of the saturation B(k,theta), integrated
  *   over SATINDICES with the weights SATWEIGHTS, and the threshold SSDSBR
@@ -32,13 +57,29 @@
  * added. If requested, the whitecap coverage, the foam thickness and the air
  * entrainment are computed from Lambda (WHITECAP).
  *
- * Input and output spectrum: the routine takes the wave action density
+ * Input and output spectrum: the routines take the wave action density
  * spectrum N(k,theta), as used internally by WW3, in Fortran order A(ith, ik)
  * (1-D index ith + nth * ik, both 0-based). The source term, the diagonal
- * term and Lambda are returned on the same grid, the source term in action
+ * term and Lambda are returned on the same grid, the source terms in action
  * density form.
  *
- * Changes from the Fortran code:
+ * Changes from the Fortran code of W3SPR4, W3SIN4 and CALC_USTAR:
+ * - The tables TAUT, TAUHFT and TAUHFT2 of w3src4md.F90 and FWTABLE of
+ *   CONSTANTS are passed in (TAUT, TAUHFT and TAUHFT2 as null pointers if
+ *   not allocated); they move to the C++ code in a later stage.
+ * - The STAB3 switch is passed in as a setting. With FLX5, section 5 of
+ *   W3SPR4 (W3FLX5) is done by the Fortran code.
+ * - The logical array LLWS is passed as an integer array (0 or 1).
+ * - The S and T switch code is removed. The variables that are computed but
+ *   not used are not computed: FACLN1 and FACLN2 of W3SIN4, and OMEGA,
+ *   OMEGACC and YC of its tail integration.
+ * - With STAB3, the realization of the friction velocity is a function
+ *   called twice (with the loop over ISTAB of the Fortran code); the results
+ *   are the same.
+ * - If the work arrays cannot be allocated, W3SIN4 writes a message and
+ *   stops the program.
+ *
+ * Changes from the Fortran code of W3SDS4:
  * - The lookup tables of INSIN4 (SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
  *   CUMULW) are passed in from the Fortran data structure of the grid; they
  *   move to the C++ code in a later stage.
@@ -81,6 +122,29 @@
  *   computation (also in OpenMP loops).
  * - Breaking option 3 uses all frequencies, also with the IG1 switch (IK1 >
  *   1), as the whitecap coverage of option 1 and 2 from frequency 1.
+ * - W3SIN4 limits the sheltered friction velocity of the resolved spectrum
+ *   with MIN(USTP, MAX(UST, 0.3)); the Fortran code comments "With MIN and
+ *   MAX the bug should disappear.... but where did it come from?". This
+ *   limit is not applied to the friction velocity of the tail.
+ * - Possible bug: the direction used for the level of the tail in W3SIN4
+ *   (COSU and SINU) is the direction of the sheltered stress of the last
+ *   frequency band in the loop, not the direction USDIRP of the final
+ *   sheltered stress, which is used for the stress of the tail.
+ * - Possible bug: with STAB3, the stress TAUX, TAUY and the direction of the
+ *   second realization of the friction velocity are used for the tail of
+ *   W3SIN4, while the stresses of the resolved spectrum are averaged over the
+ *   two realizations. The flag LLWS also follows the second realization, and
+ *   its test 28 C_m u_* cos > 1 uses USTAR instead of the realization.
+ * - Possible bug: the Fortran code comments that the factor
+ *   ABS(TTAUWSHELTER) was forgotten in the table TAUHFT2 (TABU_TAUHF2), while
+ *   the integration of the tail uses SINTAILPAR(2) as this factor. This
+ *   concerns the table, which is converted in a later stage.
+ * - CALC_USTAR limits the stress to TAUWMAX only with the table (the limit
+ *   of the iterations is commented "This max is for comparison ... to be
+ *   removed later"), and uses a fixed number of 10 Newton iterations without
+ *   a convergence check.
+ * - W3SIN4 does not use its arguments CD, IX, IY and BRLAMBDA, and W3SPR4
+ *   changes its argument USTAR to MAX(0.0001, USTAR) also with FLX5.
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. Real powers (x**y) are evaluated with std::pow in single
@@ -115,6 +179,17 @@
  *   breaking waves. Geophys. Res. Lett., 44, 3779-3787.
  * - Romero, L., 2019: Distribution of surface wave breaking fronts. Geophys.
  *   Res. Lett., 46, 10463-10474.
+ * - Janssen, P. A. E. M., 1991: Quasi-linear theory of wind-wave generation
+ *   applied to wave forecasting. J. Phys. Oceanogr., 21, 1631-1642.
+ * - Abdalla, S. and L. Cavaleri, 2002: Effect of wind variability and
+ *   variable air density on wave modeling. J. Geophys. Res., 107, 3080.
+ * - Ardhuin, F., B. Chapron and F. Collard, 2009: Observation of swell
+ *   dissipation across oceans. Geophys. Res. Lett., 36, L06607.
+ * - Elfouhaily, T., B. Chapron, K. Katsaros and D. Vandemark, 1997: A unified
+ *   directional spectrum for long and short wind-driven waves. J. Geophys.
+ *   Res., 102, 15781-15796.
+ * - Donelan, M. A., 2018: On the decrease of the oceanic drag coefficient in
+ *   high winds. J. Geophys. Res. Oceans, 123, 1485-1501.
  * - WAVEWATCH III Development Group, WAVEWATCH III user manual, section ST4.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
@@ -127,9 +202,10 @@
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3src4md.F90
- * (W3SDS4) by F. Ardhuin, F. Leckler and L. Romero.
+ * (W3SPR4, W3SIN4, CALC_USTAR, W3SDS4) by F. Ardhuin, H. L. Tolman, F. Leckler
+ * and L. Romero.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-04
  */
 
 // Local
@@ -816,10 +892,741 @@ int compute_w3sds4(const std::span<const float> action_density,
   return dikcumul;
 }
 
+// --- CALC_USTAR, W3SPR4 and W3SIN4 ------------------------------------------
+
+namespace {
+
+/// Number of Newton iterations of CALC_USTAR (NITER).
+constexpr int kUstarIterations = 10;
+/// Power of TAUW / TAU in the roughness length (XM).
+constexpr float kXm = 0.50F;
+/// Small number for a solution with TAU > TAUW (EPS1 of CALC_USTAR, W3SIN4).
+constexpr float kEps1 = 0.00001F;
+/// Small number for the limit of the stress of W3SIN4 (EPS2).
+constexpr float kEps2 = 0.000001F;
+/// First guess of the drag coefficient of CALC_USTAR (CDRAG).
+constexpr float kCdrag = 0.0012875F;
+/// Number of integration steps of the tail of W3SIN4 (JTOT).
+constexpr int kTailSteps = 50;
+/// Wavenumber at the phase speed minimum in rad/m (KM).
+constexpr float kKm = 363.F;
+/// Phase speed minimum in m/s (CMM).
+constexpr float kCmm = 0.2325F;
+
+// --- fourth_power -----------------------------------------------------------
+/**
+ * @brief x**4 with the multiplications of gfortran ((x * x) * (x * x)).
+ * @param x The value.
+ * @return x**4.
+ */
+constexpr float fourth_power(const float x) noexcept {
+  const float x2 = x * x;
+  return x2 * x2;
+}
+
+// --- tail_stress_integral ---------------------------------------------------
+/**
+ * @brief Stress supported by the tail, integrated over the tail wavenumbers
+ * (W3SIN4, SINTAILPAR(1) < 0.5).
+ * @param ust Friction velocity with the sheltering (UST).
+ * @param z0 Roughness length (Z0).
+ * @param levtail0 Level of the tail (LEVTAIL0).
+ * @param grid Settings and constants.
+ * @param sig_nk Radian frequency of the last band (SIG(NK)).
+ * @return The stress of the tail TAUHF.
+ */
+float tail_stress_integral(const float ust, const float z0,
+                           const float levtail0, const St4SinGrid &grid,
+                           const float sig_nk) noexcept {
+  const float const1 = grid.bbeta / (grid.kappa * grid.kappa);
+  float ustr = ust;
+  const float zz0 = z0;
+  // Changed integration variable from Y to LOG(Y) and to log(K)
+  const float zinf = std::log(sig_nk * sig_nk / grid.grav);
+  const float dely =
+      (std::log(grid.tpi / 0.005F) - zinf) / static_cast<float>(kTailSteps);
+  float taur = ust * ust;
+  float tau1 = 0.;
+  // Integration loop over the tail wavenumbers
+  for (int j = 1; j <= kTailSteps; ++j) {
+    const float w = (j == 1 || j == kTailSteps) ? 0.5F : 1.F;
+    // With this form, Y is the wavenumber in the tail
+    const float y = std::exp(zinf + (static_cast<float>(j - 1) * dely));
+    const float ykm = y / kKm;
+    const float tensk = 1 + (ykm * ykm);
+    const float cm = std::sqrt(grid.grav * tensk / y);
+    const float cgtail =
+        0.5F * ((3 * (ykm * ykm)) + 1) * std::sqrt(grid.grav / (y * tensk));
+    // inverse wave age, shifted by ZZALP (tuning)
+    const float zx = (ustr / cm) + grid.zzalp;
+    const float zarg = std::min(20.F, grid.kappa / zx);
+    // ZMU corresponds to EXP(ZCN)
+    const float zmu =
+        std::min(1.F, grid.grav * zz0 / (cm * cm) * std::exp(zarg));
+    const float zlog = std::min(0.F, std::log(zmu));
+    const float zbeta = const1 * zmu * fourth_power(zlog);
+    // Optional addition of capillary wave peak if SINTAILPAR(3) > 0
+    float levtail = levtail0;
+    if (grid.sintailpar[2] > 0) {
+      float alpham = 0.0F;
+      if (ustr < cm) {
+        alpham = std::max(0.F, 0.01F * (1.F + std::log(ustr / cm)));
+      } else {
+        alpham = 0.01F * (1 + (3.F * std::log(ustr / cm)));
+      }
+      const float ykm1 = ykm - 1;
+      const float fm = std::exp(-0.25F * (ykm1 * ykm1));
+      // equivalent to 2*Bh in Elfouhaily et al.
+      const float alphat = alpham * (kCmm / cm) * fm;
+      const float tanhy = std::tanh((y - 20) / 5);
+      levtail = (levtail0 * 0.5F * (1 - tanhy)) +
+                (grid.sintailpar[2] * 0.5F * (1 + tanhy) * alphat);
+    }
+    // integration over LOG(K)
+    tau1 = tau1 + (w * zbeta * (ustr * ustr) * levtail * dely * cgtail / cm);
+    // DK/K*CG/C = D OMEGA / OMEGA
+    taur = taur - (w * grid.sintailpar[1] * (ustr * ustr) * zbeta * levtail *
+                   dely * cgtail / cm);
+    ustr = std::sqrt(std::max(0.F, taur));
+  }
+  return tau1;
+}
+
+// --- tail_stress_table ------------------------------------------------------
+/**
+ * @brief Stress supported by the tail from the tables TAUHFT or TAUHFT2
+ * (W3SIN4, SINTAILPAR(1) >= 0.5).
+ * @param ust Friction velocity with the sheltering (UST).
+ * @param z0 Roughness length (Z0).
+ * @param levtail0 Level of the tail (LEVTAIL0).
+ * @param grid Settings and constants.
+ * @param tables Lookup tables.
+ * @return The stress of the tail TAUHF.
+ */
+float tail_stress_table(const float ust, const float z0, const float levtail0,
+                        const St4SinGrid &grid,
+                        const St4SinTables &tables) noexcept {
+  const auto nu = static_cast<std::size_t>(grid.iustar) + 1;
+  const auto na = static_cast<std::size_t>(grid.ialpha) + 1;
+  // finds the values in the tabulated stress TAUHFT
+  const float xi = ust / grid.delust;
+  const int ind = std::max(1, std::min(grid.iustar - 1, static_cast<int>(xi)));
+  const float deli1 =
+      std::max(0.F, std::min(1.F, xi - static_cast<float>(ind)));
+  const float deli2 = 1.F - deli1;
+  const float ustm = std::max(0.00001F, ust);
+  const float xj = std::max(
+      0.F, ((grid.grav * z0 / (ustm * ustm)) - grid.aalpha) / grid.delalp);
+  const int j = std::max(1, std::min(grid.ialpha - 1, static_cast<int>(xj)));
+  const float delj1 = std::max(0.F, std::min(1.F, xj - static_cast<float>(j)));
+  const float delj2 = 1.F - delj1;
+  const auto ku = static_cast<std::size_t>(ind);
+  const auto la = static_cast<std::size_t>(j);
+  float tau1 = 0.0F;
+  if (grid.ttauwshelter > 0) {
+    const float xk = levtail0 / grid.deltail;
+    const int i = std::min(grid.ilevtail - 1, static_cast<int>(xk));
+    const float delk1 = std::min(1.F, xk - static_cast<float>(i));
+    const float delk2 = 1.F - delk1;
+    const auto t = [&](const std::size_t k, const std::size_t l, const int m) {
+      return tables
+          .tauhft2[k + (nu * (l + (na * static_cast<std::size_t>(m))))];
+    };
+    const float lower =
+        (((t(ku, la, i) * deli2) + (t(ku + 1, la, i) * deli1)) * delj2) +
+        (((t(ku, la + 1, i) * deli2) + (t(ku + 1, la + 1, i) * deli1)) * delj1);
+    const float upper =
+        (((t(ku, la, i + 1) * deli2) + (t(ku + 1, la, i + 1) * deli1)) *
+         delj2) +
+        (((t(ku, la + 1, i + 1) * deli2) + (t(ku + 1, la + 1, i + 1) * deli1)) *
+         delj1);
+    tau1 = (lower * delk2) + (upper * delk1);
+  } else {
+    const auto t = [&](const std::size_t k, const std::size_t l) {
+      return tables.tauhft[k + (nu * l)];
+    };
+    tau1 = (((t(ku, la) * deli2) + (t(ku + 1, la) * deli1)) * delj2) +
+           (((t(ku, la + 1) * deli2) + (t(ku + 1, la + 1) * deli1)) * delj1);
+  }
+  return levtail0 * (ust * ust) * tau1;
+}
+
+// --- SwellFactors -----------------------------------------------------------
+/**
+ * @brief Factors of the swell dissipation of W3SIN4 (section 1.b).
+ */
+struct SwellFactors {
+  float uorb;  ///< Significant orbital velocity (UORB).
+  float pturb; ///< Weight of the turbulent part (PTURB).
+  float pvisc; ///< Weight of the viscous part (PVISC).
+  float fw;    ///< Friction factor (FW).
+  float fu;    ///< Coefficient of the friction velocity (FU).
+  float fud;   ///< Directional coefficient (FUD).
+};
+
+// --- swell_factors ----------------------------------------------------------
+/**
+ * @brief Orbital velocity, Reynolds number and friction factor for the swell
+ * dissipation (section 1.b of W3SIN4).
+ * @param a Action density (size nspec).
+ * @param cg Group velocities (size nk).
+ * @param z0noz Roughness length for the swell (Z0NOZ).
+ * @param grid Settings and constants.
+ * @param bins Frequencies.
+ * @param fwtable Friction factor table FWTABLE.
+ * @return The factors.
+ */
+SwellFactors swell_factors(const std::span<const float> a,
+                           const std::span<const float> cg, const float z0noz,
+                           const St4SinGrid &grid, const St4SinBins &bins,
+                           const std::span<const float> fwtable) noexcept {
+  const auto &sw = grid.sswellf;
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nth = static_cast<std::size_t>(grid.nth);
+  float uorb = 0.;
+  float aorb = 0.;
+  for (std::size_t ik = 0; ik < nk; ++ik) {
+    float eb = 0.;
+    for (std::size_t ith = 0; ith < nth; ++ith) {
+      eb = eb + a[ith + (ik * nth)];
+    }
+    // variances of the orbital velocity and surface elevation
+    const float sig = bins.sig[ik];
+    uorb = uorb + (eb * (sig * sig) * bins.dden[ik] / cg[ik]);
+    aorb = aorb + (eb * bins.dden[ik] / cg[ik]); // correct for deep water only
+  }
+  SwellFactors f{};
+  f.uorb = 2 * std::sqrt(uorb); // significant orbital amplitude
+  const float aorb1 = 2 * std::pow(aorb, 1 - (0.5F * sw[5]));
+  const float re = 4 * f.uorb * aorb1 / grid.nu_air; // Reynolds number
+  // swell dissipation based on the Reynolds number
+  if (sw[3] > 0) {
+    if (sw[6] > 0.) {
+      const float smooth = 0.5F * std::tanh((re - sw[3]) / sw[6]);
+      f.pturb = (0.5F + smooth);
+      f.pvisc = (0.5F - smooth);
+    } else if (re <= sw[3]) {
+      f.pturb = 0.;
+      f.pvisc = 1.;
+    } else {
+      f.pturb = 1.;
+      f.pvisc = 0.;
+    }
+  } else {
+    f.pturb = 1.;
+    f.pvisc = 1.;
+  }
+  if (sw[1] == 0) {
+    f.fw = std::max(0.F, std::abs(sw[2]));
+    f.fu = 0.;
+    f.fud = 0.;
+  } else {
+    f.fu = std::abs(sw[2]);
+    f.fud = sw[1];
+    aorb = 2 * std::sqrt(aorb);
+    const float xi =
+        (std::log10(std::max(3.F, aorb / z0noz)) - grid.abmin) / grid.delab;
+    const int ind = std::min(grid.sizefwtable - 1, static_cast<int>(xi));
+    const float deli1 = std::min(1.F, xi - static_cast<float>(ind));
+    const float deli2 = 1.F - deli1;
+    const auto k = static_cast<std::size_t>(ind);
+    f.fw = (fwtable[k] * deli2) + (fwtable[k + 1] * deli1);
+  }
+  return f;
+}
+
+// --- StressSums -------------------------------------------------------------
+/**
+ * @brief Positive and negative wave-supported stress of one realization of
+ * the friction velocity (STRESSSTAB and STRESSSTABN of W3SIN4).
+ */
+struct StressSums {
+  float x = 0.0F;    ///< Positive stress, x component.
+  float y = 0.0F;    ///< Positive stress, y component.
+  float nx = 0.0F;   ///< Negative stress, x component.
+  float ny = 0.0F;   ///< Negative stress, y component.
+  float taux = 0.0F; ///< Total stress TAUX of the realization.
+  float tauy = 0.0F; ///< Total stress TAUY of the realization.
+  float cosu = 0.0F; ///< COSU of the last frequency.
+  float sinu = 0.0F; ///< SINU of the last frequency.
+};
+
+// --- SinContext -------------------------------------------------------------
+/**
+ * @brief Inputs of the resolved part of W3SIN4.
+ */
+struct SinContext {
+  std::span<const float> a;  ///< Action density (size nspec).
+  std::span<const float> cg; ///< Group velocities (size nk).
+  std::span<const float> k;  ///< Wavenumber of each bin (size nspec).
+  St4SinInput in;            ///< Local conditions.
+  St4SinGrid g;              ///< Settings.
+  St4SinBins b;              ///< Frequencies and directions.
+  SwellFactors sw;           ///< Swell factors.
+};
+
+// --- resolved_input ---------------------------------------------------------
+/**
+ * @brief Diagonal term and wave-supported stress of the resolved spectrum for
+ * one friction velocity (section 2 of W3SIN4, loop over IK).
+ * @param c The context.
+ * @param ust Friction velocity of the realization (UST).
+ * @param[out] dstab Diagonal term of the realization (size nspec).
+ * @param[out] llws Wind sea flags (size nspec).
+ * @return The stresses.
+ */
+StressSums resolved_input(const SinContext &c, const float ust,
+                          const std::span<float> dstab,
+                          const std::span<int> llws) noexcept {
+  const St4SinGrid &g = c.g;
+  const auto &swf = g.sswellf;
+  const auto nk = static_cast<std::size_t>(g.nk);
+  const auto nth = static_cast<std::size_t>(g.nth);
+  const float const0 = g.bbeta / (g.kappa * g.kappa) * c.in.drat;
+  const float shelter = std::abs(g.ttauwshelter);
+  StressSums st;
+  st.taux = (ust * ust) * std::cos(c.in.usdir);
+  st.tauy = (ust * ust) * std::sin(c.in.usdir);
+  for (std::size_t ik = 0; ik < nk; ++ik) {
+    const float taupx = st.taux - (shelter * st.x);
+    const float taupy = st.tauy - (shelter * st.y);
+    // With MIN and MAX the bug should disappear.... but where did it come
+    // from? (comment of the Fortran code)
+    const float ustp =
+        std::min(std::pow((taupx * taupx) + (taupy * taupy), 0.25F),
+                 std::max(0.3F, ust));
+    const float usdirp = std::atan2(taupy, taupx);
+    st.cosu = std::cos(usdirp);
+    st.sinu = std::sin(usdirp);
+    const std::size_t is0 = ik * nth;
+    const float k = c.k[is0];
+    const float sig2 = c.b.sig2[is0];
+    const float cm = k / sig2;               // inverse of phase speed
+    const float ucn = (ustp * cm) + g.zzalp; // inverse wave age
+    const float const2 =
+        c.b.dden2[is0] / c.cg[ik] * g.grav / (c.b.sig[ik] / k * c.in.drat);
+    const float cnst = sig2 * const0;
+    const float zcn = std::log(k * c.in.z0);
+    // swell factors
+    const float swellcoefv =
+        -swf[4] * c.in.drat * 2 * k * std::sqrt(2 * g.nu_air * sig2);
+    const float swellcoeft = -c.in.drat * swf[0] * 16 * (sig2 * sig2) / g.grav;
+    for (std::size_t ith = 0; ith < nth; ++ith) {
+      const std::size_t is = ith + is0;
+      const float coswind = (c.b.ecos[is] * st.cosu) + (c.b.esin[is] * st.sinu);
+      float d = 0.0F;
+      int lw = 0;
+      if (coswind > 0.01F) {
+        const float x = coswind * ucn;
+        const float zarg = g.kappa / x;
+        const float zlog = zcn + zarg;
+        if (zlog < 0.) {
+          d = cnst * std::exp(zlog) * fourth_power(zlog) * ucn * ucn *
+              std::pow(coswind, g.ssinthp);
+          lw = 1;
+        }
+        // Added for consistency with ECWAM implsch.F
+        if (28.F * cm * c.in.ustar * coswind >= 1) {
+          lw = 1;
+        }
+      }
+      if ((swf[0] != 0. && d < 1E-7F * c.b.sig2[is]) || swf[2] > 0) {
+        const float dvisc = swellcoefv;
+        const float dturb =
+            swellcoeft *
+            ((c.sw.fw * c.sw.uorb) + ((c.sw.fu + (c.sw.fud * coswind)) * ustp));
+        d = d + (c.sw.pturb * dturb) + (c.sw.pvisc * dvisc);
+      }
+      dstab[is] = d;
+      llws[is] = lw;
+      // Sums up the wave-supported stress
+      const float temp2 = const2 * d * c.a[is];
+      if (d < 0) {
+        st.nx = st.nx + (temp2 * c.b.ecos[is]);
+        st.ny = st.ny + (temp2 * c.b.esin[is]);
+      } else {
+        st.x = st.x + (temp2 * c.b.ecos[is]);
+        st.y = st.y + (temp2 * c.b.esin[is]);
+      }
+    }
+  }
+  return st;
+}
+
+} // namespace
+
+// --- compute_calc_ustar -----------------------------------------------------
+/**
+ * @brief Friction velocity, roughness length and Charnock coefficient for a
+ * wind speed and wave-supported stress (CALC_USTAR).
+ * @details Translation of CALC_USTAR: with SINTAILPAR(1) > 0.5 bilinear
+ * interpolation in the table TAUT, otherwise Newton iterations for u* in the
+ * logarithmic profile with the Charnock relation and the roughness modified
+ * by the wave-supported stress, Z1 = Z0 / SQRT(1 - TAUW / TAU) (quasi-linear
+ * theory), optionally with the Charnock coefficient of CAPCHNK. The roughness
+ * length and Charnock coefficient follow from u*.
+ * @param windspeed Wind speed at ZZWND (WINDSPEED).
+ * @param tauw Wave-supported stress (TAUW).
+ * @param grid Settings and constants.
+ * @param taut Table TAUT (used if SINTAILPAR(1) > 0.5).
+ * @return The friction velocity, roughness length and Charnock coefficient.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 CALC_USTAR (w3src4md.F90) by F.
+ * Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+St4Ustar compute_calc_ustar(const float windspeed, const float tauw,
+                            const St4SinGrid &grid,
+                            const std::span<const float> taut) noexcept {
+  const auto &cap = grid.capchnk;
+  float chath = grid.aalpha;
+  St4Ustar r{.ustar = 0.0F, .z0 = 0.0F, .charn = 0.0F};
+  if (grid.sintailpar[0] > 0.5) {
+    const float tauw_local = std::max(0.F, std::min(grid.tauwmax, tauw));
+    const float xi = std::sqrt(tauw_local) / grid.deltauw;
+    const int ind = std::min(grid.itaumax - 1, static_cast<int>(xi));
+    const float deli1 = std::min(1.F, xi - static_cast<float>(ind));
+    const float deli2 = 1.F - deli1;
+    const float xj = windspeed / grid.delu;
+    const int j = std::min(grid.jumax - 1, static_cast<int>(xj));
+    const float delj1 = std::min(1.F, xj - static_cast<float>(j));
+    const float delj2 = 1.F - delj1;
+    const auto ni = static_cast<std::size_t>(grid.itaumax) + 1;
+    const auto t = [&](const int i, const int jj) {
+      return taut[static_cast<std::size_t>(i) +
+                  (ni * static_cast<std::size_t>(jj))];
+    };
+    r.ustar = (((t(ind, j) * deli2) + (t(ind + 1, j) * deli1)) * delj2) +
+              (((t(ind, j + 1) * deli2) + (t(ind + 1, j + 1) * deli1)) * delj1);
+  } else {
+    float xmin = 0.0F;
+    if (cap[0] == 1.) {
+      // Charnock coefficient of Donelan (2018): minimum and reduction for
+      // winds above a threshold
+      chath = cap[1] + (0.5F * (cap[2] - cap[1]) *
+                        (1 - std::tanh((windspeed - cap[3]) / cap[4])));
+      xmin = 0.15F * (cap[2] - chath);
+    } else {
+      xmin = 0.;
+    }
+    const float tauw_local = tauw;
+    const float wcd = std::sqrt(kCdrag);
+    const float ustold = windspeed * wcd;
+    float tauold = std::max(ustold * ustold, tauw_local + kEps1);
+    float ust = 0.0F;
+    // Newton method to solve for ustar in U=ustar*log(Z/Z0)
+    for (int iter = 1; iter <= kUstarIterations; ++iter) {
+      const float x = std::max(tauw_local / tauold, xmin);
+      ust = std::sqrt(tauold);
+      float zz00 = chath * tauold / grid.grav;
+      if (grid.zz0max != 0) {
+        zz00 = std::min(zz00, grid.zz0max);
+      }
+      // Corrects roughness ZZ00 for quasi-linear effect
+      float zz0 = zz00 / std::pow(1.F - x, kXm);
+      const float znu = 0.11F * grid.nu_air / std::max(1E-6F, ust);
+      zz0 = (grid.sintailpar[4] * znu) + zz0;
+      const float lnz = std::log(grid.zzwnd / zz0);
+      const float f = ust - (grid.kappa * windspeed / lnz);
+      const float delf = 1.F - (grid.kappa * windspeed / (lnz * lnz) * 2.F /
+                                ust * (1.F - ((kXm + 1) * x)) / (1.F - x));
+      ust = ust - (f / delf);
+      tauold = std::max(ust * ust, tauw_local + kEps1);
+    }
+    r.ustar = ust;
+  }
+  // Determines roughness length
+  if (r.ustar > 0.001) {
+    const float sqrtcdm1 = std::min(100.0F, windspeed / r.ustar);
+    r.z0 = grid.zzwnd * std::exp(-grid.kappa * sqrtcdm1);
+    r.charn = grid.grav * r.z0 / (r.ustar * r.ustar);
+  } else {
+    if (r.ustar > 0) {
+      const float sqrtcdm1 = std::min(100.0F, windspeed / r.ustar);
+      r.z0 = grid.zzwnd * std::exp(-grid.kappa * sqrtcdm1);
+    } else {
+      r.z0 = chath * 0.001F * 0.001F / grid.grav;
+    }
+    r.charn = chath;
+  }
+  if (cap[0] == 1) {
+    // Problem with large values of CHARN for low winds
+    r.charn = std::min(0.09F, r.charn);
+    r.charn = std::max(r.charn, chath); // IF (CHARN < CHATH) CHARN = CHATH
+  }
+  return r;
+}
+
+// --- compute_w3spr4 ---------------------------------------------------------
+/**
+ * @brief Mean wave parameters and friction velocity for ST4 (W3SPR4).
+ * @details Translation of W3SPR4: (1) integrals over directions, the maximum
+ * and the mean direction of the long waves, (2) integrals over frequencies,
+ * (3) the parametric tail, (4) the mean parameters, and (5) without FLX5 the
+ * friction velocity, roughness length and Charnock coefficient of
+ * compute_calc_ustar, the drag coefficient and the stress direction. With
+ * FLX5 section 5 is done by the Fortran code (W3FLX5).
+ * @param action_density Action density A(ith, ik) (size nspec).
+ * @param group_velocity Group velocities (size nk).
+ * @param wavenumber Wavenumbers (size nk).
+ * @param llws Wind sea flags LLWS, 0 or 1 (size nspec).
+ * @param wind Wind, wave-supported stress and friction velocity.
+ * @param grid Settings and constants.
+ * @param bins Frequencies and directions.
+ * @param taut Table TAUT (used if SINTAILPAR(1) > 0.5).
+ * @param[in,out] mean Results; cd, z0 and charn are not changed with FLX5.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 W3SPR4 (w3src4md.F90) by F.
+ * Ardhuin and H. L. Tolman.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_w3spr4(const std::span<const float> action_density,
+                    const std::span<const float> group_velocity,
+                    const std::span<const float> wavenumber,
+                    const std::span<const int> llws, const St4Wind &wind,
+                    const St4SinGrid &grid, const St4SinBins &bins,
+                    const std::span<const float> taut,
+                    St4MeanParameters &mean) noexcept {
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nth = static_cast<std::size_t>(grid.nth);
+  mean.ustar = std::max(0.0001F, wind.ustar);
+  mean.usdir = wind.usdir;
+  float emean = 0.;
+  float emeanws = 0.;
+  float fmeanws = 0.;
+  float fmean = 0.;
+  float fmean1 = 0.;
+  float wnmean = 0.;
+  float amax = 0.;
+  float elcs = 0.;
+  float elsn = 0.;
+  float eb_last = 0.;
+  float eb2_last = 0.;
+  const float fpow = 2.F * grid.wwnmeanptail;
+  for (std::size_t ik = 0; ik < nk; ++ik) {
+    // 1. Integral over directions and maximum
+    float eb = 0.;
+    float eb2 = 0.;
+    const float sig = bins.sig[ik];
+    const float sigfac =
+        std::pow(sig, grid.ssdsc12) * bins.dden[ik] / group_velocity[ik];
+    for (std::size_t ith = 0; ith < nth; ++ith) {
+      const std::size_t is = ith + (ik * nth);
+      const float a = action_density[is];
+      eb = eb + a;
+      elcs = elcs + (a * bins.ecos[is] * sigfac);
+      elsn = elsn + (a * bins.esin[is] * sigfac);
+      if (llws[is] != 0) {
+        eb2 = eb2 + a;
+      }
+      amax = std::max(amax, a);
+    }
+    // 2. Integrate over directions (fused with section 1 per frequency,
+    // the order of the sums is unchanged)
+    eb = eb * bins.dden[ik] / group_velocity[ik];
+    eb2 = eb2 * bins.dden[ik] / group_velocity[ik];
+    const float sigp = std::pow(sig, fpow);
+    emean = emean + eb;
+    fmean = fmean + (eb / sig);
+    fmean1 = fmean1 + (eb * sigp);
+    wnmean = wnmean + (eb * std::pow(wavenumber[ik], grid.wwnmeanp));
+    emeanws = emeanws + eb2;
+    fmeanws = fmeanws + (eb2 * sigp);
+    eb_last = eb;
+    eb2_last = eb2;
+  }
+  mean.dlwmean = std::atan2(elsn, elcs);
+  // 3. Add tail beyond discrete spectrum and get mean pars
+  float eband = eb_last / bins.dden[nk - 1];
+  emean = emean + (eband * grid.fte);
+  fmean = fmean + (eband * grid.ftf);
+  fmean1 = fmean1 + (eband * grid.sstxftftail);
+  wnmean = wnmean + (eband * grid.sstxftwn);
+  eband = eb2_last / bins.dden[nk - 1];
+  emeanws = emeanws + (eband * grid.fte);
+  fmeanws = fmeanws + (eband * grid.sstxftftail);
+  // 4. Final processing
+  const float sig_nk = bins.sig[nk - 1];
+  fmean = grid.tpiinv * emean / std::max(1.E-7F, fmean);
+  if (fmean1 < 1.E-7) {
+    fmean1 = grid.tpiinv * sig_nk;
+  } else {
+    fmean1 =
+        grid.tpiinv *
+        std::pow(std::max(1.E-7F, fmean1) / std::max(1.E-7F, emean), 1 / fpow);
+  }
+  wnmean = std::pow(std::max(1.E-7F, wnmean) / std::max(1.E-7F, emean),
+                    1 / grid.wwnmeanp);
+  if (fmeanws < 1.E-7 || emeanws < 1.E-7) {
+    fmeanws = grid.tpiinv * sig_nk;
+  } else {
+    fmeanws = grid.tpiinv *
+              std::pow(std::max(1.E-7F, fmeanws) / std::max(1.E-7F, emeanws),
+                       1 / fpow);
+  }
+  mean.emean = emean;
+  mean.fmean = fmean;
+  mean.fmean1 = fmean1;
+  mean.wnmean = wnmean;
+  mean.amax = amax;
+  mean.fmeanws = fmeanws;
+  // 5. Cd and z0 (with FLX5 in the Fortran code)
+  if (grid.flx5 == 0) {
+    const float tauw =
+        std::sqrt((wind.tauwx * wind.tauwx) + (wind.tauwy * wind.tauwy));
+    const St4Ustar u = compute_calc_ustar(wind.u, tauw, grid, taut);
+    mean.ustar = u.ustar;
+    mean.z0 = u.z0;
+    mean.charn = u.charn;
+    const float unz = std::max(0.01F, wind.u);
+    const float ratio = mean.ustar / unz;
+    mean.cd = ratio * ratio;
+    mean.usdir = wind.udir;
+  }
+}
+
+// --- compute_w3sin4 ---------------------------------------------------------
+/**
+ * @brief ST4 wind input for one spatial point (W3SIN4).
+ * @details Translation of W3SIN4: (1) roughness lengths, orbital velocity
+ * and swell factors, (2) the input of Janssen (1991) with the sheltering of
+ * the stress, the swell dissipation and the wave-supported stress of the
+ * resolved spectrum (with STAB3 averaged over two friction velocities for
+ * the gustiness), and (3) the stress of the tail, integrated or from the
+ * tables, and the limit of the wave-supported stress (ECWAM).
+ * @param action_density Action density (size nspec).
+ * @param group_velocity Group velocities (size nk).
+ * @param wavenumber Wavenumber of each spectral bin (size nspec).
+ * @param input Local conditions.
+ * @param grid Settings and constants.
+ * @param bins Frequencies and directions.
+ * @param tables Lookup tables.
+ * @param[out] source_term Source term S (size nspec).
+ * @param[out] diagonal_term Diagonal term D (size nspec).
+ * @param[out] llws Wind sea flags LLWS, 0 or 1 (size nspec).
+ * @return The wave-supported stresses.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 W3SIN4 (w3src4md.F90) by F.
+ * Ardhuin and H. L. Tolman.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+St4Stress compute_w3sin4(const std::span<const float> action_density,
+                         const std::span<const float> group_velocity,
+                         const std::span<const float> wavenumber,
+                         const St4SinInput &input, const St4SinGrid &grid,
+                         const St4SinBins &bins, const St4SinTables &tables,
+                         const std::span<float> source_term,
+                         const std::span<float> diagonal_term,
+                         const std::span<int> llws) {
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nth = static_cast<std::size_t>(grid.nth);
+  const auto nspec = static_cast<std::size_t>(grid.nspec);
+  // 1.a estimation of surface roughness parameters
+  const float z0visc = 0.1F * grid.nu_air / std::max(0.0001F, input.ustar);
+  const float z0noz = std::max(z0visc, grid.zz0rat * input.z0);
+  // 1.b estimation of surface orbital velocity and displacement
+  const SinContext c{
+      .a = action_density,
+      .cg = group_velocity,
+      .k = wavenumber,
+      .in = input,
+      .g = grid,
+      .b = bins,
+      .sw = swell_factors(action_density, group_velocity, z0noz, grid, bins,
+                          tables.fwtable),
+  };
+  // 2. Diagonal
+  StressSums st;
+  if (grid.stab3 != 0) {
+    // Gustiness (STAB3): AS is the air-sea temperature difference (Abdalla
+    // and Cavaleri, JGR 2002); AS is typically NaN on land
+    const float usigma =
+        std::isnan(input.as) ? 0.F : std::max(0.F, -0.025F * input.as);
+    const float ustarsigma = (1.0F + (input.u / (10.F + input.u))) * usigma;
+    std::vector<float> d1(nspec, 0.0F);
+    std::vector<float> d2(nspec, 0.0F);
+    const StressSums s1 =
+        resolved_input(c, input.ustar * (1.F - ustarsigma), d1, llws);
+    const StressSums s2 =
+        resolved_input(c, input.ustar * (1.F + ustarsigma), d2, llws);
+    for (std::size_t is = 0; is < nspec; ++is) {
+      diagonal_term[is] = 0.5F * (d1[is] + d2[is]);
+    }
+    // Possible bug (kept): TAUX, TAUY, COSU and SINU of the second
+    // realization are used for the tail (see the file description)
+    st = s2;
+    st.x = 0.5F * (s1.x + s2.x);
+    st.y = 0.5F * (s1.y + s2.y);
+    st.nx = 0.5F * (s1.nx + s2.nx);
+    st.ny = 0.5F * (s1.ny + s2.ny);
+  } else {
+    st = resolved_input(c, input.ustar, diagonal_term, llws);
+  }
+  for (std::size_t is = 0; is < nspec; ++is) {
+    source_term[is] = diagonal_term[is] * action_density[is];
+  }
+  St4Stress out{.tauwx = 0.0F, .tauwy = 0.0F, .tauwnx = st.nx, .tauwny = st.ny};
+  // 3. Stress of the tail
+  const float shelter = std::abs(grid.ttauwshelter);
+  const float taupx = st.taux - (shelter * st.x);
+  const float taupy = st.tauy - (shelter * st.y);
+  const float ustp = std::pow((taupx * taupx) + (taupy * taupy), 0.25F);
+  const float usdirp = std::atan2(taupy, taupx);
+  const float ust = ustp;
+  // high-frequency contribution: conversion of E(f,theta) of WAM to
+  // A(k,theta) of WW3 in CONST0
+  const float sig_nk = bins.sig[nk - 1];
+  const float tconst0 = grid.dth * fifth_power(sig_nk) /
+                        ((grid.grav * grid.grav) * grid.tpi) * grid.tpi *
+                        sig_nk / group_velocity[nk - 1];
+  // Possible bug (kept): COSU and SINU of the last band of the loop, not of
+  // USDIRP (see the file description)
+  float temp = 0.;
+  for (std::size_t ith = 0; ith < nth; ++ith) {
+    const std::size_t is = ith + ((nk - 1) * nth);
+    const float coswind = (bins.ecos[is] * st.cosu) + (bins.esin[is] * st.sinu);
+    temp = temp + (action_density[is] * cube(std::max(0.F, coswind)));
+  }
+  const float levtail0 = tconst0 * temp;
+  float tauhf = 0.0F;
+  if (grid.sintailpar[0] < 0.5) {
+    tauhf = tail_stress_integral(ust, input.z0, levtail0, grid, sig_nk);
+  } else {
+    tauhf = tail_stress_table(ust, input.z0, levtail0, grid, tables);
+  }
+  out.tauwx = st.x + (tauhf * std::cos(usdirp));
+  out.tauwy = st.y + (tauhf * std::sin(usdirp));
+  // Reduces tail effect to make sure that wave-supported stress is less than
+  // total stress, this is borrowed from ECWAM Stresso.F
+  const float tauw =
+      std::sqrt((out.tauwx * out.tauwx) + (out.tauwy * out.tauwy));
+  const float ustm = std::max(kEps2, input.ustar);
+  const float ust2 = ustm * ustm;
+  const float tauwb = std::min(tauw, std::max(kEps2 * kEps2, ust2 - kEps1));
+  if (tauwb < tauw) {
+    out.tauwx = out.tauwx * tauwb / tauw;
+    out.tauwy = out.tauwy * tauwb / tauw;
+  }
+  return out;
+}
+
 } // namespace ww4_st4
 
-// Layout of the structure shared with the BIND(C) type of w3src4md.F90
+// Layout of the structures shared with the BIND(C) types of w3src4md.F90
 static_assert(std::is_standard_layout_v<St4SdsGrid>);
+static_assert(std::is_standard_layout_v<St4SinGrid>);
+static_assert(std::is_standard_layout_v<St4MeanParameters>);
+static_assert(std::is_standard_layout_v<St4Stress>);
+static_assert(sizeof(St4SinGrid) ==
+              (11 * sizeof(int)) + ((29 + 7 + 5 + 10) * sizeof(float)));
+static_assert(sizeof(St4MeanParameters) == 12 * sizeof(float));
+static_assert(sizeof(St4Stress) == 4 * sizeof(float));
 static_assert(sizeof(St4SdsGrid) ==
               (13 * sizeof(int)) + ((14 + 21 + 5) * sizeof(float)));
 
@@ -918,6 +1725,186 @@ int w3sds4_cpp(const float *const A, const float *const K,
     *DIKCUMUL = ww4_st4::compute_w3sds4(
         std::span<const float>(A, nspec), std::span<const float>(K, nk),
         std::span<const float>(CG, nk), input, grid, bins, tables, output);
+    return 0;
+  } catch (...) {
+    return 1;
+  }
+}
+
+// --- calc_ustar_cpp ---------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_calc_ustar.
+ * @details Bound in w3src4md.F90 as BIND(C, name="calc_ustar_cpp").
+ * @param WINDSPEED Wind speed.
+ * @param TAUW Wave-supported stress.
+ * @param GRID Settings and constants (ST4_SIN_GRID).
+ * @param TAUT Table TAUT(0:ITAUMAX,0:JUMAX) (null if not allocated).
+ * @param NTAUT Size of TAUT (0 if not allocated).
+ * @param[out] USTAR Friction velocity.
+ * @param[out] Z0 Roughness length.
+ * @param[out] CHARN Charnock coefficient.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void calc_ustar_cpp(const float WINDSPEED, const float TAUW,
+                    const St4SinGrid *const GRID, const float *const TAUT,
+                    const int NTAUT, float *const USTAR, float *const Z0,
+                    float *const CHARN) noexcept {
+  const ww4_st4::St4Ustar u = ww4_st4::compute_calc_ustar(
+      WINDSPEED, TAUW, *GRID,
+      std::span<const float>(TAUT, static_cast<std::size_t>(NTAUT)));
+  *USTAR = u.ustar;
+  *Z0 = u.z0;
+  *CHARN = u.charn;
+}
+
+// --- w3spr4_cpp -------------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_w3spr4.
+ * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
+ * ww4_st4::compute_w3spr4. Bound in w3src4md.F90 as
+ * BIND(C, name="w3spr4_cpp").
+ * @param A Action density A(NTH,NK).
+ * @param CG Group velocities (NK).
+ * @param WN Wavenumbers (NK).
+ * @param LLWS Wind sea flags, 0 or 1 (NSPEC).
+ * @param U Wind speed.
+ * @param UDIR Wind direction.
+ * @param TAUWX Wave-supported stress, x component.
+ * @param TAUWY Wave-supported stress, y component.
+ * @param USTAR Friction velocity (input).
+ * @param USDIR Direction of the friction velocity (input).
+ * @param GRID Settings and constants (ST4_SIN_GRID).
+ * @param SIG Radian frequencies SIG(1:NK).
+ * @param DDEN Integration factors (NK).
+ * @param ECOS Cosine of the direction of each bin (NSPEC).
+ * @param ESIN Sine of the direction of each bin (NSPEC).
+ * @param TAUT Table TAUT (null if not allocated).
+ * @param NTAUT Size of TAUT (0 if not allocated).
+ * @param[in,out] MEAN Results (ST4_MEAN).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void w3spr4_cpp(const float *const A, const float *const CG,
+                const float *const WN, const int *const LLWS, const float U,
+                const float UDIR, const float TAUWX, const float TAUWY,
+                const float USTAR, const float USDIR,
+                const St4SinGrid *const GRID, const float *const SIG,
+                const float *const DDEN, const float *const ECOS,
+                const float *const ESIN, const float *const TAUT,
+                const int NTAUT, St4MeanParameters *const MEAN) noexcept {
+  const St4SinGrid &grid = *GRID;
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nspec = static_cast<std::size_t>(grid.nspec);
+  const ww4_st4::St4Wind wind{
+      .u = U,
+      .udir = UDIR,
+      .tauwx = TAUWX,
+      .tauwy = TAUWY,
+      .ustar = USTAR,
+      .usdir = USDIR,
+  };
+  const ww4_st4::St4SinBins bins{
+      .sig = std::span<const float>(SIG, nk),
+      .sig2 = {},
+      .dden = std::span<const float>(DDEN, nk),
+      .dden2 = {},
+      .ecos = std::span<const float>(ECOS, nspec),
+      .esin = std::span<const float>(ESIN, nspec),
+  };
+  ww4_st4::compute_w3spr4(
+      std::span<const float>(A, nspec), std::span<const float>(CG, nk),
+      std::span<const float>(WN, nk), std::span<const int>(LLWS, nspec), wind,
+      grid, bins, std::span<const float>(TAUT, static_cast<std::size_t>(NTAUT)),
+      *MEAN);
+}
+
+// --- w3sin4_cpp -------------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_w3sin4.
+ * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
+ * ww4_st4::compute_w3sin4. Bound in w3src4md.F90 as
+ * BIND(C, name="w3sin4_cpp").
+ * @param A Action density (NSPEC).
+ * @param CG Group velocities (NK).
+ * @param K Wavenumber of each spectral bin (NSPEC).
+ * @param U Wind speed.
+ * @param USTAR Friction velocity.
+ * @param DRAT Air/water density ratio.
+ * @param AS Air-sea temperature difference.
+ * @param USDIR Direction of the friction velocity.
+ * @param Z0 Roughness length.
+ * @param GRID Settings and constants (ST4_SIN_GRID).
+ * @param SIG Radian frequencies SIG(1:NK).
+ * @param SIG2 Radian frequency of each bin (NSPEC).
+ * @param DDEN Integration factors (NK).
+ * @param DDEN2 Integration factors of each bin (NSPEC).
+ * @param ECOS Cosine of the direction of each bin (NSPEC).
+ * @param ESIN Sine of the direction of each bin (NSPEC).
+ * @param TAUHFT Table TAUHFT (null if not allocated).
+ * @param NTAUHFT Size of TAUHFT (0 if not allocated).
+ * @param TAUHFT2 Table TAUHFT2 (null if not allocated).
+ * @param NTAUHFT2 Size of TAUHFT2 (0 if not allocated).
+ * @param FWTABLE Friction factor table FWTABLE(0:SIZEFWTABLE).
+ * @param[out] STRESS Wave-supported stresses (ST4_STRESS).
+ * @param[out] S Source term (NSPEC).
+ * @param[out] D Diagonal term (NSPEC).
+ * @param[out] LLWS Wind sea flags, 0 or 1 (NSPEC).
+ * @return 0 on success, 1 if the work arrays could not be allocated.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+int w3sin4_cpp(const float *const A, const float *const CG,
+               const float *const K, const float U, const float USTAR,
+               const float DRAT, const float AS, const float USDIR,
+               const float Z0, const St4SinGrid *const GRID,
+               const float *const SIG, const float *const SIG2,
+               const float *const DDEN, const float *const DDEN2,
+               const float *const ECOS, const float *const ESIN,
+               const float *const TAUHFT, const int NTAUHFT,
+               const float *const TAUHFT2, const int NTAUHFT2,
+               const float *const FWTABLE, St4Stress *const STRESS,
+               float *const S, float *const D, int *const LLWS) noexcept {
+  const St4SinGrid &grid = *GRID;
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nspec = static_cast<std::size_t>(grid.nspec);
+  const ww4_st4::St4SinInput input{
+      .u = U,
+      .ustar = USTAR,
+      .drat = DRAT,
+      .as = AS,
+      .usdir = USDIR,
+      .z0 = Z0,
+  };
+  const ww4_st4::St4SinBins bins{
+      .sig = std::span<const float>(SIG, nk),
+      .sig2 = std::span<const float>(SIG2, nspec),
+      .dden = std::span<const float>(DDEN, nk),
+      .dden2 = std::span<const float>(DDEN2, nspec),
+      .ecos = std::span<const float>(ECOS, nspec),
+      .esin = std::span<const float>(ESIN, nspec),
+  };
+  const ww4_st4::St4SinTables tables{
+      .taut = {},
+      .tauhft =
+          std::span<const float>(TAUHFT, static_cast<std::size_t>(NTAUHFT)),
+      .tauhft2 =
+          std::span<const float>(TAUHFT2, static_cast<std::size_t>(NTAUHFT2)),
+      .fwtable = std::span<const float>(
+          FWTABLE, static_cast<std::size_t>(grid.sizefwtable) + 1),
+  };
+  try {
+    *STRESS = ww4_st4::compute_w3sin4(
+        std::span<const float>(A, nspec), std::span<const float>(CG, nk),
+        std::span<const float>(K, nspec), input, grid, bins, tables,
+        std::span<float>(S, nspec), std::span<float>(D, nspec),
+        std::span<int>(LLWS, nspec));
     return 0;
   } catch (...) {
     return 1;

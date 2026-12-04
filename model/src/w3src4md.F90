@@ -41,6 +41,7 @@ MODULE W3SRC4MD
   !/    13-Nov-2013 : Reduced frequency range with IG     ( version 4.13 )
   !/    01-Mar-2023 : Clean up of SDS4                    ( version 7.14 )
   !/    03-Dec-2026 : W3SDS4 computed in C++ (ST4_ww3.cpp) ( version X.XX )
+  !/    04-Dec-2026 : W3SPR4, W3SIN4, CALC_USTAR in C++    ( version X.XX )
   !/
   !  1. Purpose :
   !
@@ -81,7 +82,8 @@ MODULE W3SRC4MD
   !
   !     - The computation of W3SDS4 is done in C++ (W3SDS4_CPP,
   !       ST4_ww3.cpp, declared in ST4_ww3.h) since 03-Dec-2026, as the
-  !       first stage of the conversion of ST4.
+  !       first stage of the conversion of ST4, and the computations of
+  !       W3SPR4, W3SIN4 and CALC_USTAR since 04-Dec-2026 (second stage).
   !
   !  6. Switches :
   !
@@ -89,7 +91,8 @@ MODULE W3SRC4MD
   !/
   !/ ------------------------------------------------------------------- /
   !/
-  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT, C_PTR,      &
+       C_NULL_PTR, C_LOC
   !/
   PUBLIC
   !/
@@ -99,7 +102,7 @@ MODULE W3SRC4MD
   INTEGER, PARAMETER      :: ITAUMAX=200,JUMAX=200
   INTEGER, PARAMETER      :: IUSTAR=100,IALPHA=200, ILEVTAIL=50
   ! Tables for total stress and H.F. stress as a function of 2 or 3 variables
-  REAL, ALLOCATABLE       :: TAUT(:,:),TAUHFT(:,:),TAUHFT2(:,:,:)
+  REAL, ALLOCATABLE, TARGET :: TAUT(:,:),TAUHFT(:,:),TAUHFT2(:,:,:)
   REAL                    :: DELUST, DELALP,DELTAUW, DELU
   ! Table for swell damping
   REAL                    :: DELTAIL
@@ -121,7 +124,32 @@ MODULE W3SRC4MD
          SSDSBRF1, AAIRGB, AAIRCMIN, FAC_KD1, KHSMAX, GRAV, &
          DWAT, PI, SSDSC(21), SSDSBM(5)
   END TYPE ST4_SDS_GRID
-  PRIVATE :: ST4_SDS_GRID
+  !
+  !  Settings, constants and results for the C++ computations of W3SPR4,
+  !  W3SIN4 and CALC_USTAR (St4SinGrid, St4MeanParameters and St4Stress
+  !  in ST4_ww3.h)
+  !
+  TYPE, BIND(C) :: ST4_SIN_GRID
+    INTEGER(C_INT) :: NK, NTH, NSPEC, STAB3, FLX5, IUSTAR, IALPHA,      &
+         ILEVTAIL, ITAUMAX, JUMAX, SIZEFWTABLE
+    REAL(C_FLOAT)  :: DTH, ZZWND, AALPHA, BBETA, ZZALP, TTAUWSHELTER,   &
+         SSINTHP, ZZ0RAT, ZZ0MAX, DELUST, DELALP, DELTAIL,  &
+         DELTAUW, DELU, TAUWMAX, DELAB, ABMIN, WWNMEANP,    &
+         WWNMEANPTAIL, FTE, FTF, SSTXFTWN, SSTXFTFTAIL,     &
+         SSDSC12, GRAV, NU_AIR, KAPPA, TPI, TPIINV,         &
+         SSWELLF(7), SINTAILPAR(5), CAPCHNK(10)
+  END TYPE ST4_SIN_GRID
+  !
+  TYPE, BIND(C) :: ST4_MEAN
+    REAL(C_FLOAT)  :: EMEAN, FMEAN, FMEAN1, WNMEAN, AMAX, FMEANWS,      &
+         DLWMEAN, USTAR, USDIR, CD, Z0, CHARN
+  END TYPE ST4_MEAN
+  !
+  TYPE, BIND(C) :: ST4_STRESS
+    REAL(C_FLOAT)  :: TAUWX, TAUWY, TAUWNX, TAUWNY
+  END TYPE ST4_STRESS
+  PRIVATE :: ST4_SDS_GRID, ST4_SIN_GRID, ST4_MEAN, ST4_STRESS,         &
+       ST4_SIN_GRID_SET
   !/
 CONTAINS
   !/ ------------------------------------------------------------------- /
@@ -179,6 +207,7 @@ CONTAINS
     !/    08-Jun-2018 : use STRACE and FLUSH                ( version 6.04 )
     !/    22-Feb-2020 : Merge Romero (2019) and cleanup     ( version 7.06 )
     !/    22-Jun-2021 : Add FLX5 to use stresses with the ST( version 7.14 )
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -219,7 +248,8 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !       STRACE   Service routine.
+    !       W3SPR4_CPP  Computation in C++ (ST4_ww3.cpp).
+    !       W3FLX5      Stresses of the atmosphere (FLX5 switch).
     !
     !  5. Called by :
     !
@@ -231,37 +261,44 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3SPR4_CPP, ST4_ww3.cpp) since 04-Dec-2026;
+    !       with FLX5, section 5 (W3FLX5) is done here.
+    !
     !  8. Structure :
     !
     !     See source code.
     !
     !  9. Switches :
     !
-    !       !/S      Enable subroutine tracing.
-    !       !/T      Enable test output.
     !       !/FLX5  Direct use of stress from atmoshperic model.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    !USE W3ODATMD, ONLY: IAPROC
-    USE CONSTANTS, ONLY: TPIINV, GRAV, nu_air
-    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, WWNMEANP, &
-         WWNMEANPTAIL, FTE, FTF, SSTXFTWN,&
-         SSTXFTFTAIL, ESIN, ECOS, SSDSC
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
-#ifdef W3_T
-    USE W3ODATMD, ONLY: NDST
-    USE W3ODATMD, ONLY: NDST
-#endif
+    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS
     !
 #ifdef W3_FLX5
     USE W3FLX5MD
     USE W3GDATMD, ONLY: ZZWND
 #endif
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE W3SPR4_CPP ( A, CG, WN, LLWS, U, UDIR, TAUWX, TAUWY,  &
+           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, TAUT, NTAUT,     &
+           MEAN ) BIND(C, NAME='w3spr4_cpp')
+        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID, ST4_MEAN
+        REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), WN(*), SIG(*), &
+             DDEN(*), ECOS(*), ESIN(*)
+        INTEGER(C_INT), INTENT(IN)       :: LLWS(*)
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: U, UDIR, TAUWX, TAUWY,      &
+             USTAR, USDIR
+        TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
+        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUT
+        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUT
+        TYPE(ST4_MEAN), INTENT(INOUT)    :: MEAN
+      END SUBROUTINE W3SPR4_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -279,124 +316,49 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IS, IK, ITH
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
-
-    REAL                    :: TAUW, EBAND, EMEANWS,UNZ,            &
-         EB(NK),EB2(NK),ELCS, ELSN, SIGFAC
+    INTEGER                 :: IWS(NSPEC), NTAUT
+    TYPE(ST4_SIN_GRID)      :: GRID
+    TYPE(ST4_MEAN)          :: MEAN
+    TYPE(C_PTR)             :: PTAUT
     !/
     !/ ------------------------------------------------------------------- /
     !/
-#ifdef W3_S
-    CALL STRACE (IENT, 'W3SPR4')
-#endif
+    ! 1.-5. Mean parameters, and without FLX5 Cd and z0 (CALC_USTAR), in
+    !       C++ (sections 1 to 5 of the former code)
     !
-    UNZ    = MAX ( 0.01 , U )
-    USTAR  = MAX ( 0.0001 , USTAR )
-    !
-    EMEAN  = 0.
-    EMEANWS= 0.
-    FMEANWS= 0.
-    FMEAN  = 0.
-    FMEAN1 = 0.
-    WNMEAN = 0.
-    AMAX   = 0.
-    DLWMEAN =0.
-    ELCS =0.
-    ELSN =0.
-    !
-    ! 1.  Integral over directions and maximum --------------------------- *
-    !
-    DO IK=1, NK
-      EB(IK)  = 0.
-      EB2(IK) = 0.
-      SIGFAC=SIG(IK)**SSDSC(12) * DDEN(IK) / CG(IK)
-      DO ITH=1, NTH
-        IS=ITH+(IK-1)*NTH
-        EB(IK) = EB(IK) + A(ITH,IK)
-        ELCS = ELCS + A(ITH,IK)*ECOS(IS)*SIGFAC
-        ELSN = ELSN + A(ITH,IK)*ESIN(IS)*SIGFAC
-        IF (LLWS(IS)) EB2(IK) = EB2(IK) + A(ITH,IK)
-        AMAX   = MAX ( AMAX , A(ITH,IK) )
-      END DO
-    END DO
-    !
-    DLWMEAN=ATAN2(ELSN,ELCS)
-    !
-    ! 2.  Integrate over directions -------------------------------------- *
-    !
-    DO IK=1, NK
-      EB(IK)   = EB(IK) * DDEN(IK) / CG(IK)
-      EB2(IK)   = EB2(IK) * DDEN(IK) / CG(IK)
-      EMEAN    = EMEAN  + EB(IK)
-      FMEAN    = FMEAN  + EB(IK) /SIG(IK)
-      FMEAN1   = FMEAN1 + EB(IK) *(SIG(IK)**(2.*WWNMEANPTAIL))
-      WNMEAN   = WNMEAN + EB(IK) *(WN(IK)**WWNMEANP)
-      EMEANWS  = EMEANWS+ EB2(IK)
-      FMEANWS  = FMEANWS+ EB2(IK)*(SIG(IK)**(2.*WWNMEANPTAIL))
-    END DO
-    !
-    ! 3.  Add tail beyond discrete spectrum and get mean pars ------------ *
-    !     ( DTH * SIG absorbed in FTxx )
-    !
-    EBAND  = EB(NK) / DDEN(NK)
-    EMEAN  = EMEAN  + EBAND * FTE
-    FMEAN  = FMEAN  + EBAND * FTF
-    FMEAN1 = FMEAN1 + EBAND * SSTXFTFTAIL
-    WNMEAN = WNMEAN + EBAND * SSTXFTWN
-    EBAND  = EB2(NK) / DDEN(NK)
-    EMEANWS = EMEANWS + EBAND * FTE
-    FMEANWS = FMEANWS + EBAND * SSTXFTFTAIL
-    !
-    ! 4.  Final processing
-    !
-    FMEAN  = TPIINV * EMEAN / MAX ( 1.E-7 , FMEAN )
-    IF (FMEAN1.LT.1.E-7) THEN
-      FMEAN1=TPIINV * SIG(NK)
-    ELSE
-      FMEAN1  = TPIINV *( MAX ( 1.E-7 , FMEAN1 )                       &
-           / MAX ( 1.E-7 , EMEAN ))**(1/(2.*WWNMEANPTAIL))
-    ENDIF
-    WNMEAN = ( MAX ( 1.E-7 , WNMEAN )                              &
-         / MAX ( 1.E-7 , EMEAN ) )**(1/WWNMEANP)
-    IF (FMEANWS.LT.1.E-7.OR.EMEANWS.LT.1.E-7) THEN
-      FMEANWS=TPIINV * SIG(NK)
-    ELSE
-      FMEANWS  = TPIINV *( MAX ( 1.E-7 , FMEANWS )                       &
-           / MAX ( 1.E-7 , EMEANWS ))**(1/(2.*WWNMEANPTAIL))
+    CALL ST4_SIN_GRID_SET ( GRID )
+    IWS    = MERGE ( 1, 0, LLWS )
+    PTAUT  = C_NULL_PTR
+    NTAUT  = 0
+    IF ( ALLOCATED(TAUT) ) THEN
+      PTAUT  = C_LOC(TAUT)
+      NTAUT  = SIZE(TAUT)
     END IF
-
+    MEAN   = ST4_MEAN ( 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0. )
+    CALL W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR,    &
+         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, PTAUT, NTAUT, MEAN )
+    EMEAN   = MEAN%EMEAN
+    FMEAN   = MEAN%FMEAN
+    FMEAN1  = MEAN%FMEAN1
+    WNMEAN  = MEAN%WNMEAN
+    AMAX    = MEAN%AMAX
+    FMEANWS = MEAN%FMEANWS
+    DLWMEAN = MEAN%DLWMEAN
+    USTAR   = MEAN%USTAR
     !
     ! 5.  Cd and z0 ----------------------------------------------- *
-    !
-    TAUW = SQRT(TAUWX**2+TAUWY**2)
     !
 #ifdef W3_FLX5
     CALL W3FLX5 ( ZZWND, U, UDIR, TAUA, TAUADIR, DAIR,  &
          USTAR, USDIR, Z0, CD, CHARN )
 #else
-    CALL CALC_USTAR(U,TAUW,USTAR,Z0,CHARN)
-    UNZ    = MAX ( 0.01 , U )
-    CD     = (USTAR/UNZ)**2
-    USDIR = UDIR
-#endif
-    !
-    ! 6.  Final test output ---------------------------------------------- *
-    !
-#ifdef W3_T
-    WRITE (NDST,9060) EMEAN, WNMEAN, TPIINV, USTAR, CD, Z0
+    USDIR   = MEAN%USDIR
+    CD      = MEAN%CD
+    Z0      = MEAN%Z0
+    CHARN   = MEAN%CHARN
 #endif
     !
     RETURN
-    !
-    ! Formats
-    !
-#ifdef W3_T
-9060 FORMAT (' TEST W3SPR4 : E,WN MN :',F8.3,F8.4/                   &
-         ' TPIINV, USTAR, CD, Z0 :',F8.3,F7.2,1X,2F9.5)
-#endif
     !/
     !/ End of W3SPR4 ----------------------------------------------------- /
     !/
@@ -454,6 +416,7 @@ CONTAINS
     !/    09-Oct-2007 : Origination.                        ( version 3.13 )
     !/    24-Jan-2013 : Adding breaking-related input       ( version 4.16 )
     !/    05-Dec-2013 : Cleaning up the ICE input           ( version 4.16 )
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -492,9 +455,8 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !       STRACE    Subroutine tracing.                 ( !/S switch )
-    !       PRT2DS    Print plot of spectrum.             ( !/T0 switch )
-    !       OUTMAT    Print out matrix.                   ( !/T1 switch )
+    !       W3SIN4_CPP  Computation in C++ (ST4_ww3.cpp).
+    !       EXTCDE      Program abort.
     !
     !  5. Called by :
     !
@@ -506,48 +468,47 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3SIN4_CPP, ST4_ww3.cpp) since 04-Dec-2026,
+    !       with the tables TAUHFT and TAUHFT2 passed in. The possible
+    !       bugs that are kept are documented in ST4_ww3.cpp.
+    !
     !  8. Structure :
     !
     !     See source code.
     !
     !  9. Switches :
     !
-    !     !/S   Enable subroutine tracing.
-    !     !/T   Enable general test output.
-    !     !/T0  2-D print plot of source term.
-    !     !/T1  Print arrays.
+    !     !/STAB3  Gustiness (passed to C++).
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: GRAV,nu_air,KAPPA,TPI,FWTABLE,SIZEFWTABLE, &
-#ifdef W3_T
-         RADE,                                      &
-#endif
-         DELAB,ABMIN
-    USE W3GDATMD, ONLY: NK, NTH, NSPEC, DDEN, SIG, SIG2,         &
-         ESIN, ECOS, ZZWND, AALPHA, BBETA, ZZALP,&
-         TTAUWSHELTER, SSWELLF, DDEN2, DTH, SSINTHP,  &
-         ZZ0RAT, SINTAILPAR
-    !USE W3GDATMD, ONLY: SSINBR
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
-#ifdef W3_T
-    USE W3ODATMD, ONLY: NDST
-#endif
-#ifdef W3_T0
-    USE W3ODATMD, ONLY: NDST
-#endif
-    !USE W3ODATMD, ONLY: IAPROC
-#ifdef W3_T0
-    USE W3ARRYMD, ONLY: PRT2DS
-#endif
-#ifdef W3_T1
-    USE W3ARRYMD, ONLY: OUTMAT
-#endif
+    USE CONSTANTS, ONLY: FWTABLE
+    USE W3GDATMD, ONLY: NK, NSPEC, DDEN, SIG, SIG2, ESIN, ECOS, DDEN2
+    USE W3ODATMD, ONLY: NDSE
+    USE W3SERVMD, ONLY: EXTCDE
     !
     IMPLICIT NONE
+    !/
+    INTERFACE
+      FUNCTION W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0,   &
+           GRID, SIG, SIG2, DDEN, DDEN2, ECOS, ESIN, TAUHFT, NTAUHFT,  &
+           TAUHFT2, NTAUHFT2, FWTABLE, STRESS, S, D, LLWS )            &
+           BIND(C, NAME='w3sin4_cpp')
+        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID, ST4_STRESS
+        REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), K(*), SIG(*),  &
+             SIG2(*), DDEN(*), DDEN2(*), ECOS(*), ESIN(*), FWTABLE(*)
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: U, USTAR, DRAT, AS, USDIR,  &
+             Z0
+        TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
+        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUHFT, TAUHFT2
+        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUHFT, NTAUHFT2
+        TYPE(ST4_STRESS), INTENT(OUT)    :: STRESS
+        REAL(C_FLOAT), INTENT(OUT)       :: S(*), D(*)
+        INTEGER(C_INT), INTENT(OUT)      :: LLWS(*)
+        INTEGER(C_INT)                   :: W3SIN4_CPP
+      END FUNCTION W3SIN4_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -562,460 +523,47 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IS,IK,ITH
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
-    REAL                    :: FACLN1, FACLN2
-    REAL                    :: COSU, SINU, TAUX, TAUY, USDIRP, USTP
-    REAL                    :: TAUPX, TAUPY, UST2, TAUW, TAUWB
-    REAL   , PARAMETER      :: EPS1 = 0.00001, EPS2 = 0.000001
-#if defined(W3_T) || defined(W3_STAB3)
-    REAL                    :: Usigma           !standard deviation of U due to gustiness
-    REAL                    :: USTARsigma       !standard deviation of USTAR due to gustiness
-#endif
-    REAL                    :: CM,UCN,ZCN, &
-         Z0VISC, Z0NOZ, EB,  &
-         EBX, EBY, AORB, AORB1, FW, UORB,  &
-         RE, FU, FUD, SWELLCOEFV, SWELLCOEFT
-    REAL                   ::  PTURB, PVISC, SMOOTH
-    REAL XI,DELI1,DELI2
-    REAL XJ,DELJ1,DELJ2
-    REAL XK,DELK1,DELK2
-    REAL                    :: CONST, CONST0, CONST2, TAU1, TAU1NT, ZINF, TENSK
-    REAL X,ZARG,ZLOG,UST
-    REAL                    :: COSWIND, XSTRESS, YSTRESS, TAUHF
-    REAL TEMP, TEMP2
-    INTEGER IND,J,I,ISTAB
-    REAL DSTAB(3,NSPEC), DVISC, DTURB
-    REAL STRESSSTAB(3,2),STRESSSTABN(3,2)
-    !
-    INTEGER, PARAMETER      :: JTOT=50
-    REAL   , PARAMETER      :: KM=363.,CMM=0.2325  ! K and C at phase speed minimum in rad/m
-    REAL                    :: OMEGACC, OMEGA, ZZ0, ZX, ZBETA, USTR, TAUR,  &
-         CONST1, LEVTAIL0, X0, Y, DELY, YC, ZMU,      &
-         LEVTAIL, CGTAIL, ALPHAM, FM, ALPHAT
-    !REAL                    :: FMEAN
-    REAL, ALLOCATABLE       :: W(:)
-#ifdef W3_T0
-    REAL                    :: DOUT(NK,NTH)
-#endif
+    INTEGER                 :: IWS(NSPEC), NTAUHFT, NTAUHFT2
+    TYPE(ST4_SIN_GRID)      :: GRID
+    TYPE(ST4_STRESS)        :: STRESS
+    TYPE(C_PTR)             :: PTAUHFT, PTAUHFT2
     !/
     !/ ------------------------------------------------------------------- /
     !/
-#ifdef W3_S
-    CALL STRACE (IENT, 'W3SIN4')
-#endif
+    ! Wind input in C++ (sections 1 to 3 of the former code). CD, IX, IY
+    ! and BRLAMBDA are not used (as before)
     !
-#ifdef W3_T
-    WRITE (NDST,9000) BBETA, USTAR, USDIR*RADE
-#endif
-    !
-    ! 1.  Preparations
-    !
-    !JDM: Initializing values to zero, they shouldn't be used unless
-    !set in another place, but seems to solve some bugs with certain
-    !compilers.
-    DSTAB =0.
-    STRESSSTAB =0.
-    STRESSSTABN =0.
-    !
-    ! Coupling coefficient times density ratio DRAT
-    !
-    CONST1=BBETA/KAPPA**2  ! needed for the tail
-    CONST0=CONST1*DRAT     ! needed for the resolved spectrum
-    !
-    ! 1.a  estimation of surface roughness parameters
-    !
-    Z0VISC = 0.1*nu_air/MAX(USTAR,0.0001)
-    Z0NOZ = MAX(Z0VISC,ZZ0RAT*Z0)
-    FACLN1 = U / LOG(ZZWND/Z0NOZ)
-    FACLN2 = LOG(Z0NOZ)
-    !
-    ! 1.b  estimation of surface orbital velocity and displacement
-    !
-    UORB=0.
-    AORB=0.
-
-    DO IK=1, NK
-      EB  = 0.
-      EBX = 0.
-      EBY = 0.
-      DO ITH=1, NTH
-        IS=ITH+(IK-1)*NTH
-        EB  = EB  + A(IS)
-      END DO
-      !
-      !  At this point UORB and AORB are the variances of the orbital velocity and surface elevation
-      !
-      UORB = UORB + EB *SIG(IK)**2 * DDEN(IK) / CG(IK)
-      AORB = AORB + EB             * DDEN(IK) / CG(IK)  !correct for deep water only
-    END DO
-    !      FMEAN = SQRT((UORB+1E-6)/(AORB+1E-6))
-    UORB  = 2*SQRT(UORB)                  ! significant orbital amplitude
-    AORB1 = 2*AORB**(1-0.5*SSWELLF(6))    ! half the significant wave height ... if SWELLF(6)=1
-    RE = 4*UORB*AORB1 / NU_AIR           ! Reynolds number
-    !
-    ! Defines the swell dissipation based on the "Reynolds number"
-    !
-    IF (SSWELLF(4).GT.0) THEN
-      IF (SSWELLF(7).GT.0.) THEN
-        SMOOTH = 0.5*TANH((RE-SSWELLF(4))/SSWELLF(7))
-        PTURB=(0.5+SMOOTH)
-        PVISC=(0.5-SMOOTH)
-      ELSE
-        IF (RE.LE.SSWELLF(4)) THEN
-          PTURB =  0.
-          PVISC =  1.
-        ELSE
-          PTURB =  1.
-          PVISC =  0.
-        END IF
-      END IF
-    ELSE
-      PTURB=1.
-      PVISC=1.
+    CALL ST4_SIN_GRID_SET ( GRID )
+    PTAUHFT  = C_NULL_PTR
+    PTAUHFT2 = C_NULL_PTR
+    NTAUHFT  = 0
+    NTAUHFT2 = 0
+    IF ( ALLOCATED(TAUHFT) ) THEN
+      PTAUHFT  = C_LOC(TAUHFT)
+      NTAUHFT  = SIZE(TAUHFT)
     END IF
-
-    !
-    IF (SSWELLF(2).EQ.0) THEN
-      FW=MAX(ABS(SSWELLF(3)),0.)
-      FU=0.
-      FUD=0.
-    ELSE
-      FU=ABS(SSWELLF(3))
-      FUD=SSWELLF(2)
-      AORB=2*SQRT(AORB)
-      XI=(ALOG10(MAX(AORB/Z0NOZ,3.))-ABMIN)/DELAB
-      IND  = MIN (SIZEFWTABLE-1, INT(XI))
-      DELI1= MIN (1. ,XI-FLOAT(IND))
-      DELI2= 1. - DELI1
-      FW =FWTABLE(IND)*DELI2+FWTABLE(IND+1)*DELI1
+    IF ( ALLOCATED(TAUHFT2) ) THEN
+      PTAUHFT2 = C_LOC(TAUHFT2)
+      NTAUHFT2 = SIZE(TAUHFT2)
     END IF
-    !
-    ! 2.  Diagonal
-    !
-    ! Here AS is the air-sea temperature difference in degrees. Expression given by
-    ! Abdalla & Cavaleri, JGR 2002 for Usigma. For USTARsigma ... I do not see where
-    ! I got it from, maybe just made up from drag law ...
-    !
-#ifdef W3_STAB3
-    IF ( ISNAN(AS) ) THEN
-      ! AS is typically NaN on land and can propagate into the domain by interpolation
-      Usigma = 0.
-    ELSE
-      Usigma = MAX(0.,-0.025*AS)
+    IF ( W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0, GRID,   &
+         SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, PTAUHFT, NTAUHFT,   &
+         PTAUHFT2, NTAUHFT2, FWTABLE, STRESS, S, D, IWS ) .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
-    USTARsigma=(1.0+U/(10.+U))*Usigma
-#endif
-#ifdef W3_T
-    WRITE (NDST,9003) AS, Usigma, USTARsigma, U
-#endif
-    UST=USTAR
-    ISTAB=3
-#ifdef W3_STAB3
-    DO ISTAB=1,2
-      IF (ISTAB.EQ.1) UST=USTAR*(1.-USTARsigma)
-      IF (ISTAB.EQ.2) UST=USTAR*(1.+USTARsigma)
-#endif
-      TAUX = UST**2* COS(USDIR)
-      TAUY = UST**2* SIN(USDIR)
-#ifdef W3_T
-      WRITE (NDST,9001) ISTAB, TAUX, TAUY, UST
-#endif
-      !
-      ! Loop over the resolved part of the spectrum
-      !
-      STRESSSTAB(ISTAB,:)=0.
-      STRESSSTABN(ISTAB,:)=0.
-      !
-      DO IK=1, NK
-        TAUPX=TAUX-ABS(TTAUWSHELTER)*STRESSSTAB(ISTAB,1)
-        TAUPY=TAUY-ABS(TTAUWSHELTER)*STRESSSTAB(ISTAB,2)
-        ! With MIN and MAX the bug should disappear.... but where did it come from?
-        USTP=MIN((TAUPX**2+TAUPY**2)**0.25,MAX(UST,0.3))
-        USDIRP=ATAN2(TAUPY,TAUPX)
-        COSU   = COS(USDIRP)
-        SINU   = SIN(USDIRP)
-        IS=1+(IK-1)*NTH
-        CM=K(IS)/SIG2(IS) !inverse of phase speed
-        UCN=USTP*CM+ZZALP  !this is the inverse wave age
-        ! the stress is the real stress (N/m^2) divided by
-        ! rho_a, and thus comparable to USTAR**2
-        ! it is the integral of rho_w g Sin/C /rho_a
-        ! (air-> waves momentum flux)
-        CONST2=DDEN2(IS)/CG(IK) &        !Jacobian to get energy in band
-             *GRAV/(SIG(IK)/K(IS)*DRAT) ! coefficient to get momentum
-        CONST=SIG2(IS)*CONST0
-        ! CM parameter is 1 / C_phi
-        ! Z0 corresponds to Z0+Z1 of the Janssen eq. 14
-        ZCN=ALOG(K(IS)*Z0)
-        !
-        ! precomputes swell factors
-        !
-        SWELLCOEFV=-SSWELLF(5)*DRAT*2*K(IS)*SQRT(2*NU_AIR*SIG2(IS))
-        SWELLCOEFT=-DRAT*SSWELLF(1)*16*SIG2(IS)**2/GRAV
-        !
-        DO ITH=1,NTH
-          IS=ITH+(IK-1)*NTH
-          COSWIND=(ECOS(IS)*COSU+ESIN(IS)*SINU)
-          IF (COSWIND.GT.0.01) THEN
-            X=COSWIND*UCN
-            ! this ZARG term is the argument of the exponential
-            ! in Janssen 1991 eq. 16.
-            ZARG=KAPPA/X
-            ! ZLOG is ALOG(MU) where MU is defined by Janssen 1991 eq. 15
-            ! MU=
-            ZLOG=ZCN+ZARG
-
-            IF (ZLOG.LT.0.) THEN
-              ! The source term Sp is beta * omega * X**2
-              ! as given by Janssen 1991 eq. 19
-              ! Note that this is slightly diffent from ECWAM code CY45R2 where ZLOG is replaced by ??
-              DSTAB(ISTAB,IS) = CONST*EXP(ZLOG)*ZLOG**4*UCN*UCN*COSWIND**SSINTHP
-
-              ! Below is an example with breaking probability feeding back to the input...
-              !DSTAB(ISTAB,IS) = CONST*EXP(ZLOG)*ZLOG**4  &
-              !                  *UCN*UCN*COSWIND**SSINTHP *(1+BRLAMBDA(IS)*20*SSINBR)
-              LLWS(IS)=.TRUE.
-            ELSE
-              DSTAB(ISTAB,IS) = 0.
-              LLWS(IS)=.FALSE.
-            END IF
-            !
-            !  Added for consistency with ECWAM implsch.F
-            !
-            IF (28.*CM*USTAR*COSWIND.GE.1) THEN
-              LLWS(IS)=.TRUE.
-            END IF
-          ELSE  ! (COSWIND.LE.0.01)
-            DSTAB(ISTAB,IS) = 0.
-            LLWS(IS)=.FALSE.
-          END IF
-          !
-          IF ((SSWELLF(1).NE.0.AND.DSTAB(ISTAB,IS).LT.1E-7*SIG2(IS)) &
-               .OR.SSWELLF(3).GT.0) THEN
-            !
-            DVISC=SWELLCOEFV
-            DTURB=SWELLCOEFT*(FW*UORB+(FU+FUD*COSWIND)*USTP)
-            !
-            DSTAB(ISTAB,IS) = DSTAB(ISTAB,IS) + PTURB*DTURB +  PVISC*DVISC
-          END IF
-          !
-          ! Sums up the wave-supported stress
-          !
-          ! Wave direction is "direction to"
-          ! therefore there is a PLUS sign for the stress
-          TEMP2=CONST2*DSTAB(ISTAB,IS)*A(IS)
-          IF (DSTAB(ISTAB,IS).LT.0) THEN
-            STRESSSTABN(ISTAB,1)=STRESSSTABN(ISTAB,1)+TEMP2*ECOS(IS)
-            STRESSSTABN(ISTAB,2)=STRESSSTABN(ISTAB,2)+TEMP2*ESIN(IS)
-          ELSE
-            STRESSSTAB(ISTAB,1)=STRESSSTAB(ISTAB,1)+TEMP2*ECOS(IS)
-            STRESSSTAB(ISTAB,2)=STRESSSTAB(ISTAB,2)+TEMP2*ESIN(IS)
-          END IF
-        END DO
-      END DO
-      !
-      D(:)=DSTAB(3,:)
-      XSTRESS=STRESSSTAB (3,1)
-      YSTRESS=STRESSSTAB (3,2)
-      TAUWNX =STRESSSTABN(3,1)
-      TAUWNY =STRESSSTABN(3,2)
-#ifdef W3_STAB3
-    END DO
-    D(:)=0.5*(DSTAB(1,:)+DSTAB(2,:))
-    XSTRESS=0.5*(STRESSSTAB(1,1)+STRESSSTAB(2,1))
-    YSTRESS=0.5*(STRESSSTAB(1,2)+STRESSSTAB(2,2))
-    TAUWNX=0.5*(STRESSSTABN(1,1)+STRESSSTABN(2,1))
-    TAUWNY=0.5*(STRESSSTABN(1,2)+STRESSSTABN(2,2))
-#endif
-#ifdef W3_T
-    WRITE (NDST,9002) SUM(D), SUM(A), XSTRESS, YSTRESS, TAUWNX, TAUWNY
-#endif
-    S = D * A
-    !
-    ! ... Test output of arrays
-    !
-#ifdef W3_T0
-    DO IK=1, NK
-      DO ITH=1, NTH
-        DOUT(IK,ITH) = D(ITH+(IK-1)*NTH)
-      END DO
-    END DO
-    CALL PRT2DS (NDST, NK, NK, NTH, DOUT, SIG(1), '  ', 1.,         &
-         0.0, 0.001, 'Diag Sin', ' ', 'NONAME')
-#endif
-    !
-#ifdef W3_T1
-    CALL OUTMAT (NDST, D, NTH, NTH, NK, 'diag Sin')
-#endif
-    !
-    TAUPX=TAUX-ABS(TTAUWSHELTER)*XSTRESS
-    TAUPY=TAUY-ABS(TTAUWSHELTER)*YSTRESS
-    USTP=(TAUPX**2+TAUPY**2)**0.25
-    USDIRP=ATAN2(TAUPY,TAUPX)
-
-    UST=USTP
-    !
-    ! Computes HF tail
-    !
-    ! Computes the high-frequency contribution
-    ! the difference in spectal density (kx,ky) to (f,theta)
-    ! is integrated in this modified CONST0
-    CONST0=DTH*SIG(NK)**5/((GRAV**2)*tpi) &
-         *TPI*SIG(NK) / CG(NK)  !conversion WAM (E(f,theta) to WW3 A(k,theta)
-    TEMP=0.
-    DO ITH=1,NTH
-      IS=ITH+(NK-1)*NTH
-      COSWIND=(ECOS(IS)*COSU+ESIN(IS)*SINU)
-      TEMP=TEMP+A(IS)*(MAX(COSWIND,0.))**3
-    END DO
-    !
-    LEVTAIL0= CONST0*TEMP  ! LEVTAIL is sum over theta of A(k,theta)*cos^3(theta-wind)*DTH*SIG^5/(g^2*2pi)*2*pi*SIG/CG
-                           !  which is the same as sum of E(f,theta)*cos^3(theta-wind)*DTH*SIG^5/(g^2*2pi)
-                           ! reminder:  sum of E(f,theta)*DTH*SIG^5/(g^2*2pi) is 2*k^3*E(k)
-!
-! Computation of stress supported by tail: uses table if SINTAILPAR(1)=1 , correspoding to SINTABLE = 1
-!
-    IF (SINTAILPAR(1).LT.0.5) THEN
-      ALLOCATE(W(JTOT))
-      W(2:JTOT-1)=1.
-      W(1)=0.5
-      W(JTOT)=0.5
-      X0 = 0.05
-      !
-      USTR= UST
-      ZZ0=Z0
-      OMEGACC  = MAX(SIG(NK),X0*GRAV/UST)
-      YC       = OMEGACC*SQRT(ZZ0/GRAV)
-
-      ! DELY     = MAX((1.-YC)/REAL(JTOT),0.)
-      ! Changed integration variable from Y to LOG(Y) and to log(K)
-      !ZINF      = LOG(YC)
-      !DELY     = MAX((1.-ZINF)/REAL(JTOT),0.)
-      ZINF = LOG(SIG(NK)**2/GRAV)
-      DELY = (LOG(TPI/0.005)-ZINF)/REAL(JTOT)
-
-      TAUR=UST**2
-      TAU1=0.
-
-      ! Integration loop over the tail wavenumbers or frequencies ...
-      DO J=1,JTOT
-        !Y        = YC+REAL(J-1)*DELY
-        !OMEGA    = Y*SQRT(GRAV/ZZ0)
-        !OMEGA    = SQRT(GRAV*Y)
-        ! This is the deep water phase speed... No surface tension !!
-        !CM       = GRAV/OMEGA
-        ! With this form, Y is the wavenumber in the tail;
-        Y= EXP(ZINF+REAL(J-1)*DELY)
-        TENSK    =1+(Y/KM)**2
-        OMEGA    = SQRT(GRAV*Y*TENSK)
-        CM       = SQRT(GRAV*TENSK/Y)
-        CGTAIL   = 0.5*(3*(Y/KM)**2+1)*SQRT(GRAV/(Y*TENSK))
-        !this is the inverse wave age, shifted by ZZALP (tuning)
-        ZX       = USTR/CM +ZZALP
-        ZARG     = MIN(KAPPA/ZX,20.)
-        ! ZMU corresponds to EXP(ZCN)
-        ZMU      = MIN(GRAV*ZZ0/CM**2*EXP(ZARG),1.)
-        ZLOG     = MIN(ALOG(ZMU),0.)
-        ZBETA        = CONST1*ZMU*ZLOG**4
-        !
-        ! Optional addition of capillary wave peak if SINTAIL2=1 
-        !
-        IF (SINTAILPAR(3).GT.0) THEN
-          IF (USTR.LT.CM) THEN
-            ALPHAM=MAX(0.,0.01*(1.+ALOG(USTR/CM)))
-          ELSE
-            ALPHAM=0.01*(1+3.*ALOG(USTR/CM))
-          END IF
-          FM=EXP(-0.25*(Y/KM-1)**2)
-
-          ALPHAT=ALPHAM*(CMM/CM)*FM  ! equivalent to 2*Bh in Elfouhaily et al.
-          LEVTAIL=LEVTAIL0*0.5*(1-tanh((Y-20)/5))+SINTAILPAR(3)*0.5*(1+TANH((Y-20)/5))*ALPHAT
-        ELSE
-          LEVTAIL=LEVTAIL0
-        END IF
-        ! WRITE(991,*) 'TAIL??',SINTAILPAR(3),LEVTAIL0,LEVTAIL,ALPHAT,Y,Y/KM,OMEGA/(TPI)
-
-        !TAU1=TAU1+W(J)*ZBETA*(USTR/UST)**2/Y*DELY              ! integration over LOG(Y)
-        TAU1=TAU1+W(J)*ZBETA*USTR**2*LEVTAIL*DELY*CGTAIL/CM       ! integration over LOG(K)
-
-        ! NB: the factor ABS(TTAUWSHELTER) was forgotten in the TAUHFT2 table
-        !TAUR=TAUR-W(J)*ABS(TTAUWSHELTER)*USTR**2*ZBETA*LEVTAIL/Y*DELY
-        !TAUR=TAUR-W(J)*USTR**2*ZBETA*LEVTAIL*DELY    ! integration over LOG(Y)
-        TAUR=TAUR-W(J)*SINTAILPAR(2)*USTR**2*ZBETA*LEVTAIL*DELY*CGTAIL/CM   ! DK/K*CG/C = D OMEGA / OMEGA
-        USTR=SQRT(MAX(TAUR,0.))
-      END DO
-      DEALLOCATE(W)
-      TAU1NT=TAU1
-      TAUHF = TAU1
-      !
-      ! In this case, uses tables for high frequency contribution to TAUW.
-      !
-    ELSE
-      ! finds the values in the tabulated stress TAUHFT
-      XI=UST/DELUST
-      IND  = MAX(1,MIN (IUSTAR-1, INT(XI)))
-      DELI1= MAX(MIN (1. ,XI-FLOAT(IND)),0.)
-      DELI2= 1. - DELI1
-      XJ=MAX(0.,(GRAV*Z0/MAX(UST,0.00001)**2-AALPHA) / DELALP)
-      J    = MAX(1 ,MIN (IALPHA-1, INT(XJ)))
-      DELJ1= MAX(0.,MIN (1.      , XJ-FLOAT(J)))
-      DELJ2=1. - DELJ1
-      IF (TTAUWSHELTER.GT.0) THEN
-        XK = LEVTAIL0/ DELTAIL
-        I = MIN (ILEVTAIL-1, INT(XK))
-        DELK1= MIN (1. ,XK-FLOAT(I))
-        DELK2=1. - DELK1
-        TAU1 =((TAUHFT2(IND,J,I)*DELI2+TAUHFT2(IND+1,J,I)*DELI1 )*DELJ2 &
-             +(TAUHFT2(IND,J+1,I)*DELI2+TAUHFT2(IND+1,J+1,I)*DELI1)*DELJ1)*DELK2 &
-             +((TAUHFT2(IND,J,I+1)*DELI2+TAUHFT2(IND+1,J,I+1)*DELI1 )*DELJ2 &
-             +(TAUHFT2(IND,J+1,I+1)*DELI2+TAUHFT2(IND+1,J+1,I+1)*DELI1)*DELJ1)*DELK1
-      ELSE
-        TAU1 =(TAUHFT(IND,J)*DELI2+TAUHFT(IND+1,J)*DELI1 )*DELJ2 &
-             +(TAUHFT(IND,J+1)*DELI2+TAUHFT(IND+1,J+1)*DELI1)*DELJ1
-      END IF
-      !
-      TAUHF = LEVTAIL0*UST**2*TAU1
-    END IF ! End of test on use of table
-
-    TAUWX = XSTRESS+TAUHF*COS(USDIRP)
-    TAUWY = YSTRESS+TAUHF*SIN(USDIRP)
-    !
-    ! Reduces tail effect to make sure that wave-supported stress
-    ! is less than total stress, this is borrowed from ECWAM Stresso.F
-    !
-    TAUW = SQRT(TAUWX**2+TAUWY**2)
-    UST2   = MAX(USTAR,EPS2)**2
-    TAUWB = MIN(TAUW,MAX(UST2-EPS1,EPS2**2))
-    IF (TAUWB.LT.TAUW) THEN
-      TAUWX=TAUWX*TAUWB/TAUW
-      TAUWY=TAUWY*TAUWB/TAUW
-    END IF
+    LLWS   = IWS .NE. 0
+    TAUWX  = STRESS%TAUWX
+    TAUWY  = STRESS%TAUWY
+    TAUWNX = STRESS%TAUWNX
+    TAUWNY = STRESS%TAUWNY
     !
     RETURN
     !
     ! Formats
     !
-#ifdef W3_T
-9000 FORMAT (' TEST W3SIN4 : COMMON FACT.: ',3E10.3)
-9001 FORMAT (' TEST W3SIN4 : ISTAB      :',I2/                    &
-             '               TAUX       :',E12.3/                 &
-             '               TAUY       :',E12.3/                 &
-             '               UST        :',E12.3)
-9002 FORMAT (' TEST W3SIN4 : SUM(D)     :',E12.3/                 &
-             '               SUM(A)     :',E12.3/                 &
-             '               STRESSX    :',E12.3/                 &
-             '               STRESSY    :',E12.3/                 &
-             '               TAUWNX     :',E12.3/                 &
-             '               TAUWNY     :',E12.3)
-9003 FORMAT (' TEST W3SIN4 : AS         :',F8.4/                  &
-             '               Usigma     :',E12.3/                 &
-             '               USTARsigma :',E12.3/                 &
-             '               U          :',E12.3)
-
-#endif
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN W3SIN4 :'/                 &
+         '     MEMORY ALLOCATION FAILED IN C++ (ST4_ww3.cpp)'/)
     !/
     !/ End of W3SIN4 ----------------------------------------------------- /
     !/
@@ -1881,6 +1429,7 @@ CONTAINS
     !/    03-Apr-2010 : Adding output of Charnock parameter ( version 3.14-IFREMER )
     !/    03-May-2024 : Optional functional form of         ( version 7.15 )
     !/                  Charnock coefficient and surface drag (UK Met Office).
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -1905,7 +1454,7 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !       STRACE   Service routine.
+    !       CALC_USTAR_CPP  Computation in C++ (ST4_ww3.cpp).
     !
     !  5. Called by :
     !
@@ -1915,116 +1464,51 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (CALC_USTAR_CPP, ST4_ww3.cpp) since
+    !       04-Dec-2026, with the table TAUT passed in.
+    !
     !  8. Structure :
     !
     !     See source code.
     !
     !  9. Switches :
     !
-    !       !/S      Enable subroutine tracing.
-    !       !/T      Enable test output.
+    !       None.
     !
     ! 10. Source code :
     !-----------------------------------------------------------------------------!
-    USE CONSTANTS, ONLY: GRAV, KAPPA, NU_AIR
-    USE W3GDATMD,  ONLY: ZZWND, AALPHA, ZZ0MAX, SINTAILPAR, CAPCHNK
-#ifdef W3_T
-    USE W3ODATMD, ONLY: NDST
-#endif
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, TAUT, NTAUT,  &
+           USTAR, Z0, CHARN ) BIND(C, NAME='calc_ustar_cpp')
+        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: WINDSPEED, TAUW
+        TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
+        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUT
+        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUT
+        REAL(C_FLOAT), INTENT(OUT)       :: USTAR, Z0, CHARN
+      END SUBROUTINE CALC_USTAR_CPP
+    END INTERFACE
+    !/
     REAL, intent(in) :: WINDSPEED,TAUW
     REAL, intent(out) :: USTAR, Z0, CHARN
     ! local variables
-    REAL             :: SQRTCDM1
-    REAL             :: XI,DELI1,DELI2,XJ,delj1,delj2  ! used for table version
-    INTEGER          :: IND,J
-    REAL             :: TAUW_LOCAL
-    REAL             :: TAUOLD,CDRAG,WCD,USTOLD,X,UST,ZZ0,ZNU,ZZ00,F,DELF
-    REAL             :: CHATH, XMIN ! used for reduction of high winds
-    INTEGER, PARAMETER      :: NITER=10
-    REAL   , PARAMETER      :: XM=0.50, EPS1=0.00001
-    INTEGER                 :: ITER
-    !     VARIABLE.   TYPE.     PURPOSE.
-    !      *XM*        REAL      POWER OF TAUW/TAU IN ROUGHNESS LENGTH.
-    !      *XNU*       REAL      KINEMATIC VISCOSITY OF AIR.
-    !      *NITER*     INTEGER   NUMBER OF ITERATIONS TO OBTAIN TOTAL STRESS
-    !      *EPS1*      REAL      SMALL NUMBER TO MAKE SURE THAT A SOLUTION
-    !                            IS OBTAINED IN ITERATION WITH TAU>TAUW.
-
-    CHATH = AALPHA
+    TYPE(ST4_SIN_GRID)      :: GRID
+    TYPE(C_PTR)             :: PTAUT
+    INTEGER                 :: NTAUT
     !
-    IF (SINTAILPAR(1).GT.0.5) THEN
-      TAUW_LOCAL=MAX(MIN(TAUW,TAUWMAX),0.)
-      XI      = SQRT(TAUW_LOCAL)/DELTAUW
-      IND     = MIN ( ITAUMAX-1, INT(XI)) ! index for stress table
-      DELI1   = MIN(1.,XI - REAL(IND))  !interpolation coefficient for stress table
-      DELI2   = 1. - DELI1
-      XJ      = WINDSPEED/DELU
-      J       = MIN ( JUMAX-1, INT(XJ) )
-      DELJ1   = MIN(1.,XJ - REAL(J))
-      DELJ2   = 1. - DELJ1
-      USTAR=(TAUT(IND,J)*DELI2+TAUT(IND+1,J  )*DELI1)*DELJ2 &
-           + (TAUT(IND,J+1)*DELI2+TAUT(IND+1,J+1)*DELI1)*DELJ1
-    ELSE
-      IF (CAPCHNK(1).EQ.1.) THEN
-        ! Computation of sea surface roughness and charnock coefficient based
-        ! on Donelan (2018). Determines minimum charnock; reduction for winds
-        ! above a particular threshold
-        CHATH  = CAPCHNK(2) + 0.5 * (CAPCHNK(3) - CAPCHNK(2)) * (1 & 
-                 - TANH((WINDSPEED-CAPCHNK(4))/CAPCHNK(5)))
-        XMIN   = 0.15 * (CAPCHNK(3)-CHATH)
-      ELSE
-        XMIN  = 0.
-      END IF
-
-      ! This max is for comparison ... to be removed later
-      !        TAUW_LOCAL=MAX(MIN(TAUW,TAUWMAX),0.)
-      TAUW_LOCAL=TAUW
-      CDRAG   = 0.0012875
-      WCD     = SQRT(CDRAG)
-      USTOLD  = WINDSPEED*WCD
-      TAUOLD  = MAX(USTOLD**2, TAUW_LOCAL+EPS1)
-      ! Newton method to solve for ustar in U=ustar*log(Z/Z0)
-      DO ITER=1,NITER
-        X   = MAX(TAUW_LOCAL/TAUOLD, XMIN)
-        UST = SQRT(TAUOLD)
-        ZZ00 = CHATH*TAUOLD/GRAV
-        IF (ZZ0MAX.NE.0) ZZ00=MIN(ZZ00,ZZ0MAX)
-        ! Corrects roughness ZZ00 for quasi-linear effect
-        ZZ0 = ZZ00/(1.-X)**XM
-        ZNU = 0.11*nu_air/MAX(UST,1E-6)
-        ZZ0 = SINTAILPAR(5)*ZNU+ZZ0
-        F   = UST-KAPPA*WINDSPEED/(ALOG(ZZWND/ZZ0))
-        DELF= 1.-KAPPA*WINDSPEED/(ALOG(ZZWND/ZZ0))**2*2./UST &
-             *(1.-(XM+1)*X)/(1.-X)
-        UST = UST-F/DELF
-        TAUOLD= MAX(UST**2., TAUW_LOCAL+EPS1)
-      END DO
-      USTAR=UST
+    ! Friction velocity in C++ (former code of this routine)
+    !
+    CALL ST4_SIN_GRID_SET ( GRID )
+    PTAUT  = C_NULL_PTR
+    NTAUT  = 0
+    IF ( ALLOCATED(TAUT) ) THEN
+      PTAUT  = C_LOC(TAUT)
+      NTAUT  = SIZE(TAUT)
     END IF
-    !
-    ! Determines roughness length
-    !
-    IF (USTAR.GT.0.001) THEN
-      SQRTCDM1  = MIN(WINDSPEED/USTAR,100.0)
-      Z0  = ZZWND*EXP(-KAPPA*SQRTCDM1)
-      CHARN = GRAV*Z0/USTAR**2
-    ELSE
-      IF (USTAR.GT.0) THEN
-        SQRTCDM1  = MIN(WINDSPEED/USTAR,100.0)
-        Z0  = ZZWND*EXP(-KAPPA*SQRTCDM1)
-      ELSE
-        Z0 = CHATH*0.001*0.001/GRAV
-      END IF
-      CHARN = CHATH
-    END IF
-    IF(CAPCHNK(1) .EQ. 1) THEN
-      ! Problem with large values of CHARN for low winds
-      CHARN = MIN( 0.09 , CHARN )
-      IF(CHARN.LT.CHATH) CHARN = CHATH
-    ENDIF
-
-    !  WRITE(6,*) 'CALC_USTAR:',WINDSPEED,TAUW,AALPHA,CHARN,Z0,USTAR
+    CALL CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, PTAUT, NTAUT, USTAR,  &
+         Z0, CHARN )
     !
     RETURN
   END SUBROUTINE CALC_USTAR
@@ -2250,6 +1734,83 @@ CONTAINS
     !/ End of W3SDS4 ----------------------------------------------------- /
     !/
   END SUBROUTINE W3SDS4
+
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Settings and constants for the C++ computations of W3SPR4,
+  !>  W3SIN4 and CALC_USTAR.
+  !>
+  !> @param[out] GRID  Settings and constants (St4SinGrid in ST4_ww3.h).
+  !>
+  !> @author H. L. Tolman  @date 04-Dec-2026
+  !>
+  SUBROUTINE ST4_SIN_GRID_SET ( GRID )
+    !/
+    !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/
+    USE CONSTANTS, ONLY: GRAV, NU_AIR, KAPPA, TPI, TPIINV, DELAB,     &
+         ABMIN, SIZEFWTABLE
+    USE W3GDATMD, ONLY: NK, NTH, NSPEC, DTH, ZZWND, AALPHA, BBETA,    &
+         ZZALP, TTAUWSHELTER, SSINTHP, ZZ0RAT, ZZ0MAX, &
+         WWNMEANP, WWNMEANPTAIL, FTE, FTF, SSTXFTWN,   &
+         SSTXFTFTAIL, SSDSC, SSWELLF, SINTAILPAR,      &
+         CAPCHNK
+    !/
+    IMPLICIT NONE
+    !/
+    TYPE(ST4_SIN_GRID), INTENT(OUT) :: GRID
+    !/
+    GRID%NK           = NK
+    GRID%NTH          = NTH
+    GRID%NSPEC        = NSPEC
+    GRID%STAB3        = 0
+#ifdef W3_STAB3
+    GRID%STAB3        = 1
+#endif
+    GRID%FLX5         = 0
+#ifdef W3_FLX5
+    GRID%FLX5         = 1
+#endif
+    GRID%IUSTAR       = IUSTAR
+    GRID%IALPHA       = IALPHA
+    GRID%ILEVTAIL     = ILEVTAIL
+    GRID%ITAUMAX      = ITAUMAX
+    GRID%JUMAX        = JUMAX
+    GRID%SIZEFWTABLE  = SIZEFWTABLE
+    GRID%DTH          = DTH
+    GRID%ZZWND        = ZZWND
+    GRID%AALPHA       = AALPHA
+    GRID%BBETA        = BBETA
+    GRID%ZZALP        = ZZALP
+    GRID%TTAUWSHELTER = TTAUWSHELTER
+    GRID%SSINTHP      = SSINTHP
+    GRID%ZZ0RAT       = ZZ0RAT
+    GRID%ZZ0MAX       = ZZ0MAX
+    GRID%DELUST       = DELUST
+    GRID%DELALP       = DELALP
+    GRID%DELTAIL      = DELTAIL
+    GRID%DELTAUW      = DELTAUW
+    GRID%DELU         = DELU
+    GRID%TAUWMAX      = TAUWMAX
+    GRID%DELAB        = DELAB
+    GRID%ABMIN        = ABMIN
+    GRID%WWNMEANP     = WWNMEANP
+    GRID%WWNMEANPTAIL = WWNMEANPTAIL
+    GRID%FTE          = FTE
+    GRID%FTF          = FTF
+    GRID%SSTXFTWN     = SSTXFTWN
+    GRID%SSTXFTFTAIL  = SSTXFTFTAIL
+    GRID%SSDSC12      = SSDSC(12)
+    GRID%GRAV         = GRAV
+    GRID%NU_AIR       = NU_AIR
+    GRID%KAPPA        = KAPPA
+    GRID%TPI          = TPI
+    GRID%TPIINV       = TPIINV
+    GRID%SSWELLF      = SSWELLF(1:7)
+    GRID%SINTAILPAR   = SINTAILPAR(1:5)
+    GRID%CAPCHNK      = CAPCHNK(1:10)
+    !/
+  END SUBROUTINE ST4_SIN_GRID_SET
 
 
 END MODULE W3SRC4MD

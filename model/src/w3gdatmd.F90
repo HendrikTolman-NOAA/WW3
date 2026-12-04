@@ -95,6 +95,8 @@ MODULE W3GDATMD
   !/    15-Apr-2020 : Adds optional opt-out for CFL on BC ( version 7.08 )
   !/    06-May-2021 : Add SMCTYPE, ARCTC options.   JGLi  ( version 7.12 )
   !/    07-Jun-2021 : the GKE module (NL5, Q. Liu)        ( version 7.12 )
+  !/    04-Dec-2026 : ST4 tables owned by C++              ( version X.XX )
+  !/                  (ST4_tables_ww3.cpp)
   !/
   !/
   !/    Copyright 2009-2013 National Weather Service (NWS),
@@ -901,8 +903,8 @@ MODULE W3GDATMD
     !
 #ifdef W3_ST4
     INTEGER               :: SSWELLFPAR, SSDSISO, SSDSBRFDF
-    INTEGER,  POINTER     :: IKTAB(:,:), SATINDICES(:,:)
-    REAL,     POINTER     :: DCKI(:,:), SATWEIGHTS(:,:),CUMULW(:,:),QBI(:,:)
+    ! The tables IKTAB, SATINDICES, DCKI, SATWEIGHTS, CUMULW and QBI are
+    ! owned by the C++ code since 04-Dec-2026 (ST4_tables_ww3.cpp)
     REAL                  :: AALPHA, BBETA, ZZ0MAX, ZZ0RAT, ZZALP,&
          SSINTHP, TTAUWSHELTER, SSWELLF(1:7), &
          SSDSC(1:21), SSDSBR, SINTAILPAR(1:5),&
@@ -1323,8 +1325,7 @@ MODULE W3GDATMD
 #endif
 #ifdef W3_ST4
   INTEGER, POINTER        :: SSWELLFPAR, SSDSISO,SSDSBRFDF,       &
-       IKTAB(:,:), SATINDICES(:,:),SSDSDIK
-  REAL, POINTER           :: DCKI(:,:), SATWEIGHTS(:,:),CUMULW(:,:),QBI(:,:)
+       SSDSDIK
   REAL, POINTER           :: ZZWND, AALPHA, BBETA, ZZ0MAX, ZZ0RAT,&
        ZZALP, FFXFA,          &
        FFXFM, FFXPM, SSDSBRF1, SSDSBRF2,    &
@@ -2015,9 +2016,6 @@ CONTAINS
     !/ Local parameters
     !/
     INTEGER, SAVE           :: MK2, MSPEC
-#ifdef W3_ST4
-    INTEGER                  :: SDSNTH
-#endif
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
     CALL STRACE (IENT, 'W3DIMS')
@@ -2086,23 +2084,9 @@ CONTAINS
     SGRDS(IMOD)%DDEN(:)=0.
     SGRDS(IMOD)%DDEN2(:)=0.
 #ifdef W3_ST4
-    ALLOCATE ( MPARS(IMOD)%SRCPS%IKTAB(MK,NDTAB), &
-         MPARS(IMOD)%SRCPS%DCKI(NKHS,NKD),  &
-         MPARS(IMOD)%SRCPS%QBI(NKHS,NKD),   &
-         STAT=ISTAT                         )
-    CHECK_ALLOC_STATUS ( ISTAT )
-    MPARS(IMOD)%SRCPS%IKTAB(:,:)=0.
-    MPARS(IMOD)%SRCPS%DCKI(:,:)=0.
-    MPARS(IMOD)%SRCPS%QBI(:,:)=0.
-    SDSNTH  = MTH/2-1 !MIN(NINT(SSDSDTH/(DTH*RADE)),MTH/2-1)
-    ALLOCATE( MPARS(IMOD)%SRCPS%SATINDICES(2*SDSNTH+1,MTH), &
-         MPARS(IMOD)%SRCPS%SATWEIGHTS(2*SDSNTH+1,MTH), &
-         MPARS(IMOD)%SRCPS%CUMULW(MSPEC,MSPEC),        &
-         STAT=ISTAT                                   )
-    CHECK_ALLOC_STATUS ( ISTAT )
-    MPARS(IMOD)%SRCPS%SATINDICES(:,:)=1.
-    MPARS(IMOD)%SRCPS%SATWEIGHTS(:,:)=0.
-    MPARS(IMOD)%SRCPS%CUMULW(:,:)=0.
+    ! The tables IKTAB, DCKI, QBI, SATINDICES, SATWEIGHTS and CUMULW of
+    ! ST4 are allocated by the C++ code since 04-Dec-2026, with the same
+    ! dimensions (ST4_tables_ww3.cpp)
 #endif
     !
     SGRDS(IMOD)%SINIT  = .TRUE.
@@ -2704,12 +2688,6 @@ CONTAINS
     SSTXFTWN => MPARS(IMOD)%SRCPS%SSTXFTWN
     SSDSCOS  => MPARS(IMOD)%SRCPS%SSDSCOS
     SSDSISO  => MPARS(IMOD)%SRCPS%SSDSISO
-    IKTAB    => MPARS(IMOD)%SRCPS%IKTAB
-    DCKI     => MPARS(IMOD)%SRCPS%DCKI
-    QBI      => MPARS(IMOD)%SRCPS%QBI
-    CUMULW   => MPARS(IMOD)%SRCPS%CUMULW
-    SATINDICES    => MPARS(IMOD)%SRCPS%SATINDICES
-    SATWEIGHTS   => MPARS(IMOD)%SRCPS%SATWEIGHTS
     SSINBR   => MPARS(IMOD)%SRCPS%SSINBR
 #endif
     !

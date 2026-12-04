@@ -43,6 +43,7 @@ MODULE W3SRC4MD
   !/    03-Dec-2026 : W3SDS4 computed in C++ (ST4_ww3.cpp) ( version X.XX )
   !/    04-Dec-2026 : W3SPR4, W3SIN4, CALC_USTAR in C++    ( version X.XX )
   !/    04-Dec-2026 : INSIN4 and TABU routines in C++      ( version X.XX )
+  !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
   !/
   !  1. Purpose :
   !
@@ -66,8 +67,6 @@ MODULE W3SRC4MD
   !      W3SPR4    Subr. Public   Mean parameters from spectrum.
   !      W3SIN4    Subr. Public   WAM4+ input source term.
   !      INSIN4    Subr. Public   Corresponding initialization routine.
-  !      TABU_STRESS, TABU_TAUHF, TABU_TAUHF2
-  !                Subr. Public   Populate various tables.
   !      CALC_USTAR
   !                Subr. Public   Compute stresses.
   !      W3SDS4    Subr. Public   Dissipation (Ardhuin & al. / Filipot & Ardhuin)
@@ -85,8 +84,16 @@ MODULE W3SRC4MD
   !       ST4_ww3.cpp, declared in ST4_ww3.h) since 03-Dec-2026, as the
   !       first stage of the conversion of ST4, and the computations of
   !       W3SPR4, W3SIN4 and CALC_USTAR since 04-Dec-2026 (second stage),
-  !       and of INSIN4 and the TABU routines (third stage, the tables
-  !       are still stored in Fortran).
+  !       and of INSIN4 and the TABU routines (third stage).
+  !     - Since 04-Dec-2026 (fourth stage), the tables of ST4 (TAUT,
+  !       TAUHFT, TAUHFT2, SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
+  !       CUMULW) are owned by the C++ code, one set for each grid
+  !       (ST4_tables_ww3.cpp). They are no longer stored in the model
+  !       definition file; the expensive tables are stored in the table
+  !       file st4tab.<ext>.nc, which replaces ST4TABUHF2.bin. The module
+  !       variables TAUT, TAUHFT, TAUHFT2, DELU, DELTAUW, DELUST, DELALP,
+  !       DELTAIL and DIKCUMUL and the routines TABU_STRESS, TABU_TAUHF and
+  !       TABU_TAUHF2 are removed.
   !
   !  6. Switches :
   !
@@ -94,8 +101,7 @@ MODULE W3SRC4MD
   !/
   !/ ------------------------------------------------------------------- /
   !/
-  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT, C_PTR,      &
-       C_NULL_PTR, C_LOC
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT, C_CHAR
   !/
   PUBLIC
   !/
@@ -104,14 +110,10 @@ MODULE W3SRC4MD
   !air kinematic viscosity (used in WAM)
   INTEGER, PARAMETER      :: ITAUMAX=200,JUMAX=200
   INTEGER, PARAMETER      :: IUSTAR=100,IALPHA=200, ILEVTAIL=50
-  ! Tables for total stress and H.F. stress as a function of 2 or 3 variables
-  REAL, ALLOCATABLE, TARGET :: TAUT(:,:),TAUHFT(:,:),TAUHFT2(:,:,:)
-  REAL                    :: DELUST, DELALP,DELTAUW, DELU
-  ! Table for swell damping
-  REAL                    :: DELTAIL
+  ! Dimensions of the tables for total stress and H.F. stress as a function
+  ! of 2 or 3 variables (tables in C++, ST4_tables_ww3.cpp)
   REAL,    PARAMETER      :: UMAX    = 50.
   REAL,    PARAMETER      :: TAUWMAX = 2.2361 !SQRT(5.)
-  INTEGER                 :: DIKCUMUL
   !  Size of wave height table for integrating the PDF of wave heights
   INTEGER,    PARAMETER      :: NKHI=100, FAC_KD2=1000
   REAL,    PARAMETER      :: FAC_KD1=1.01, KHSMAX=2., KHMAX=2.
@@ -136,8 +138,8 @@ MODULE W3SRC4MD
     INTEGER(C_INT) :: NK, NTH, NSPEC, STAB3, FLX5, IUSTAR, IALPHA,      &
          ILEVTAIL, ITAUMAX, JUMAX, SIZEFWTABLE
     REAL(C_FLOAT)  :: DTH, ZZWND, AALPHA, BBETA, ZZALP, TTAUWSHELTER,   &
-         SSINTHP, ZZ0RAT, ZZ0MAX, DELUST, DELALP, DELTAIL,  &
-         DELTAUW, DELU, TAUWMAX, DELAB, ABMIN, WWNMEANP,    &
+         SSINTHP, ZZ0RAT, ZZ0MAX, TAUWMAX, DELAB, ABMIN,    &
+         WWNMEANP,                                          &
          WWNMEANPTAIL, FTE, FTF, SSTXFTWN, SSTXFTFTAIL,     &
          SSDSC12, GRAV, NU_AIR, KAPPA, TPI, TPIINV,         &
          SSWELLF(7), SINTAILPAR(5), CAPCHNK(10)
@@ -152,8 +154,8 @@ MODULE W3SRC4MD
     REAL(C_FLOAT)  :: TAUWX, TAUWY, TAUWNX, TAUWNY
   END TYPE ST4_STRESS
   !
-  !  Settings, constants and increments for the C++ computations of INSIN4
-  !  and the TABU routines (St4TabGrid and St4TabIncrements in ST4_ww3.h)
+  !  Settings and constants for the C++ computations of INSIN4 and the
+  !  TABU routines (St4TabGrid in ST4_ww3.h)
   !
   TYPE, BIND(C) :: ST4_TAB_GRID
     INTEGER(C_INT) :: NK, NTH, NSPEC, NSAT, LDIKTAB, NDTAB, NKHS, NKD,  &
@@ -164,13 +166,9 @@ MODULE W3SRC4MD
          FAC_KD1, KHSMAX, KHMAX, UMAX, TAUWMAX, AALPHA,     &
          BBETA, ZZALP, ZZ0MAX, ZZWND, GRAV, KAPPA, RADE
   END TYPE ST4_TAB_GRID
-  !
-  TYPE, BIND(C) :: ST4_TAB_INCREMENTS
-    REAL(C_FLOAT)  :: DELU, DELTAUW, DELUST, DELALP, DELTAIL
-  END TYPE ST4_TAB_INCREMENTS
   PRIVATE :: ST4_SDS_GRID, ST4_SIN_GRID, ST4_MEAN, ST4_STRESS,         &
-       ST4_SIN_GRID_SET, ST4_TAB_GRID, ST4_TAB_INCREMENTS,       &
-       ST4_TAB_GRID_SET
+       ST4_SIN_GRID_SET, ST4_TAB_GRID, ST4_TAB_GRID_SET,         &
+       ST4_TABLES_ERROR
   !/
 CONTAINS
   !/ ------------------------------------------------------------------- /
@@ -229,6 +227,7 @@ CONTAINS
     !/    22-Feb-2020 : Merge Romero (2019) and cleanup     ( version 7.06 )
     !/    22-Jun-2021 : Add FLX5 to use stresses with the ST( version 7.14 )
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
+    !/    04-Dec-2026 : Table TAUT of the grid in C++        ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -271,6 +270,7 @@ CONTAINS
     !
     !       W3SPR4_CPP  Computation in C++ (ST4_ww3.cpp).
     !       W3FLX5      Stresses of the atmosphere (FLX5 switch).
+    !       ST4_TABLES_ERROR  Program abort without tables.
     !
     !  5. Called by :
     !
@@ -283,7 +283,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SPR4_CPP, ST4_ww3.cpp) since 04-Dec-2026;
-    !       with FLX5, section 5 (W3FLX5) is done here.
+    !       with FLX5, section 5 (W3FLX5) is done here. The table TAUT of
+    !       the grid IGRID is owned by the C++ code (ST4_tables_ww3.cpp).
     !
     !  8. Structure :
     !
@@ -296,7 +297,7 @@ CONTAINS
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS
+    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS, IGRID
     !
 #ifdef W3_FLX5
     USE W3FLX5MD
@@ -305,20 +306,20 @@ CONTAINS
     IMPLICIT NONE
     !/
     INTERFACE
-      SUBROUTINE W3SPR4_CPP ( A, CG, WN, LLWS, U, UDIR, TAUWX, TAUWY,  &
-           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, TAUT, NTAUT,     &
-           MEAN ) BIND(C, NAME='w3spr4_cpp')
-        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID, ST4_MEAN
+      FUNCTION W3SPR4_CPP ( A, CG, WN, LLWS, U, UDIR, TAUWX, TAUWY,    &
+           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, IGRID, MEAN )    &
+           BIND(C, NAME='w3spr4_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID, ST4_MEAN
         REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), WN(*), SIG(*), &
              DDEN(*), ECOS(*), ESIN(*)
         INTEGER(C_INT), INTENT(IN)       :: LLWS(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: U, UDIR, TAUWX, TAUWY,      &
              USTAR, USDIR
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUT
-        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUT
+        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         TYPE(ST4_MEAN), INTENT(INOUT)    :: MEAN
-      END SUBROUTINE W3SPR4_CPP
+        INTEGER(C_INT)                   :: W3SPR4_CPP
+      END FUNCTION W3SPR4_CPP
     END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
@@ -337,10 +338,9 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IWS(NSPEC), NTAUT
+    INTEGER                 :: IWS(NSPEC)
     TYPE(ST4_SIN_GRID)      :: GRID
     TYPE(ST4_MEAN)          :: MEAN
-    TYPE(C_PTR)             :: PTAUT
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -349,15 +349,10 @@ CONTAINS
     !
     CALL ST4_SIN_GRID_SET ( GRID )
     IWS    = MERGE ( 1, 0, LLWS )
-    PTAUT  = C_NULL_PTR
-    NTAUT  = 0
-    IF ( ALLOCATED(TAUT) ) THEN
-      PTAUT  = C_LOC(TAUT)
-      NTAUT  = SIZE(TAUT)
-    END IF
     MEAN   = ST4_MEAN ( 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0. )
-    CALL W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR,    &
-         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, PTAUT, NTAUT, MEAN )
+    IF ( W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR,    &
+         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, IGRID, MEAN )       &
+         .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4' )
     EMEAN   = MEAN%EMEAN
     FMEAN   = MEAN%FMEAN
     FMEAN1  = MEAN%FMEAN1
@@ -438,6 +433,7 @@ CONTAINS
     !/    24-Jan-2013 : Adding breaking-related input       ( version 4.16 )
     !/    05-Dec-2013 : Cleaning up the ICE input           ( version 4.16 )
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
+    !/    04-Dec-2026 : Tables of the grid in C++            ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -478,6 +474,7 @@ CONTAINS
     !
     !       W3SIN4_CPP  Computation in C++ (ST4_ww3.cpp).
     !       EXTCDE      Program abort.
+    !       ST4_TABLES_ERROR  Program abort without tables.
     !
     !  5. Called by :
     !
@@ -490,8 +487,9 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SIN4_CPP, ST4_ww3.cpp) since 04-Dec-2026,
-    !       with the tables TAUHFT and TAUHFT2 passed in. The possible
-    !       bugs that are kept are documented in ST4_ww3.cpp.
+    !       with the tables TAUHFT and TAUHFT2 of the grid IGRID owned by
+    !       the C++ code (ST4_tables_ww3.cpp). The possible bugs that are
+    !       kept are documented in ST4_ww3.cpp.
     !
     !  8. Structure :
     !
@@ -505,7 +503,8 @@ CONTAINS
     !
     !/ ------------------------------------------------------------------- /
     USE CONSTANTS, ONLY: FWTABLE
-    USE W3GDATMD, ONLY: NK, NSPEC, DDEN, SIG, SIG2, ESIN, ECOS, DDEN2
+    USE W3GDATMD, ONLY: NK, NSPEC, DDEN, SIG, SIG2, ESIN, ECOS, DDEN2, &
+         IGRID
     USE W3ODATMD, ONLY: NDSE
     USE W3SERVMD, ONLY: EXTCDE
     !
@@ -513,17 +512,15 @@ CONTAINS
     !/
     INTERFACE
       FUNCTION W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0,   &
-           GRID, SIG, SIG2, DDEN, DDEN2, ECOS, ESIN, TAUHFT, NTAUHFT,  &
-           TAUHFT2, NTAUHFT2, FWTABLE, STRESS, S, D, LLWS )            &
-           BIND(C, NAME='w3sin4_cpp')
-        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID, ST4_STRESS
+           GRID, SIG, SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, IGRID,   &
+           STRESS, S, D, LLWS ) BIND(C, NAME='w3sin4_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID, ST4_STRESS
         REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), K(*), SIG(*),  &
              SIG2(*), DDEN(*), DDEN2(*), ECOS(*), ESIN(*), FWTABLE(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: U, USTAR, DRAT, AS, USDIR,  &
              Z0
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUHFT, TAUHFT2
-        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUHFT, NTAUHFT2
+        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         TYPE(ST4_STRESS), INTENT(OUT)    :: STRESS
         REAL(C_FLOAT), INTENT(OUT)       :: S(*), D(*)
         INTEGER(C_INT), INTENT(OUT)      :: LLWS(*)
@@ -544,10 +541,9 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IWS(NSPEC), NTAUHFT, NTAUHFT2
+    INTEGER                 :: IWS(NSPEC), IERR
     TYPE(ST4_SIN_GRID)      :: GRID
     TYPE(ST4_STRESS)        :: STRESS
-    TYPE(C_PTR)             :: PTAUHFT, PTAUHFT2
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -555,21 +551,11 @@ CONTAINS
     ! and BRLAMBDA are not used (as before)
     !
     CALL ST4_SIN_GRID_SET ( GRID )
-    PTAUHFT  = C_NULL_PTR
-    PTAUHFT2 = C_NULL_PTR
-    NTAUHFT  = 0
-    NTAUHFT2 = 0
-    IF ( ALLOCATED(TAUHFT) ) THEN
-      PTAUHFT  = C_LOC(TAUHFT)
-      NTAUHFT  = SIZE(TAUHFT)
-    END IF
-    IF ( ALLOCATED(TAUHFT2) ) THEN
-      PTAUHFT2 = C_LOC(TAUHFT2)
-      NTAUHFT2 = SIZE(TAUHFT2)
-    END IF
-    IF ( W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0, GRID,   &
-         SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, PTAUHFT, NTAUHFT,   &
-         PTAUHFT2, NTAUHFT2, FWTABLE, STRESS, S, D, IWS ) .NE. 0 ) THEN
+    IERR   = W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0, GRID, &
+         SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, IGRID,     &
+         STRESS, S, D, IWS )
+    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SIN4' )
+    IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
     END IF
@@ -592,45 +578,54 @@ CONTAINS
   !/ ------------------------------------------------------------------- /
 
   !>
-  !> @brief Initialization for source term routine.
+  !> @brief Initialization for source term routine: the tables of the
+  !>  grid in C++, with the table file.
   !>
-  !> @param[in] FLTABS
+  !> @param[in] FNAME  Name of the table file.
   !>
   !> @author F. Ardhuin
-  !> @date   30-Aug-2010
+  !> @author H. L. Tolman
+  !> @date   04-Dec-2026
   !>
-  SUBROUTINE INSIN4(FLTABS)
+  SUBROUTINE INSIN4 ( FNAME )
     !/
     !/                  +-----------------------------------+
     !/                  | WAVEWATCH III           NOAA/NCEP |
     !/                  |                         SHOM      |
     !/                  |            F. Ardhuin             |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         30-Aug-2010 |
+    !/                  | Last update :         04-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    30-Aug-2010 : Origination.                        ( version 3.14-Ifremer )
     !/    04-Dec-2026 : Sections 2 and 3 in C++ (ST4_ww3.cpp) ( version X.XX )
+    !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
+    !/                  (ST4_tables_ww3.cpp), argument FLTABS
+    !/                  replaced by the file name.
     !
     !  1. Purpose :
     !
-    !     Initialization for source term routine.
+    !     Initialization for source term routine: builds the tables of the
+    !     present grid IGRID in C++.
     !
     !  2. Method :
+    !
+    !     The expensive tables (TAUT, TAUHFT, TAUHFT2, DCKI, QBI) are read
+    !     from the table file if it is valid for the settings, otherwise
+    !     they are computed and the file is written. The other tables are
+    !     computed. See ST4_tables_ww3.cpp.
     !
     !  3. Parameters :
     !
     !     ----------------------------------------------------------------
-    !      FLTABS    Logical
+    !      FNAME     Char  I  Name of the table file.
     !     ----------------------------------------------------------------
     !
     !  4. Subroutines used :
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      INSIN4_CPP Func. C++     Sections 2 and 3 (ST4_ww3.cpp).
-    !      TABU_STRESS, TABU_TAUHF, TABU_TAUHF2
-    !                Subr. W3SRC4MD Stress tables.
+    !      ST4_TABLES_INIT_CPP Func. C++ Tables (ST4_tables_ww3.cpp).
     !      EXTCDE    Subr. W3SERVMD Program abort.
     !     ----------------------------------------------------------------
     !
@@ -638,18 +633,20 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      W3SIN4    Subr. W3SRC3MD Corresponding source term.
+    !      W3IOGR    Subr. W3IOGRMD Reading and writing of mod_def.
     !     ----------------------------------------------------------------
     !
     !  6. Error messages :
     !
-    !       None.
+    !     - Allocation failure of the tables (abort).
+    !     - Warning if the table file cannot be written (the tables are
+    !       computed for each run).
     !
     !  7. Remarks :
     !
-    !     - Sections 2 and 3 are computed in C++ (INSIN4_CPP, ST4_ww3.cpp)
-    !       since 04-Dec-2026; the allocations of section 1 stay here. The
-    !       possible bugs that are kept are documented in ST4_ww3.cpp.
+    !     - Called each time W3IOGR reads or writes the model definition
+    !       file, which no longer contains the tables (since 04-Dec-2026).
+    !     - The library writes no output; the messages are written here.
     !
     !  8. Structure :
     !
@@ -663,463 +660,93 @@ CONTAINS
     !
     !/ ------------------------------------------------------------------- /
     USE W3GDATMD,  ONLY: SIG, DSIP, NK, NTH, TTAUWSHELTER, TH, ECOS,   &
-         SSDSBCK, IKTAB, DCKI, SATINDICES, SATWEIGHTS, &
-         CUMULW, NKHS, NKD, QBI, SINTAILPAR
-    USE W3ODATMD,  ONLY: NDSE
+         SINTAILPAR, IGRID
+    USE W3ODATMD,  ONLY: NDSE, NDSO, IAPROC, NAPOUT, NAPERR
     USE W3SERVMD,  ONLY: EXTCDE
     !/
     IMPLICIT NONE
     !/
     INTERFACE
-      FUNCTION INSIN4_CPP ( GRID, SIG, TH, DSIP, ECOS, SATINDICES,     &
-           SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, DIKCUMUL )            &
-           BIND(C, NAME='insin4_cpp')
-        IMPORT :: C_INT, C_FLOAT, ST4_TAB_GRID
-        TYPE(ST4_TAB_GRID), INTENT(IN)   :: GRID
-        REAL(C_FLOAT), INTENT(IN)        :: SIG(*), TH(*), DSIP(*),     &
+      FUNCTION ST4_TABLES_INIT_CPP ( IGRID, GRID, SIGMAX, STRESS,      &
+           SHELTER, SIG, TH, DSIP, ECOS, FNAME, LFNAME, RSTATUS,       &
+           WSTATUS, REASON, LREASON )                                  &
+           BIND(C, NAME='st4_tables_init_cpp')
+        IMPORT :: C_INT, C_FLOAT, C_CHAR, ST4_TAB_GRID
+        INTEGER(C_INT), VALUE, INTENT(IN)  :: IGRID, STRESS, SHELTER,  &
+             LFNAME, LREASON
+        TYPE(ST4_TAB_GRID), INTENT(IN)     :: GRID
+        REAL(C_FLOAT), VALUE, INTENT(IN)   :: SIGMAX
+        REAL(C_FLOAT), INTENT(IN)          :: SIG(*), TH(*), DSIP(*),   &
              ECOS(*)
-        INTEGER(C_INT), INTENT(OUT)      :: SATINDICES(*), IKTAB(*),    &
-             DIKCUMUL
-        REAL(C_FLOAT), INTENT(OUT)       :: SATWEIGHTS(*), DCKI(*),     &
-             QBI(*), CUMULW(*)
-        INTEGER(C_INT)                   :: INSIN4_CPP
-      END FUNCTION INSIN4_CPP
+        CHARACTER(KIND=C_CHAR), INTENT(IN) :: FNAME(*)
+        INTEGER(C_INT), INTENT(OUT)        :: RSTATUS, WSTATUS
+        CHARACTER(KIND=C_CHAR), INTENT(OUT):: REASON(*)
+        INTEGER(C_INT)                     :: ST4_TABLES_INIT_CPP
+      END FUNCTION ST4_TABLES_INIT_CPP
     END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
     !/
-    LOGICAL, INTENT(IN)     :: FLTABS
+    CHARACTER(LEN=*), INTENT(IN) :: FNAME
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IKCUMUL
+    INTEGER, PARAMETER      :: LREASON = 200
+    INTEGER                 :: RSTATUS, WSTATUS, I, LNAME
+    CHARACTER(KIND=C_CHAR)  :: CNAME(LEN(FNAME)), CREASON(LREASON)
+    CHARACTER(LEN=LREASON)  :: REASON
     TYPE(ST4_TAB_GRID)      :: GRID
     !/
     !/ ------------------------------------------------------------------- /
     !/
-    ! 1.  Initializations ------------------------------------------------ *
+    ! 1.-3. Tables of the grid in C++ (former sections 1 to 3 and the TABU
+    !       routines)
     !
-    ! These precomputed tables are written in mod_def.ww3
-    !
-    IF (SINTAILPAR(1).GT.0.5) THEN
-      IF (.NOT. ALLOCATED(TAUT)) ALLOCATE(TAUT(0:ITAUMAX,0:JUMAX))
-      IF (.NOT. ALLOCATED(TAUHFT)) ALLOCATE(TAUHFT(0:IUSTAR,0:IALPHA))
-      IF (FLTABS) THEN
-        CALL TABU_STRESS
-        CALL TABU_TAUHF(SIG(NK) )      !tabulate high-frequency stress: 2D table
-      END IF
-      IF (TTAUWSHELTER.GT.0) THEN
-        IF (.NOT. ALLOCATED(TAUHFT2)) ALLOCATE(TAUHFT2(0:IUSTAR,0:IALPHA,0:ILEVTAIL))
-        IF (FLTABS) CALL TABU_TAUHF2(SIG(NK) )   !tabulate high-frequency stress: 3D table
-      END IF
-    END IF
-    !
-    ! 2.-3. Saturation indices and weights, windows, DCKI, QBI and weights
-    !       of the cumulative effect in C++ (former sections 2 and 3)
-    !
-    ! Possible bug (documented 04-Dec-2026, kept): DCKI and QBI are
-    ! pointer aliases of MPARS(IGRID)%SRCPS, which this ALLOCATE detaches
-    ! from the data structure of the grid, see ST4_ww3.cpp.
-    !
-    IF (SSDSBCK.GT.0) THEN
-      ALLOCATE(DCKI(NKHS,NKD))
-      ALLOCATE(QBI(NKHS,NKD))
-    END IF
+    LNAME  = LEN_TRIM(FNAME)
+    DO I=1, LEN(FNAME)
+      CNAME(I) = FNAME(I:I)
+    END DO
     CALL ST4_TAB_GRID_SET ( GRID )
-    IF ( INSIN4_CPP ( GRID, SIG(1:NK), TH(1:NTH), DSIP(1:NK), ECOS,    &
-         SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, IKCUMUL )   &
-         .NE. 0 ) THEN
-      WRITE (NDSE,1000)
+    IF ( ST4_TABLES_INIT_CPP ( IGRID, GRID, SIG(NK),                   &
+         MERGE(1,0,SINTAILPAR(1).GT.0.5), MERGE(1,0,TTAUWSHELTER.GT.0),&
+         SIG(1:NK), TH(1:NTH), DSIP(1:NK), ECOS, CNAME, LNAME,         &
+         RSTATUS, WSTATUS, CREASON, LREASON ) .NE. 0 ) THEN
+      IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
     END IF
-    DIKCUMUL = IKCUMUL
+    DO I=1, LREASON
+      REASON(I:I) = CREASON(I)
+    END DO
+    !
+    ! 4.  Messages (RSTATUS: 0 read, 1 missing, 2 other settings,
+    !     3 unreadable, 4 no NetCDF, 5 no table file needed)
+    !
+    IF ( IAPROC .EQ. NAPOUT ) THEN
+      IF ( RSTATUS.GE.1 .AND. RSTATUS.LE.3 .AND. WSTATUS.EQ.0 )        &
+           WRITE (NDSO,900) FNAME(1:LNAME)
+      IF ( RSTATUS.GE.2 .AND. RSTATUS.LE.3 )                           &
+           WRITE (NDSO,901) TRIM(REASON)
+    END IF
+    IF ( WSTATUS.GT.0 .AND. IAPROC.EQ.NAPERR )                         &
+         WRITE (NDSE,1001) FNAME(1:LNAME), TRIM(REASON)
     !
     RETURN
     !
     ! Formats
     !
+900 FORMAT ( '  ST4 tables computed, written to ',A)
+901 FORMAT ( '     (',A,')')
 1000 FORMAT (/' *** WAVEWATCH III ERROR IN INSIN4 :'/                 &
-         '     MEMORY ALLOCATION FAILED IN C++ (ST4_ww3.cpp)'/)
+         '     MEMORY ALLOCATION FAILED IN C++ (ST4_tables_ww3.cpp)'/)
+1001 FORMAT (/' *** WAVEWATCH III WARNING IN INSIN4 :'/               &
+         '     ST4 TABLE FILE NOT WRITTEN : ',A/                      &
+         '     ',A/)
     !/
     !/ End of INSIN4 ----------------------------------------------------- /
     !/
   END SUBROUTINE INSIN4
-  ! ----------------------------------------------------------------------
-
-  !>
-  !> @brief To generate friction velocity table TAUT(TAUW,U10)=SQRT(TAU).
-  !>
-  !> @author F. Ardhuin
-  !> @date   17-Oct-2007
-  !>
-  SUBROUTINE TABU_STRESS
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |            F. Ardhuin             |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         17-Oct-2007 |
-    !/                  +-----------------------------------+
-    !/
-    !/    23-Jun-2006 : Origination.                        ( version 3.13 )
-    !/     adapted from WAM, original:P.A.E.M. JANSSEN    KNMI AUGUST 1990
-    !/     adapted version (subr. STRESS): J. BIDLOT    ECMWF OCTOBER 2004
-    !/     Table values were checkes against the original f90 result and found to
-    !/     be identical (at least at 0.001 m/s accuracy)
-    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
-    !/
-    !  1. Purpose :
-    !     TO GENERATE friction velocity table TAUT(TAUW,U10)=SQRT(TAU).
-    !     METHOD.
-    !       A STEADY STATE WIND PROFILE IS ASSUMED.
-    !       THE WIND STRESS IS COMPUTED USING THE ROUGHNESSLENGTH
-    !                  Z1=Z0/SQRT(1-TAUW/TAU)
-    !       WHERE Z0 IS THE CHARNOCK RELATION , TAUW IS THE WAVE-
-    !       INDUCED STRESS AND TAU IS THE TOTAL STRESS.
-    !       WE SEARCH FOR STEADY-STATE SOLUTIONS FOR WHICH TAUW/TAU < 1.
-    !       FOR QUASILINEAR EFFECT SEE PETER A.E.M. JANSSEN,1990.
-    !
-    !     Initialization for source term routine.
-    !
-    !  2. Method :
-    !
-    !  3. Parameters :
-    !
-    !     Parameter list
-    !     ----------------------------------------------------------------
-    !     ----------------------------------------------------------------
-    !
-    !  4. Subroutines used :
-    !
-    !      Name      Type  Module   Description
-    !     ----------------------------------------------------------------
-    !      TABU_STRESS_CPP Subr. C++ Computation (ST4_ww3.cpp).
-    !     ----------------------------------------------------------------
-    !
-    !  5. Called by :
-    !
-    !      Name      Type  Module   Description
-    !     ----------------------------------------------------------------
-    !      W3SIN3    Subr. W3SRC3MD Corresponding source term.
-    !     ----------------------------------------------------------------
-    !
-    !  6. Error messages :
-    !
-    !       None.
-    !
-    !  7. Remarks :
-    !
-    !  8. Structure :
-    !
-    !     See source code.
-    !
-    !  9. Switches :
-    !
-    !     None.
-    !
-    ! 10. Source code :
-    !
-    !/ ------------------------------------------------------------------- /
-    IMPLICIT NONE
-    !/
-    INTERFACE
-      SUBROUTINE TABU_STRESS_CPP ( GRID, TAUT, INC )                   &
-           BIND(C, NAME='tabu_stress_cpp')
-        IMPORT :: C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
-        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
-        REAL(C_FLOAT), INTENT(OUT)            :: TAUT(*)
-        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
-      END SUBROUTINE TABU_STRESS_CPP
-    END INTERFACE
-    !/
-    TYPE(ST4_TAB_GRID)       :: GRID
-    TYPE(ST4_TAB_INCREMENTS) :: INC
-    !
-    ! Table in C++ (former code of this routine)
-    !
-    CALL ST4_TAB_GRID_SET ( GRID )
-    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
-    CALL TABU_STRESS_CPP ( GRID, TAUT, INC )
-    DELU    = INC%DELU
-    DELTAUW = INC%DELTAUW
-    RETURN
-  END SUBROUTINE TABU_STRESS
-  !/ ------------------------------------------------------------------- /
-
-  !>
-  !> @brief Tabulation of the high-frequency wave-supported stress.
-  !>
-  !> @details SEE REFERENCE FOR WAVE STRESS CALCULATION.
-  !>       FOR QUASILINEAR EFFECT SEE PETER A.E.M. JANSSEN,1990.
-  !>     See tech. Memo ECMWF 03 december 2003 by Bidlot & Janssen.
-  !>
-  !>
-  !> @param[in] SIGMAX  Maximum frequency * TPI.
-  !>
-  !> @author F. Ardhuin
-  !> @date   14-Aug-2006
-  !>
-  SUBROUTINE TABU_TAUHF(SIGMAX)
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |            F. Ardhuin             |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update 2006/08/14            |
-    !/                  +-----------------------------------+
-    !/
-    !/    27-Feb-2004 : Origination in WW3                  ( version 2.22.SHOM )
-    !/     the resulting table was checked to be identical to the original f77 result
-    !/    14-Aug-2006 : Modified following Bidlot           ( version 2.22.SHOM )
-    !/    18-Aug-2006 : Ported to version 3.09
-    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
-    !
-    !  1. Purpose :
-    !
-    !     Tabulation of the high-frequency wave-supported stress
-    !
-    !  2. Method :
-    !
-    !       SEE REFERENCE FOR WAVE STRESS CALCULATION.
-    !       FOR QUASILINEAR EFFECT SEE PETER A.E.M. JANSSEN,1990.
-    !     See tech. Memo ECMWF 03 december 2003 by Bidlot & Janssen
-    !
-    !  3. Parameters :
-    !
-    !     Parameter list
-    !     ----------------------------------------------------------------
-    !       SIGMAX   Real  I   maximum frequency * TPI
-    !     ----------------------------------------------------------------
-    !
-    !  4. Subroutines used :
-    !
-    !       TABU_TAUHF_CPP  Computation in C++ (ST4_ww3.cpp).
-    !
-    !  5. Called by :
-    !
-    !       W3SIN3   Wind input Source term routine.
-    !
-    !  6. Error messages :
-    !
-    !  7. Remarks :
-    !
-    !  8. Structure :
-    !
-    !     See source code.
-    !
-    !  9. Switches :
-    !
-    !       None.
-    !
-    ! 10. Source code :
-    !
-    !/ ------------------------------------------------------------------- /
-    IMPLICIT NONE
-    !/
-    INTERFACE
-      SUBROUTINE TABU_TAUHF_CPP ( SIGMAX, GRID, TAUHFT, INC )          &
-           BIND(C, NAME='tabu_tauhf_cpp')
-        IMPORT :: C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
-        REAL(C_FLOAT), VALUE, INTENT(IN)      :: SIGMAX
-        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
-        REAL(C_FLOAT), INTENT(OUT)            :: TAUHFT(*)
-        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
-      END SUBROUTINE TABU_TAUHF_CPP
-    END INTERFACE
-    !/
-    !/ ------------------------------------------------------------------- /
-    !/ Parameter list
-    !/
-    REAL, intent(in) :: SIGMAX  !  maximum frequency
-    !/
-    TYPE(ST4_TAB_GRID)       :: GRID
-    TYPE(ST4_TAB_INCREMENTS) :: INC
-    !
-    ! Table in C++ (former code of this routine)
-    !
-    CALL ST4_TAB_GRID_SET ( GRID )
-    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
-    CALL TABU_TAUHF_CPP ( SIGMAX, GRID, TAUHFT, INC )
-    DELUST  = INC%DELUST
-    DELALP  = INC%DELALP
-    RETURN
-  END SUBROUTINE TABU_TAUHF
-
-  !/ ------------------------------------------------------------------- /
-
-  !>
-  !> @brief Tabulation of the high-frequency wave-supported stress as
-  !>  a function of ustar, alpha (modified Charnock), and tail energy
-  !>  level.
-  !>
-  !> @details SEE REFERENCE FOR WAVE STRESS CALCULATION.
-  !>  FOR QUASILINEAR EFFECT SEE PETER A.E.M. JANSSEN,1990.
-  !>  See tech. Memo ECMWF 03 december 2003 by Bidlot & Janssen
-  !>
-  !> @param[in] SIGMAX  Maximum frequency*TPI.
-  !>
-  !> @author F. Ardhuin
-  !> @date   24-Jan-2013
-  !>
-  SUBROUTINE TABU_TAUHF2(SIGMAX)
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |            F. Ardhuin             |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update 2006/08/14            |
-    !/                  | Last update 2013/01/24            |
-    !/                  +-----------------------------------+
-    !/
-    !/    15-May-2007 : Origination in WW3                  ( version 3.10.SHOM )
-    !/    24-Jan-2013 : Allows to read in table             ( version 4.08 )
-    !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
-    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
-    !
-    !  1. Purpose :
-    !
-    !     Tabulation of the high-frequency wave-supported stress as a function of
-    !     ustar, alpha (modified Charnock), and tail energy level
-    !
-    !  2. Method :
-    !
-    !       SEE REFERENCE FOR WAVE STRESS CALCULATION.
-    !       FOR QUASILINEAR EFFECT SEE PETER A.E.M. JANSSEN,1990.
-    !     See tech. Memo ECMWF 03 december 2003 by Bidlot & Janssen
-    !
-    !  3. Parameters :
-    !
-    !     Parameter list
-    !     ----------------------------------------------------------------
-    !       SIGMAX   Real  I   maximum frequency*TPI
-    !     ----------------------------------------------------------------
-    !
-    !  4. Subroutines used :
-    !
-    !       TABU_TAUHF2_CPP Computation in C++ (ST4_ww3.cpp).
-    !
-    !  5. Called by :
-    !
-    !       W3SIN3   Wind input Source term routine.
-    !
-    !  6. Error messages :
-    !
-    !  7. Remarks :
-    !
-    !     - The tables are computed in C++ (TABU_TAUHF2_CPP, ST4_ww3.cpp)
-    !       since 04-Dec-2026; the check, read and write of the file
-    !       ST4TABUHF2.bin stay here for now.
-    !
-    !  8. Structure :
-    !
-    !     See source code.
-    !
-    !  9. Switches :
-    !
-    !       None.
-    !
-    ! 10. Source code :
-    !
-    !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: KAPPA, GRAV, file_endian
-    USE W3GDATMD, ONLY: AALPHA, BBETA, ZZALP
-    USE W3ODATMD, ONLY: NDSE
-    !
-    IMPLICIT NONE
-    !/
-    INTERFACE
-      SUBROUTINE TABU_TAUHF2_CPP ( SIGMAX, GRID, COMPUTE, TAUHFT,      &
-           TAUHFT2, INC ) BIND(C, NAME='tabu_tauhf2_cpp')
-        IMPORT :: C_INT, C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
-        REAL(C_FLOAT), VALUE, INTENT(IN)      :: SIGMAX
-        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
-        INTEGER(C_INT), VALUE, INTENT(IN)     :: COMPUTE
-        REAL(C_FLOAT), INTENT(INOUT)          :: TAUHFT(*), TAUHFT2(*)
-        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
-      END SUBROUTINE TABU_TAUHF2_CPP
-    END INTERFACE
-    !/
-    !/ ------------------------------------------------------------------- /
-    !/ Parameter list
-    !/
-    REAL, intent(in) :: SIGMAX  !  maximum frequency * TPI
-    !/
-    !/ ------------------------------------------------------------------- /
-    !/ Local parameters
-    !/
-    REAL                    :: INSIGMAX, INAALPHA, INBBETA, INZZALP, INKAPPA, INGRAV
-    INTEGER                 :: INIUSTAR, INIALPHA, INILEVTAIL, IERR
-    CHARACTER(160)          :: FNAMETAB
-    LOGICAL                 :: NOFILE
-    CHARACTER(LEN=10), PARAMETER :: VERGRD = '2018-06-08'
-    CHARACTER(LEN=35), PARAMETER :: IDSTR = 'WAVEWATCH III ST4 TABLE FOR STRESS '
-    CHARACTER(LEN=10)       :: VERTST=' '
-    CHARACTER(LEN=35)       :: IDTST=' '
-    TYPE(ST4_TAB_GRID)       :: GRID
-    TYPE(ST4_TAB_INCREMENTS) :: INC
-    !
-    FNAMETAB='ST4TABUHF2.bin'
-    NOFILE=.TRUE.
-    OPEN (993,FILE=FNAMETAB,form='UNFORMATTED', convert=file_endian,IOSTAT=IERR,STATUS='OLD')
-    IF (IERR.EQ.0) THEN
-      READ(993,IOSTAT=IERR) IDTST, VERTST, INSIGMAX, INAALPHA, INBBETA, INIUSTAR,  &
-           INIALPHA, INILEVTAIL, INZZALP, INKAPPA, INGRAV
-      IF (VERTST.EQ.VERGRD.AND.IDTST.EQ.IDSTR.AND.IERR.EQ.0             &
-           .AND.INSIGMAX.EQ.SIGMAX.AND.INAALPHA.EQ.AALPHA.AND.INBBETA.EQ.BBETA) THEN
-        IF (INIUSTAR.EQ.IUSTAR.AND.INIALPHA.EQ.IALPHA.AND.INILEVTAIL.EQ.ILEVTAIL.AND. &
-             INZZALP.EQ.ZZALP.AND.INGRAV.EQ.GRAV.AND.INKAPPA.EQ.KAPPA) THEN
-          NOFILE=.FALSE.
-        ELSE
-          CLOSE(993)
-        END IF
-      END IF
-    END IF
-    !
-    ! Increments of the tables in C++
-    !
-    CALL ST4_TAB_GRID_SET ( GRID )
-    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
-    CALL TABU_TAUHF2_CPP ( SIGMAX, GRID, 0, TAUHFT, TAUHFT2, INC )
-    DELUST  = INC%DELUST
-    DELALP  = INC%DELALP
-    DELTAIL = INC%DELTAIL
-    DO
-      IF ( NOFILE ) THEN
-        WRITE(NDSE,*) 'Filling 3D look-up table for SIN4. please wait'
-        WRITE(NDSE,*)  IDSTR, VERGRD, SIGMAX, AALPHA, BBETA, IUSTAR, IALPHA,  &
-             ILEVTAIL, ZZALP, KAPPA, GRAV
-        !
-        ! Tables in C++ (former computation of this routine)
-        !
-        CALL TABU_TAUHF2_CPP ( SIGMAX, GRID, 1, TAUHFT, TAUHFT2, INC )
-        OPEN (993,FILE=FNAMETAB,form='UNFORMATTED', convert=file_endian,IOSTAT=IERR,STATUS='UNKNOWN')
-        WRITE(993) IDSTR, VERGRD, SIGMAX, AALPHA, BBETA, IUSTAR, IALPHA, ILEVTAIL, ZZALP, KAPPA, GRAV
-        WRITE(993) TAUHFT(0:IUSTAR,0:IALPHA)
-        WRITE(993) TAUHFT2
-        CLOSE(993)
-      ELSE
-        WRITE(NDSE,*) 'Reading 3D look-up table for SIN4 from file.'
-        READ(993,IOSTAT=IERR ) TAUHFT(0:IUSTAR,0:IALPHA)
-        IF (IERR .GT. 0) THEN
-          NOFILE=.TRUE.
-          CYCLE
-        END IF
-        READ(993,IOSTAT=IERR ) TAUHFT2
-        IF (IERR .GT. 0) THEN
-          NOFILE=.TRUE.
-          CYCLE
-        END IF
-        CLOSE(993)
-      END IF
-      !
-      EXIT
-    END DO
-    !
-    RETURN
-  END SUBROUTINE TABU_TAUHF2
-
   !/ ------------------------------------------------------------------- /
 
   !>
@@ -1153,6 +780,7 @@ CONTAINS
     !/    03-May-2024 : Optional functional form of         ( version 7.15 )
     !/                  Charnock coefficient and surface drag (UK Met Office).
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
+    !/    04-Dec-2026 : Table TAUT of the grid in C++        ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -1178,6 +806,7 @@ CONTAINS
     !  4. Subroutines used :
     !
     !       CALC_USTAR_CPP  Computation in C++ (ST4_ww3.cpp).
+    !       ST4_TABLES_ERROR  Program abort without tables.
     !
     !  5. Called by :
     !
@@ -1188,7 +817,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (CALC_USTAR_CPP, ST4_ww3.cpp) since
-    !       04-Dec-2026, with the table TAUT passed in.
+    !       04-Dec-2026, with the table TAUT of the grid IGRID owned by
+    !       the C++ code (ST4_tables_ww3.cpp).
     !
     !  8. Structure :
     !
@@ -1200,38 +830,32 @@ CONTAINS
     !
     ! 10. Source code :
     !-----------------------------------------------------------------------------!
+    USE W3GDATMD, ONLY: IGRID
+    !
     IMPLICIT NONE
     !/
     INTERFACE
-      SUBROUTINE CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, TAUT, NTAUT,  &
-           USTAR, Z0, CHARN ) BIND(C, NAME='calc_ustar_cpp')
-        IMPORT :: C_INT, C_FLOAT, C_PTR, ST4_SIN_GRID
+      FUNCTION CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, IGRID, USTAR,   &
+           Z0, CHARN ) BIND(C, NAME='calc_ustar_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID
         REAL(C_FLOAT), VALUE, INTENT(IN) :: WINDSPEED, TAUW
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        TYPE(C_PTR), VALUE, INTENT(IN)   :: TAUT
-        INTEGER(C_INT), VALUE, INTENT(IN):: NTAUT
+        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         REAL(C_FLOAT), INTENT(OUT)       :: USTAR, Z0, CHARN
-      END SUBROUTINE CALC_USTAR_CPP
+        INTEGER(C_INT)                   :: CALC_USTAR_CPP
+      END FUNCTION CALC_USTAR_CPP
     END INTERFACE
     !/
     REAL, intent(in) :: WINDSPEED,TAUW
     REAL, intent(out) :: USTAR, Z0, CHARN
     ! local variables
     TYPE(ST4_SIN_GRID)      :: GRID
-    TYPE(C_PTR)             :: PTAUT
-    INTEGER                 :: NTAUT
     !
     ! Friction velocity in C++ (former code of this routine)
     !
     CALL ST4_SIN_GRID_SET ( GRID )
-    PTAUT  = C_NULL_PTR
-    NTAUT  = 0
-    IF ( ALLOCATED(TAUT) ) THEN
-      PTAUT  = C_LOC(TAUT)
-      NTAUT  = SIZE(TAUT)
-    END IF
-    CALL CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, PTAUT, NTAUT, USTAR,  &
-         Z0, CHARN )
+    IF ( CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, IGRID, USTAR, Z0,     &
+         CHARN ) .NE. 0 ) CALL ST4_TABLES_ERROR ( 'CALC_USTAR' )
     !
     RETURN
   END SUBROUTINE CALC_USTAR
@@ -1284,6 +908,7 @@ CONTAINS
     !/    13-Aug-2021 : Consider DAIR a variable           ( version 7.14 )
     !/    01-Mar-2023 : Clean up of SDS4                   ( version 7.xx )
     !/    03-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
+    !/    04-Dec-2026 : Tables of the grid in C++            ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -1318,6 +943,7 @@ CONTAINS
     !
     !       W3SDS4_CPP  Computation in C++ (ST4_ww3.cpp).
     !       EXTCDE      Program abort.
+    !       ST4_TABLES_ERROR  Program abort without tables.
     !
     !  5. Called by :
     !
@@ -1330,8 +956,9 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SDS4_CPP, ST4_ww3.cpp) since 03-Dec-2026,
-    !       with the lookup tables of INSIN4 passed in. The possible bugs
-    !       that are kept are documented in ST4_ww3.cpp.
+    !       with the lookup tables of INSIN4 of the grid IGRID owned by the
+    !       C++ code since 04-Dec-2026 (ST4_tables_ww3.cpp). The possible
+    !       bugs that are kept are documented in ST4_ww3.cpp.
     !
     !  8. Structure :
     !
@@ -1347,9 +974,8 @@ CONTAINS
     USE CONSTANTS, ONLY: GRAV, DWAT, PI
     USE W3GDATMD, ONLY: NSPEC, NTH, NK, SSDSBR, SSDSBT, DDEN,      &
          SSDSC, SIG, SSDSP, ECOS, ESIN, DTH, AAIRGB,       &
-         SSDSDTH, SSDSBM, AAIRCMIN, IKTAB, DCKI,           &
-         SATINDICES, SATWEIGHTS, CUMULW, NKHS, NKD, &
-         NDTAB, QBI, DSIP, SSDSBRF1, XFR
+         SSDSDTH, SSDSBM, AAIRCMIN, NKHS, NKD, NDTAB,      &
+         DSIP, SSDSBRF1, XFR, IGRID
 #ifdef W3_IG1
     USE W3GDATMD, ONLY: IGPARS
 #endif
@@ -1360,20 +986,17 @@ CONTAINS
     !/
     INTERFACE
       FUNCTION W3SDS4_CPP ( A, K, CG, USTAR, USDIR, DEPTH, DAIR,       &
-           DLWMEAN, GRID, SIG, DDEN, DSIP, ECOS, ESIN, SATINDICES,     &
-           SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, SRHS, DDIAG,          &
-           BRLAMBDA, WHITECAP, DIKCUMUL ) BIND(C, NAME='w3sds4_cpp')
+           DLWMEAN, GRID, SIG, DDEN, DSIP, ECOS, ESIN, IGRID, SRHS,    &
+           DDIAG, BRLAMBDA, WHITECAP ) BIND(C, NAME='w3sds4_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SDS_GRID
         REAL(C_FLOAT), INTENT(IN)        :: A(*), K(*), CG(*), SIG(*),  &
-             DDEN(*), DSIP(*), ECOS(*), ESIN(*), SATWEIGHTS(*),        &
-             DCKI(*), QBI(*), CUMULW(*)
-        INTEGER(C_INT), INTENT(IN)       :: SATINDICES(*), IKTAB(*)
+             DDEN(*), DSIP(*), ECOS(*), ESIN(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: USTAR, USDIR, DEPTH, DAIR,  &
              DLWMEAN
         TYPE(ST4_SDS_GRID), INTENT(IN)   :: GRID
+        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         REAL(C_FLOAT), INTENT(INOUT)     :: SRHS(*), DDIAG(*),          &
              BRLAMBDA(*), WHITECAP(*)
-        INTEGER(C_INT), INTENT(OUT)      :: DIKCUMUL
         INTEGER(C_INT)                   :: W3SDS4_CPP
       END FUNCTION W3SDS4_CPP
     END INTERFACE
@@ -1390,7 +1013,7 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IERR, IKCUMUL
+    INTEGER                 :: IERR
     TYPE(ST4_SDS_GRID)      :: GRID
     !/
     !/ ------------------------------------------------------------------- /
@@ -1404,9 +1027,9 @@ CONTAINS
 #ifdef W3_IG1
     GRID%IK1      = NINT(IGPARS(5))+1
 #endif
-    GRID%NSAT     = SIZE(SATINDICES,1)
-    GRID%LDIKTAB  = SIZE(IKTAB,1)
-    GRID%LDCUMULW = SIZE(CUMULW,1)
+    GRID%NSAT     = 2*(NTH/2-1)+1   ! dimensions of the tables in C++
+    GRID%LDIKTAB  = NK
+    GRID%LDCUMULW = NSPEC
     GRID%NDTAB    = NDTAB
     GRID%NKHS     = NKHS
     GRID%NKD      = NKD
@@ -1433,19 +1056,13 @@ CONTAINS
     ! 2.  Dissipation in C++ (sections 0 to 4 of the former code)
     !
     IERR   = W3SDS4_CPP ( A, K, CG, USTAR, USDIR, DEPTH, DAIR, DLWMEAN, &
-         GRID, SIG(1:NK), DDEN, DSIP(1:NK), ECOS, ESIN, SATINDICES,    &
-         SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, SRHS, DDIAG, BRLAMBDA,  &
-         WHITECAP, IKCUMUL )
+         GRID, SIG(1:NK), DDEN, DSIP(1:NK), ECOS, ESIN, IGRID, SRHS,   &
+         DDIAG, BRLAMBDA, WHITECAP )
+    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SDS4' )
     IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
     END IF
-    !
-    ! Possible bug (documented 03-Dec-2026, kept): the module variable
-    ! DIKCUMUL (also set by INSIN4 and stored in the model definition
-    ! file) is set at each call, see ST4_ww3.cpp.
-    !
-    DIKCUMUL = IKCUMUL
     !
     RETURN
     !
@@ -1470,6 +1087,7 @@ CONTAINS
   SUBROUTINE ST4_SIN_GRID_SET ( GRID )
     !/
     !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/    04-Dec-2026 : Increments of the tables in C++      ( version X.XX )
     !/
     USE CONSTANTS, ONLY: GRAV, NU_AIR, KAPPA, TPI, TPIINV, DELAB,     &
          ABMIN, SIZEFWTABLE
@@ -1509,11 +1127,6 @@ CONTAINS
     GRID%SSINTHP      = SSINTHP
     GRID%ZZ0RAT       = ZZ0RAT
     GRID%ZZ0MAX       = ZZ0MAX
-    GRID%DELUST       = DELUST
-    GRID%DELALP       = DELALP
-    GRID%DELTAIL      = DELTAIL
-    GRID%DELTAUW      = DELTAUW
-    GRID%DELU         = DELU
     GRID%TAUWMAX      = TAUWMAX
     GRID%DELAB        = DELAB
     GRID%ABMIN        = ABMIN
@@ -1546,13 +1159,13 @@ CONTAINS
   SUBROUTINE ST4_TAB_GRID_SET ( GRID )
     !/
     !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/    04-Dec-2026 : Dimensions of the tables in C++      ( version X.XX )
     !/
     USE CONSTANTS, ONLY: GRAV, KAPPA, RADE
     USE W3GDATMD, ONLY: NK, NTH, NSPEC, DTH, XFR, SSDSDTH, SSDSCOS,   &
          SSDSC, SSDSBRF1, SSDSBCK, SSDSBINT, SSDSPBK,  &
          SSDSABK, SSDSHCK, NKHS, NKD, NDTAB, AALPHA,   &
-         BBETA, ZZALP, ZZ0MAX, ZZWND, SATINDICES,      &
-         IKTAB, CUMULW
+         BBETA, ZZALP, ZZ0MAX, ZZWND
     !/
     IMPLICIT NONE
     !/
@@ -1561,14 +1174,14 @@ CONTAINS
     GRID%NK       = NK
     GRID%NTH      = NTH
     GRID%NSPEC    = NSPEC
-    GRID%NSAT     = SIZE(SATINDICES,1)
-    GRID%LDIKTAB  = SIZE(IKTAB,1)
+    GRID%NSAT     = 2*(NTH/2-1)+1   ! former dimensions in W3DIMS
+    GRID%LDIKTAB  = NK
     GRID%NDTAB    = NDTAB
     GRID%NKHS     = NKHS
     GRID%NKD      = NKD
     GRID%NKHI     = NKHI
     GRID%FAC_KD2  = FAC_KD2
-    GRID%LDCUMULW = SIZE(CUMULW,1)
+    GRID%LDCUMULW = NSPEC
     GRID%ITAUMAX  = ITAUMAX
     GRID%JUMAX    = JUMAX
     GRID%IUSTAR   = IUSTAR
@@ -1600,6 +1213,35 @@ CONTAINS
     GRID%RADE     = RADE
     !/
   END SUBROUTINE ST4_TAB_GRID_SET
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Program abort if the C++ tables of the present grid are missing
+  !>  or do not match the settings.
+  !>
+  !> @param[in] ROUTINE  Name of the calling routine.
+  !>
+  !> @author H. L. Tolman  @date 04-Dec-2026
+  !>
+  SUBROUTINE ST4_TABLES_ERROR ( ROUTINE )
+    !/
+    !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/
+    USE W3GDATMD, ONLY: IGRID
+    USE W3ODATMD, ONLY: NDSE
+    USE W3SERVMD, ONLY: EXTCDE
+    !/
+    IMPLICIT NONE
+    !/
+    CHARACTER(LEN=*), INTENT(IN) :: ROUTINE
+    !/
+    WRITE (NDSE,1000) ROUTINE, IGRID
+    CALL EXTCDE ( 1 )
+    !
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' :'/                  &
+         '     ST4 TABLES OF GRID',I4,' NOT INITIALIZED (INSIN4)',   &
+         ' OR NOT CONSISTENT'/)
+    !/
+  END SUBROUTINE ST4_TABLES_ERROR
 
 
 END MODULE W3SRC4MD

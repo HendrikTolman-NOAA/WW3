@@ -16,7 +16,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_switches.cmake)
 
 check_switches("${switches}" switch_files)
 
-add_library(ww3_lib STATIC ${ftn_src} ${switch_files} ST1_ww3.cpp LN1_ww3.cpp NL1_ww3.cpp BT1_ww3.cpp DB1_ww3.cpp DB2_ww3.cpp TR1_ww3.cpp BT4_ww3.cpp NL2_ww3.cpp NL3_ww3.cpp ST2_ww3.cpp ST4_ww3.cpp)
+add_library(ww3_lib STATIC ${ftn_src} ${switch_files} ST1_ww3.cpp LN1_ww3.cpp NL1_ww3.cpp BT1_ww3.cpp DB1_ww3.cpp DB2_ww3.cpp TR1_ww3.cpp BT4_ww3.cpp NL2_ww3.cpp NL3_ww3.cpp ST2_ww3.cpp ST4_ww3.cpp ST4_tables_ww3.cpp)
 # Create alias with same name as exported target
 # so that WW3 can be usead with add_subdirectory
 add_library(WW3::WW3 ALIAS ww3_lib)
@@ -134,6 +134,16 @@ if(NETCDF)
   target_compile_definitions(xnl4v5_lib PRIVATE XNL4V5_HAVE_NETCDF)
   if(TARGET NetCDF::NetCDF_C)
     target_link_libraries(xnl4v5_lib PUBLIC NetCDF::NetCDF_C)
+  endif()
+endif()
+
+# Table file of the ST4 source terms in NetCDF-4. Without NetCDF, the tables
+# are computed for each run and not stored.
+if(NETCDF)
+  set_source_files_properties(ST4_tables_ww3.cpp PROPERTIES
+    COMPILE_DEFINITIONS ST4_HAVE_NETCDF)
+  if(TARGET NetCDF::NetCDF_C)
+    target_link_libraries(ww3_lib PUBLIC NetCDF::NetCDF_C)
   endif()
 endif()
 

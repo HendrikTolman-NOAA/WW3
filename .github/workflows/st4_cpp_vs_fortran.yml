@@ -3,17 +3,21 @@ name: st4_cpp_vs_fortran
 # give bit-identical results to the original all-Fortran w3src4md.F90. The
 # conversion of ST4 is done in stages; the stages so far cover W3SDS4, W3SPR4,
 # W3SIN4, CALC_USTAR, INSIN4 and the TABU routines (all computations of
-# w3src4md.F90; the tables are still stored and written by the Fortran code).
+# w3src4md.F90), and the tables, which are owned by the C++ code
+# (ST4_tables_ww3.cpp) and stored in the table file st4tab.ww3.nc instead of
+# the model definition file and ST4TABUHF2.bin.
 #
 # For each regression test using ST4, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (w3src4md.F90 calls the C++ routines)
-#   work_<sw>_ftn  : same code, but with w3src4md.F90 restored to the all-Fortran
-#                    version
+#   work_<sw>_ftn  : same code, but with w3src4md.F90, w3gdatmd.F90 and
+#                    w3iogrmd.F90 restored to the all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
-# The model definition file mod_def.ww3 (with the tables of INSIN4 and the TABU
-# routines) and the table file ST4TABUHF2.bin, which test.comp skips, are
-# compared with cmp. For ww3_ts1, the 1-D source terms of the point output
-# (W3EXPO in ww3_outp) are compared as well.
+# The model definition files differ (the C++ version has no tables). The
+# tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file st4tab.ww3.nc
+# are compared bitwise (cmp) with the tables of the Fortran model definition
+# file, dumped with a small Fortran program linked to the Fortran build. For
+# ww3_ts1, the 1-D source terms of the point output (W3EXPO in ww3_outp) are
+# compared as well.
 #
 # Why -fno-tree-vectorize and -fno-tree-pre for the reference: gfortran
 # vectorizes some array expressions of w3src4md.F90 and uses the vector powf
@@ -30,15 +34,23 @@ on:
   pull_request:
     paths:
       - 'model/src/w3src4md.F90'
+      - 'model/src/w3gdatmd.F90'
+      - 'model/src/w3iogrmd.F90'
       - 'model/src/ST4_ww3.cpp'
       - 'model/src/ST4_ww3.h'
+      - 'model/src/ST4_tables_ww3.cpp'
+      - 'model/src/ST4_tables_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/st4_cpp_vs_fortran.yml'
   push:
     paths:
       - 'model/src/w3src4md.F90'
+      - 'model/src/w3gdatmd.F90'
+      - 'model/src/w3iogrmd.F90'
       - 'model/src/ST4_ww3.cpp'
       - 'model/src/ST4_ww3.h'
+      - 'model/src/ST4_tables_ww3.cpp'
+      - 'model/src/ST4_tables_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/st4_cpp_vs_fortran.yml'
 
@@ -51,7 +63,8 @@ env:
   CC: gcc-14
   FC: gfortran-14
   CXX: g++-14
-  # Last commit with the all-Fortran w3src4md.F90 (parent of the commit that introduced the C++ calls).
+  # Last commit with the all-Fortran w3src4md.F90 (parent of the commit that introduced the C++ calls),
+  # also used for w3gdatmd.F90 and w3iogrmd.F90 (with the tables of ST4).
   FORTRAN_REF: a1ff5d02
 
 jobs:
@@ -115,7 +128,8 @@ jobs:
           # covering the three breaking options of W3SDS4 (default, T500,
           # T700), the cumulative effect, the tail stress of W3SIN4 from the
           # tables TAUHFT2 (default) and TAUHFT (T707) and integrated (CAP,
-          # T713), the Charnock coefficient of CAPCHNK (CAP) and the field
+          # T713, no table file), the Charnock coefficient of CAPCHNK (CAP),
+          # DCKI and QBI in the table file (T500) and the field
           # outputs. ST4_STAB3 and ST4_FLX5 are ww3_ts1 with the STAB3 switch
           # and with FLX5 instead of FLX0, NML1 ww3_ts1 with Z0MAX = 0.002,
           # SDSDTH = 180 and SDSCUM = 0.4 (TABU_STRESS and TABU_TAUHF with
@@ -166,7 +180,9 @@ jobs:
         run: |
           cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
           cd ${GITHUB_WORKSPACE}/ww3_ftn
-          git show ${FORTRAN_REF}:model/src/w3src4md.F90 > model/src/w3src4md.F90
+          for f in w3src4md.F90 w3gdatmd.F90 w3iogrmd.F90; do
+            git show ${FORTRAN_REF}:model/src/$f > model/src/$f
+          done
           if grep -q "_CPP" model/src/w3src4md.F90; then
             echo "Reference w3src4md.F90 still calls C++ routines"; exit 1
           fi
@@ -249,17 +265,115 @@ jobs:
           if [ "$ndiff" -ne 0 ]; then
             echo "C++ and Fortran ST4 results differ"; exit 1
           fi
-          # Tables: model definition file and table file of TABU_TAUHF2
-          # (skipped by test.comp)
-          for f in mod_def.ww3 ST4TABUHF2.bin; do
-            if [ -f $tst/work_${sw}_ftn/$f ]; then
-              if cmp -s $tst/work_${sw}/$f $tst/work_${sw}_ftn/$f; then
-                echo "$f is identical"
-              else
-                echo "$f is different" | tee -a $GITHUB_STEP_SUMMARY; exit 1
-              fi
+
+      - name: compare-tables
+        run: |
+          # Tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file of
+          # the C++ run against the tables of the model definition file of the
+          # Fortran run (dumped with the Fortran build). The table file has
+          # only the tables used by the settings; the other tables must not be
+          # used by the Fortran run either (not allocated, or zero for DCKI
+          # and QBI). The raw dumps are in Fortran order in both cases.
+          source ${GITHUB_WORKSPACE}/spack/share/spack/setup-env.sh
+          spack env activate ww3-gnu
+          export LD_LIBRARY_PATH="/home/runner/work/WW3/WW3/spack/var/spack/environments/ww3-gnu/.spack-env/view/:$LD_LIBRARY_PATH"
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          d=${GITHUB_WORKSPACE}/tables_${sw}
+          mkdir -p $d
+          cd $d
+          cat > dump_ref.f90 << 'F90EOF'
+          program dump_ref
+            ! ST4 tables of the all-Fortran code, from mod_def.ww3
+            use w3gdatmd
+            use w3odatmd, only: w3nout, w3seto
+            use w3adatmd, only: w3naux, w3seta
+            use w3wdatmd, only: w3ndat, w3setw
+            use w3iogrmd, only: w3iogr
+            use w3src4md, only: taut, tauhft, tauhft2
+            implicit none
+            call w3nmod(1,6,6); call w3setg(1,6,6)
+            call w3ndat(6,6); call w3setw(1,6,6)
+            call w3naux(6,6); call w3seta(1,6,6)
+            call w3nout(6,6); call w3seto(1,6,6)
+            call w3iogr('READ', 20)
+            open(31, file='taut.ref', access='stream', status='replace')
+            if (allocated(taut)) write(31) taut
+            close(31)
+            open(31, file='tauhft.ref', access='stream', status='replace')
+            if (allocated(tauhft)) write(31) tauhft
+            close(31)
+            open(31, file='tauhft2.ref', access='stream', status='replace')
+            if (allocated(tauhft2)) write(31) tauhft2
+            close(31)
+            open(31, file='dcki.ref', access='stream', status='replace')
+            write(31) dcki
+            close(31)
+            open(31, file='qbi.ref', access='stream', status='replace')
+            write(31) qbi
+            close(31)
+            open(31, file='breaking.ref', status='replace')
+            write(31,*) merge(1, 0, ssdsbck .gt. 0.)
+            close(31)
+          end program dump_ref
+          F90EOF
+          cat > dump_cpp.c << 'CEOF'
+          /* Variables of the table file as raw floats (empty file if absent) */
+          #include <netcdf.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          int main(int argc, char **argv) {
+            int nc, v, nd, dims[NC_MAX_VAR_DIMS];
+            if (nc_open(argv[1], NC_NOWRITE, &nc) != NC_NOERR) return 1;
+            for (int a = 2; a < argc; ++a) {
+              char out[256];
+              snprintf(out, sizeof out, "%s.cpp", argv[a]);
+              FILE *f = fopen(out, "wb");
+              if (nc_inq_varid(nc, argv[a], &v) == NC_NOERR) {
+                size_t n = 1, l;
+                nc_inq_varndims(nc, v, &nd);
+                nc_inq_vardimid(nc, v, dims);
+                for (int i = 0; i < nd; ++i) { nc_inq_dimlen(nc, dims[i], &l); n *= l; }
+                float *x = malloc(n * sizeof *x);
+                if (nc_get_var_float(nc, v, x) != NC_NOERR) return 1;
+                fwrite(x, sizeof *x, n, f);
+                free(x);
+              }
+              fclose(f);
+            }
+            return nc_close(nc);
+          }
+          CEOF
+          b=${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}_ftn/build
+          mpif90 -I$b/model/src/mod dump_ref.f90 $b/lib/libww3.a $b/lib/libxnl4v5.a \
+            $(nf-config --flibs) $(nc-config --libs) -lstdc++ -o dump_ref
+          mpicc $(nc-config --cflags) dump_cpp.c $(nc-config --libs) -o dump_cpp
+          cp ${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}_ftn/mod_def.ww3 .
+          ./dump_ref
+          file=${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}/st4tab.ww3.nc
+          ndiff=0
+          if [ -f $file ]; then
+            ./dump_cpp $file taut tauhft tauhft2 dcki qbi
+          else
+            echo "No table file (no tables used)"
+            for v in taut tauhft tauhft2 dcki qbi; do : > $v.cpp; done
+          fi
+          for v in taut tauhft tauhft2 dcki qbi; do
+            if [ -s $v.cpp ]; then
+              if cmp -s $v.ref $v.cpp; then echo "$v is identical"; else echo "$v is different"; ndiff=$((ndiff+1)); fi
+            elif [ $v = dcki -o $v = qbi ]; then
+              # DCKI and QBI are only stored for SSDSBCK > 0 (zero otherwise)
+              if [ "$(cat breaking.ref | tr -d ' ')" = "0" ]; then echo "$v not stored (SSDSBCK = 0)"; else echo "$v missing"; ndiff=$((ndiff+1)); fi
+            elif [ -s $v.ref ]; then
+              echo "$v missing"; ndiff=$((ndiff+1))
+            else
+              echo "$v not used"
             fi
           done
+          echo "### $tst $sw tables: $ndiff different or missing" >> $GITHUB_STEP_SUMMARY
+          if [ "$ndiff" -ne 0 ]; then
+            echo "C++ and Fortran ST4 tables differ"; exit 1
+          fi
 
       - name: compare-point-output-source-terms
         if: ${{ matrix.outp }}
@@ -294,11 +408,13 @@ jobs:
             mkdir -p $r/$w/outp_src
             cd $r/$w/outp_src
             cp ../mod_def.ww3 ../out_pnt.ww3 .
+            # Table file of the C++ run (none for the Fortran run)
+            if [ -f ../st4tab.ww3.nc ]; then cp ../st4tab.ww3.nc .; fi
             for t in 2; do
               cp $r/outp_src$t.inp ww3_outp.inp
               ../exe/ww3_outp > ww3_outp_src$t.out
             done
-            rm mod_def.ww3 out_pnt.ww3 ww3_outp.inp
+            rm -f mod_def.ww3 out_pnt.ww3 ww3_outp.inp st4tab.ww3.nc
           done
           cd $r
           ndiff=0

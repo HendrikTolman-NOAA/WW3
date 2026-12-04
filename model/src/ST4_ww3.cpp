@@ -11,7 +11,10 @@
  * TABU_TAUHF and TABU_TAUHF2 with the dispersion relation WAVNU2 of
  * w3dispmd.F90 (third stage) of w3src4md.F90 (declarations in ST4_ww3.h). The
  * possible bugs that are kept are also marked with a "Possible bug" comment at
- * the corresponding lines below and in w3src4md.F90.
+ * the corresponding lines below and in w3src4md.F90. Since the fourth stage,
+ * the tables are owned by the C++ code, one set for each grid, with a table
+ * file (ST4_tables_ww3.cpp); the C interfaces below take the grid number
+ * IGRID and use the tables of that grid.
  *
  * Method of the wind input (W3SIN4): the input of Janssen (1991) as in WAM
  * (ECWAM), with the growth parameter beta of the critical height of the
@@ -78,9 +81,11 @@
  * density form.
  *
  * Changes from the Fortran code of W3SPR4, W3SIN4 and CALC_USTAR:
- * - The tables TAUT, TAUHFT and TAUHFT2 of w3src4md.F90 and FWTABLE of
- *   CONSTANTS are passed in (TAUT, TAUHFT and TAUHFT2 as null pointers if
- *   not allocated); they move to the C++ code in a later stage.
+ * - The tables TAUT, TAUHFT and TAUHFT2 and their increments are those of
+ *   the grid IGRID (ST4_tables_ww3.cpp, empty if not used); FWTABLE of
+ *   CONSTANTS is passed in. The C interfaces return 2 and the Fortran code
+ *   stops the program if the tables of the grid are missing or do not match
+ *   the settings (SINTAILPAR(1), TTAUWSHELTER and the table dimensions).
  * - The STAB3 switch is passed in as a setting. With FLX5, section 5 of
  *   W3SPR4 (W3FLX5) is done by the Fortran code.
  * - The logical array LLWS is passed as an integer array (0 or 1).
@@ -94,10 +99,12 @@
  *   stops the program.
  *
  * Changes from the Fortran code of INSIN4 and the TABU routines:
- * - The tables are still allocated, stored and written to the model
- *   definition file by the Fortran code; the check, read and write of the
- *   file ST4TABUHF2.bin of TABU_TAUHF2 also stay in the Fortran code. They
- *   move to the C++ code, with a separate table file, in a later stage.
+ * - The tables are allocated and stored by the C++ code, and the expensive
+ *   tables are stored in a table file that replaces the tables in the model
+ *   definition file and the file ST4TABUHF2.bin of TABU_TAUHF2
+ *   (ST4_tables_ww3.cpp, build_grid_tables). compute_insin4 computes DCKI
+ *   and QBI only if they are not read from the table file, and
+ *   compute_tab_increments gives the increments for tables that are read.
  * - WAVNU2 of W3DISPMD is translated as a local function (only the
  *   arguments of INSIN4: EPS = 1e-7, NMAX = 15); the group velocity and the
  *   convergence flag are not computed, as INSIN4 does not use them. The work
@@ -109,15 +116,16 @@
  *
  * Changes from the Fortran code of W3SDS4:
  * - The lookup tables of INSIN4 (SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
- *   CUMULW) are passed in from the Fortran data structure of the grid; they
- *   move to the C++ code in a later stage.
+ *   CUMULW) are those of the grid IGRID (ST4_tables_ww3.cpp); the C
+ *   interface returns 2 if they are missing or have other dimensions.
  * - The settings of the IG1 switch (first frequency IK1) and the output
  *   flags FLOGRD(5,7) and FLOGRD(5,8) are passed in; the S and T switch code
  *   is removed, as for the other converted source terms.
  * - The variable GAM of breaking option 2, which is computed but not used,
  *   is not computed.
- * - DIKCUMUL is returned to the Fortran code, which stores it in the module
- *   variable as before (see the possible bugs).
+ * - DIKCUMUL is no longer returned to the Fortran code: the module variable
+ *   that stored it is removed (since the fourth stage, see
+ *   ST4_tables_ww3.cpp).
  * - Arrays that are not set by the Fortran code are left unchanged:
  *   BRLAMBDA for a breaking option other than 1 to 3, and WHITECAP if no
  *   whitecap output is requested (INTENT(OUT) arrays that the Fortran code
@@ -144,10 +152,6 @@
  *   NKL the number of windows with IKSUP <= NK; this assumes that IKSUP
  *   increases with IKL. If not, the Fortran code addresses S1, S2 and NTIMES
  *   beyond NK; the C++ code limits these updates to NK.
- * - Possible bug: W3SDS4 sets the module variable DIKCUMUL (also set by
- *   INSIN4 and stored in the model definition file) at each call. The value
- *   is the same, but this is a write to shared data in the per-point
- *   computation (also in OpenMP loops).
  * - Breaking option 3 uses all frequencies, also with the IG1 switch (IK1 >
  *   1), as the whitecap coverage of option 1 and 2 from frequency 1.
  * - W3SIN4 limits the sheltered friction velocity of the resolved spectrum
@@ -165,8 +169,8 @@
  *   its test 28 C_m u_* cos > 1 uses USTAR instead of the realization.
  * - Possible bug: the Fortran code comments that the factor
  *   ABS(TTAUWSHELTER) was forgotten in the table TAUHFT2 (TABU_TAUHF2), while
- *   the integration of the tail uses SINTAILPAR(2) as this factor. This
- *   concerns the table, which is converted in a later stage.
+ *   the integration of the tail uses SINTAILPAR(2) as this factor (kept in
+ *   compute_tabu_tauhf2).
  * - CALC_USTAR limits the stress to TAUWMAX only with the table (the limit
  *   of the iterations is commented "This max is for comparison ... to be
  *   removed later"), and uses a fixed number of 10 Newton iterations without
@@ -184,14 +188,6 @@
  *   TAUHFT of TABU_TAUHF with a table computed with the Charnock coefficient
  *   AALPHA + alpha instead of AALPHA (1 + alpha / AALPHA) (the same value up
  *   to rounding) and without the limit ZZ0MAX of the roughness.
- * - Possible bug: TABU_TAUHF2 (Fortran) accepts a truncated file
- *   ST4TABUHF2.bin (end of file, IOSTAT < 0, is not tested), and does not
- *   close unit 993 if the version, SIGMAX, AALPHA or BBETA of the file differ.
- * - Possible bug: INSIN4 (Fortran) allocates DCKI and QBI again for SSDSBCK
- *   > 0; these are pointer aliases of MPARS(IGRID)%SRCPS, which the
- *   allocation detaches from the data structure of the grid (the memory of
- *   the grid holds the values read from the model definition file, which
- *   are used after the next W3SETG).
  * - Possible bug: the weights CUMULW use ECOS(1 + ABS(ITH2 - ITH)), which is
  *   the cosine of the angle between the directions only if TH(1) = 0.
  * - Possible bug: the weights SATWEIGHTS are COS(Delta theta)**SSDSCOS; for
@@ -201,9 +197,11 @@
  * - The table TAUT (used by CALC_USTAR for SINTAILPAR(1) > 0.5) does not
  *   include the Charnock coefficient of CAPCHNK, the viscous roughness
  *   SINTAILPAR(5) and the limit XMIN of the iterations of CALC_USTAR.
- * - When the model definition file is read, W3IOGR reads the tables of
- *   INSIN4 and then calls INSIN4, which computes SATINDICES, SATWEIGHTS,
- *   IKTAB, DCKI, QBI and CUMULW again (for SINTAILPAR(1) > 0.5).
+ * - The possible bugs of the storage of the tables in the Fortran code (the
+ *   tables shared by all grids, the file ST4TABUHF2.bin, the allocation of
+ *   DCKI and QBI in INSIN4, DIKCUMUL stored by W3SDS4, and the tables read
+ *   from the model definition file and computed again) no longer apply
+ *   since the fourth stage; they are documented in ST4_tables_ww3.cpp.
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. Real powers (x**y) are evaluated with std::pow in single
@@ -282,6 +280,7 @@
 
 // Local
 #include "ST4_ww3.h"
+#include "ST4_tables_ww3.h"
 
 // System
 #include <algorithm>
@@ -1082,14 +1081,15 @@ float tail_stress_table(const float ust, const float z0, const float levtail0,
   const auto nu = static_cast<std::size_t>(grid.iustar) + 1;
   const auto na = static_cast<std::size_t>(grid.ialpha) + 1;
   // finds the values in the tabulated stress TAUHFT
-  const float xi = ust / grid.delust;
+  const float xi = ust / tables.inc.delust;
   const int ind = std::max(1, std::min(grid.iustar - 1, static_cast<int>(xi)));
   const float deli1 =
       std::max(0.F, std::min(1.F, xi - static_cast<float>(ind)));
   const float deli2 = 1.F - deli1;
   const float ustm = std::max(0.00001F, ust);
-  const float xj = std::max(
-      0.F, ((grid.grav * z0 / (ustm * ustm)) - grid.aalpha) / grid.delalp);
+  const float xj =
+      std::max(0.F, ((grid.grav * z0 / (ustm * ustm)) - grid.aalpha) /
+                        tables.inc.delalp);
   const int j = std::max(1, std::min(grid.ialpha - 1, static_cast<int>(xj)));
   const float delj1 = std::max(0.F, std::min(1.F, xj - static_cast<float>(j)));
   const float delj2 = 1.F - delj1;
@@ -1097,7 +1097,7 @@ float tail_stress_table(const float ust, const float z0, const float levtail0,
   const auto la = static_cast<std::size_t>(j);
   float tau1 = 0.0F;
   if (grid.ttauwshelter > 0) {
-    const float xk = levtail0 / grid.deltail;
+    const float xk = levtail0 / tables.inc.deltail;
     const int i = std::min(grid.ilevtail - 1, static_cast<int>(xk));
     const float delk1 = std::min(1.F, xk - static_cast<float>(i));
     const float delk2 = 1.F - delk1;
@@ -1341,7 +1341,8 @@ StressSums resolved_input(const SinContext &c, const float ust,
  * @param windspeed Wind speed at ZZWND (WINDSPEED).
  * @param tauw Wave-supported stress (TAUW).
  * @param grid Settings and constants.
- * @param taut Table TAUT (used if SINTAILPAR(1) > 0.5).
+ * @param tables Table TAUT and its increments (used if SINTAILPAR(1) > 0.5;
+ * the other tables are not used).
  * @return The friction velocity, roughness length and Charnock coefficient.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
@@ -1352,24 +1353,24 @@ StressSums resolved_input(const SinContext &c, const float ust,
  */
 St4Ustar compute_calc_ustar(const float windspeed, const float tauw,
                             const St4SinGrid &grid,
-                            const std::span<const float> taut) noexcept {
+                            const St4SinTables &tables) noexcept {
   const auto &cap = grid.capchnk;
   float chath = grid.aalpha;
   St4Ustar r{.ustar = 0.0F, .z0 = 0.0F, .charn = 0.0F};
   if (grid.sintailpar[0] > 0.5) {
     const float tauw_local = std::max(0.F, std::min(grid.tauwmax, tauw));
-    const float xi = std::sqrt(tauw_local) / grid.deltauw;
+    const float xi = std::sqrt(tauw_local) / tables.inc.deltauw;
     const int ind = std::min(grid.itaumax - 1, static_cast<int>(xi));
     const float deli1 = std::min(1.F, xi - static_cast<float>(ind));
     const float deli2 = 1.F - deli1;
-    const float xj = windspeed / grid.delu;
+    const float xj = windspeed / tables.inc.delu;
     const int j = std::min(grid.jumax - 1, static_cast<int>(xj));
     const float delj1 = std::min(1.F, xj - static_cast<float>(j));
     const float delj2 = 1.F - delj1;
     const auto ni = static_cast<std::size_t>(grid.itaumax) + 1;
     const auto t = [&](const int i, const int jj) {
-      return taut[static_cast<std::size_t>(i) +
-                  (ni * static_cast<std::size_t>(jj))];
+      return tables.taut[static_cast<std::size_t>(i) +
+                         (ni * static_cast<std::size_t>(jj))];
     };
     r.ustar = (((t(ind, j) * deli2) + (t(ind + 1, j) * deli1)) * delj2) +
               (((t(ind, j + 1) * deli2) + (t(ind + 1, j + 1) * deli1)) * delj1);
@@ -1448,7 +1449,8 @@ St4Ustar compute_calc_ustar(const float windspeed, const float tauw,
  * @param wind Wind, wave-supported stress and friction velocity.
  * @param grid Settings and constants.
  * @param bins Frequencies and directions.
- * @param taut Table TAUT (used if SINTAILPAR(1) > 0.5).
+ * @param tables Table TAUT and its increments (used if SINTAILPAR(1) > 0.5;
+ * the other tables are not used).
  * @param[in,out] mean Results; cd, z0 and charn are not changed with FLX5.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
@@ -1462,7 +1464,7 @@ void compute_w3spr4(const std::span<const float> action_density,
                     const std::span<const float> wavenumber,
                     const std::span<const int> llws, const St4Wind &wind,
                     const St4SinGrid &grid, const St4SinBins &bins,
-                    const std::span<const float> taut,
+                    const St4SinTables &tables,
                     St4MeanParameters &mean) noexcept {
   const auto nk = static_cast<std::size_t>(grid.nk);
   const auto nth = static_cast<std::size_t>(grid.nth);
@@ -1551,7 +1553,7 @@ void compute_w3spr4(const std::span<const float> action_density,
   if (grid.flx5 == 0) {
     const float tauw =
         std::sqrt((wind.tauwx * wind.tauwx) + (wind.tauwy * wind.tauwy));
-    const St4Ustar u = compute_calc_ustar(wind.u, tauw, grid, taut);
+    const St4Ustar u = compute_calc_ustar(wind.u, tauw, grid, tables);
     mean.ustar = u.ustar;
     mean.z0 = u.z0;
     mean.charn = u.charn;
@@ -2100,8 +2102,8 @@ void compute_tabu_tauhf(const float sigmax, const St4TabGrid &grid,
 /**
  * @brief Tables of the high-frequency wave-supported stress TAUHFT(u*,
  * alpha) and TAUHFT2(u*, alpha, tail level) (TABU_TAUHF2).
- * @details Translation of the computations of TABU_TAUHF2 (the check, read
- * and write of the file ST4TABUHF2.bin stay in the Fortran code): as
+ * @details Translation of the computations of TABU_TAUHF2 (the file
+ * ST4TABUHF2.bin is replaced by the table file of ST4_tables_ww3.cpp): as
  * TABU_TAUHF, but with the Charnock coefficient AALPHA + alpha and without
  * the limit ZZ0MAX, and in addition TAUHFT2 with the friction velocity
  * reduced along the tail by the stress supported by the tail for the tail
@@ -2188,17 +2190,19 @@ void compute_tabu_tauhf2(const float sigmax, const St4TabGrid &grid,
 // --- compute_insin4 ---------------------------------------------------------
 /**
  * @brief Tables of the dissipation of ST4 (sections 2 and 3 of INSIN4).
- * @details Translation of sections 2 and 3 of INSIN4 (the allocations and the
- * TABU routines of section 1 stay in the Fortran code): (2.a) the indices and
- * weights for the integration of the saturation over the directions, (2.b)
- * for SSDSBCK > 0 the upper indices of the frequency windows IKTAB for the
- * depths 1 to NDTAB m and the tabulated dissipation DCKI and breaking
- * probability QBI of Filipot and Ardhuin (2012) (otherwise IKTAB = 1 and DCKI
- * = QBI = 0), and (3) for SSDSC(3) < 0 the weights of the cumulative effect
- * CUMULW (otherwise 0).
+ * @details Translation of sections 2 and 3 of INSIN4 (the TABU routines of
+ * section 1 are called by build_grid_tables, ST4_tables_ww3.cpp): (2.a) the
+ * indices and weights for the integration of the saturation over the
+ * directions, (2.b) for SSDSBCK > 0 the upper indices of the frequency windows
+ * IKTAB for the depths 1 to NDTAB m and, if requested, the tabulated
+ * dissipation DCKI and breaking probability QBI of Filipot and Ardhuin (2012)
+ * (otherwise IKTAB = 1 and DCKI = QBI = 0), and (3) for SSDSC(3) < 0 the
+ * weights of the cumulative effect CUMULW (otherwise 0).
  * @param grid Settings and constants.
  * @param bins Frequencies and directions.
  * @param[out] tables Tables to fill.
+ * @param breaking False if DCKI and QBI are not computed for SSDSBCK > 0
+ * (read from the table file by the caller).
  * @return DIKCUMUL, the difference in frequency bands of the cumulative
  * effect (0 if SSDSC(3) >= 0).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
@@ -2209,14 +2213,16 @@ void compute_tabu_tauhf2(const float sigmax, const St4TabGrid &grid,
  * @date Last update: 2026-12-04
  */
 int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
-                   const St4InitTables &tables) {
+                   const St4InitTables &tables, const bool breaking) {
   // 2.a Indices and weights for the saturation
   saturation_indices(grid, bins, tables);
   // 2.b Precomputes QBI and DCKI (TEST 500)
   if (grid.ssdsbck > 0) {
     std::ranges::fill(tables.iktab, 0);
     window_indices(grid, bins, tables.iktab);
-    breaking_tables(grid, tables.dcki, tables.qbi);
+    if (breaking) {
+      breaking_tables(grid, tables.dcki, tables.qbi);
+    }
   } else {
     std::ranges::fill(tables.iktab, 1);
     std::ranges::fill(tables.dcki, 0.0F);
@@ -2234,6 +2240,35 @@ int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
   return dikcumul;
 }
 
+// --- compute_tab_increments -------------------------------------------------
+/**
+ * @brief Increments of the stress tables TAUT, TAUHFT and TAUHFT2.
+ * @details The increments as set by TABU_STRESS (DELU, DELTAUW), TABU_TAUHF
+ * (DELUST, DELALP) and TABU_TAUHF2 (DELTAIL), with the same expressions as
+ * compute_tabu_stress, compute_tabu_tauhf and compute_tabu_tauhf2. Used when
+ * the tables are read from the table file.
+ * @param grid Settings and constants.
+ * @return The increments.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 TABU_STRESS, TABU_TAUHF and
+ * TABU_TAUHF2 (w3src4md.F90) by F. Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+St4TabIncrements compute_tab_increments(const St4TabGrid &grid) noexcept {
+  const float alpham = kAlphaFactor * grid.aalpha;
+  return St4TabIncrements{
+      .delu = grid.umax / static_cast<float>(grid.jumax),
+      .deltauw = grid.tauwmax / static_cast<float>(grid.itaumax),
+      .delust = kUstarMax / static_cast<float>(grid.iustar),
+      .delalp = alpham / static_cast<float>(grid.ialpha),
+      // Possible bug (kept): ALPHAM instead of LEVTAILM (see the file
+      // description)
+      .deltail = alpham / static_cast<float>(grid.ilevtail),
+  };
+}
+
 } // namespace ww4_st4
 
 // Layout of the structures shared with the BIND(C) types of w3src4md.F90
@@ -2246,11 +2281,90 @@ static_assert(sizeof(St4TabIncrements) == 5 * sizeof(float));
 static_assert(std::is_standard_layout_v<St4MeanParameters>);
 static_assert(std::is_standard_layout_v<St4Stress>);
 static_assert(sizeof(St4SinGrid) ==
-              (11 * sizeof(int)) + ((29 + 7 + 5 + 10) * sizeof(float)));
+              (11 * sizeof(int)) + ((24 + 7 + 5 + 10) * sizeof(float)));
 static_assert(sizeof(St4MeanParameters) == 12 * sizeof(float));
 static_assert(sizeof(St4Stress) == 4 * sizeof(float));
 static_assert(sizeof(St4SdsGrid) ==
               (13 * sizeof(int)) + ((14 + 21 + 5) * sizeof(float)));
+
+namespace {
+
+/// Return code of the C interfaces for missing or inconsistent tables.
+constexpr int kNoTables = 2;
+
+// --- sds_tables -------------------------------------------------------------
+/**
+ * @brief The tables of the dissipation of a grid, if they have the
+ * dimensions of the settings.
+ * @param igrid Grid number.
+ * @param grid Dimensions of the dissipation.
+ * @param[out] tables The tables.
+ * @return True if found and consistent.
+ */
+bool sds_tables(const int igrid, const St4SdsGrid &grid,
+                ww4_st4::St4SdsTables &tables) noexcept {
+  const ww4_st4::St4GridTables *const t = ww4_st4::find_grid_tables(igrid);
+  if (t == nullptr) {
+    return false;
+  }
+  const St4TabGrid &g = t->settings.grid;
+  if (g.nk != grid.nk || g.nth != grid.nth || g.nspec != grid.nspec ||
+      g.nsat != grid.nsat || g.ldiktab != grid.ldiktab ||
+      g.ldcumulw != grid.ldcumulw || g.ndtab != grid.ndtab ||
+      g.nkhs != grid.nkhs || g.nkd != grid.nkd) {
+    return false;
+  }
+  tables = ww4_st4::St4SdsTables{
+      .satindices = t->satindices,
+      .satweights = t->satweights,
+      .iktab = t->iktab,
+      .dcki = t->dcki,
+      .qbi = t->qbi,
+      .cumulw = t->cumulw,
+  };
+  return true;
+}
+
+// --- sin_tables -------------------------------------------------------------
+/**
+ * @brief The tables of the wind input and the friction velocity of a grid,
+ * if they match the settings.
+ * @details The tables must be present as used by the settings (TAUT and
+ * TAUHFT for SINTAILPAR(1) > 0.5, TAUHFT2 also for TTAUWSHELTER > 0) and
+ * have their dimensions.
+ * @param igrid Grid number.
+ * @param grid Settings of the wind input.
+ * @param fwtable Friction factor table (or empty).
+ * @param[out] tables The tables.
+ * @return True if found and consistent.
+ */
+bool sin_tables(const int igrid, const St4SinGrid &grid,
+                const std::span<const float> fwtable,
+                ww4_st4::St4SinTables &tables) noexcept {
+  const ww4_st4::St4GridTables *const t = ww4_st4::find_grid_tables(igrid);
+  if (t == nullptr) {
+    return false;
+  }
+  const St4TabGrid &g = t->settings.grid;
+  const bool stress = grid.sintailpar[0] > 0.5;
+  const bool shelter = stress && grid.ttauwshelter > 0;
+  if (t->settings.stress != stress || t->settings.shelter != shelter ||
+      g.iustar != grid.iustar || g.ialpha != grid.ialpha ||
+      g.ilevtail != grid.ilevtail || g.itaumax != grid.itaumax ||
+      g.jumax != grid.jumax) {
+    return false;
+  }
+  tables = ww4_st4::St4SinTables{
+      .taut = t->taut,
+      .tauhft = t->tauhft,
+      .tauhft2 = t->tauhft2,
+      .fwtable = fwtable,
+      .inc = t->inc,
+  };
+  return true;
+}
+
+} // namespace
 
 // --- C-compatible ABI interfaces for Fortran interoperability ---------------
 extern "C" {
@@ -2259,8 +2373,8 @@ extern "C" {
 /**
  * @brief Fortran interface to ww4_st4::compute_w3sds4.
  * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * ww4_st4::compute_w3sds4. Bound in w3src4md.F90 as
- * BIND(C, name="w3sds4_cpp").
+ * ww4_st4::compute_w3sds4 with the tables of the grid IGRID
+ * (ST4_tables_ww3.h). Bound in w3src4md.F90 as BIND(C, name="w3sds4_cpp").
  * @param A Action density (NSPEC).
  * @param K Wavenumbers (NK).
  * @param CG Group velocities (NK).
@@ -2275,23 +2389,17 @@ extern "C" {
  * @param DSIP Frequency bandwidths DSIP(1:NK).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
- * @param SATINDICES Indices of the saturation (NSAT,NTH).
- * @param SATWEIGHTS Weights of the saturation (NSAT,NTH).
- * @param IKTAB Upper indices of the windows (LDIKTAB,NDTAB).
- * @param DCKI Tabulated dissipation (NKHS,NKD).
- * @param QBI Tabulated breaking probability (NKHS,NKD).
- * @param CUMULW Weights of the cumulative effect (LDCUMULW,NSPEC).
+ * @param IGRID Grid number of the tables.
  * @param[out] SRHS Source term (NSPEC).
  * @param[out] DDIAG Diagonal term (NSPEC).
  * @param[out] BRLAMBDA Breaking crest length (NSPEC).
  * @param[out] WHITECAP Whitecap parameters (4).
- * @param[out] DIKCUMUL Difference in frequency bands of the cumulative
- * effect.
- * @return 0 on success, 1 if the work arrays could not be allocated.
+ * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
+ * the tables of the grid are missing or have other dimensions.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-04
  */
 int w3sds4_cpp(const float *const A, const float *const K,
                const float *const CG, const float USTAR, const float USDIR,
@@ -2299,21 +2407,15 @@ int w3sds4_cpp(const float *const A, const float *const K,
                const St4SdsGrid *const GRID, const float *const SIG,
                const float *const DDEN, const float *const DSIP,
                const float *const ECOS, const float *const ESIN,
-               const int *const SATINDICES, const float *const SATWEIGHTS,
-               const int *const IKTAB, const float *const DCKI,
-               const float *const QBI, const float *const CUMULW,
-               float *const SRHS, float *const DDIAG, float *const BRLAMBDA,
-               float *const WHITECAP, int *const DIKCUMUL) noexcept {
+               const int IGRID, float *const SRHS, float *const DDIAG,
+               float *const BRLAMBDA, float *const WHITECAP) noexcept {
   const St4SdsGrid &grid = *GRID;
+  ww4_st4::St4SdsTables tables;
+  if (!sds_tables(IGRID, grid, tables)) {
+    return kNoTables;
+  }
   const auto nk = static_cast<std::size_t>(grid.nk);
-  const auto nth = static_cast<std::size_t>(grid.nth);
   const auto nspec = static_cast<std::size_t>(grid.nspec);
-  const std::size_t nsat = static_cast<std::size_t>(grid.nsat) * nth;
-  const std::size_t niktab = static_cast<std::size_t>(grid.ldiktab) *
-                             static_cast<std::size_t>(grid.ndtab);
-  const std::size_t ndcki =
-      static_cast<std::size_t>(grid.nkhs) * static_cast<std::size_t>(grid.nkd);
-  const std::size_t ncumulw = static_cast<std::size_t>(grid.ldcumulw) * nspec;
   constexpr std::size_t kWhitecapSize = 4;
   const ww4_st4::St4SdsInput input{
       .ustar = USTAR,
@@ -2329,14 +2431,6 @@ int w3sds4_cpp(const float *const A, const float *const K,
       .ecos = std::span<const float>(ECOS, nspec),
       .esin = std::span<const float>(ESIN, nspec),
   };
-  const ww4_st4::St4SdsTables tables{
-      .satindices = std::span<const int>(SATINDICES, nsat),
-      .satweights = std::span<const float>(SATWEIGHTS, nsat),
-      .iktab = std::span<const int>(IKTAB, niktab),
-      .dcki = std::span<const float>(DCKI, ndcki),
-      .qbi = std::span<const float>(QBI, ndcki),
-      .cumulw = std::span<const float>(CUMULW, ncumulw),
-  };
   const ww4_st4::St4SdsOutput output{
       .srhs = std::span<float>(SRHS, nspec),
       .ddiag = std::span<float>(DDIAG, nspec),
@@ -2344,7 +2438,8 @@ int w3sds4_cpp(const float *const A, const float *const K,
       .whitecap = std::span<float>(WHITECAP, kWhitecapSize),
   };
   try {
-    *DIKCUMUL = ww4_st4::compute_w3sds4(
+    // DIKCUMUL is no longer stored by the Fortran code (ST4_tables_ww3.cpp)
+    (void)ww4_st4::compute_w3sds4(
         std::span<const float>(A, nspec), std::span<const float>(K, nk),
         std::span<const float>(CG, nk), input, grid, bins, tables, output);
     return 0;
@@ -2356,38 +2451,44 @@ int w3sds4_cpp(const float *const A, const float *const K,
 // --- calc_ustar_cpp ---------------------------------------------------------
 /**
  * @brief Fortran interface to ww4_st4::compute_calc_ustar.
- * @details Bound in w3src4md.F90 as BIND(C, name="calc_ustar_cpp").
+ * @details Uses the tables of the grid IGRID (ST4_tables_ww3.h). Bound in
+ * w3src4md.F90 as BIND(C, name="calc_ustar_cpp").
  * @param WINDSPEED Wind speed.
  * @param TAUW Wave-supported stress.
  * @param GRID Settings and constants (ST4_SIN_GRID).
- * @param TAUT Table TAUT(0:ITAUMAX,0:JUMAX) (null if not allocated).
- * @param NTAUT Size of TAUT (0 if not allocated).
+ * @param IGRID Grid number of the tables.
  * @param[out] USTAR Friction velocity.
  * @param[out] Z0 Roughness length.
  * @param[out] CHARN Charnock coefficient.
+ * @return 0 on success, 2 if the tables of the grid are missing or do not
+ * match the settings.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
  * @date Last update: 2026-12-04
  */
-void calc_ustar_cpp(const float WINDSPEED, const float TAUW,
-                    const St4SinGrid *const GRID, const float *const TAUT,
-                    const int NTAUT, float *const USTAR, float *const Z0,
-                    float *const CHARN) noexcept {
-  const ww4_st4::St4Ustar u = ww4_st4::compute_calc_ustar(
-      WINDSPEED, TAUW, *GRID,
-      std::span<const float>(TAUT, static_cast<std::size_t>(NTAUT)));
+int calc_ustar_cpp(const float WINDSPEED, const float TAUW,
+                   const St4SinGrid *const GRID, const int IGRID,
+                   float *const USTAR, float *const Z0,
+                   float *const CHARN) noexcept {
+  ww4_st4::St4SinTables tables;
+  if (!sin_tables(IGRID, *GRID, {}, tables)) {
+    return kNoTables;
+  }
+  const ww4_st4::St4Ustar u =
+      ww4_st4::compute_calc_ustar(WINDSPEED, TAUW, *GRID, tables);
   *USTAR = u.ustar;
   *Z0 = u.z0;
   *CHARN = u.charn;
+  return 0;
 }
 
 // --- w3spr4_cpp -------------------------------------------------------------
 /**
  * @brief Fortran interface to ww4_st4::compute_w3spr4.
  * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * ww4_st4::compute_w3spr4. Bound in w3src4md.F90 as
- * BIND(C, name="w3spr4_cpp").
+ * ww4_st4::compute_w3spr4 with the tables of the grid IGRID
+ * (ST4_tables_ww3.h). Bound in w3src4md.F90 as BIND(C, name="w3spr4_cpp").
  * @param A Action density A(NTH,NK).
  * @param CG Group velocities (NK).
  * @param WN Wavenumbers (NK).
@@ -2403,23 +2504,28 @@ void calc_ustar_cpp(const float WINDSPEED, const float TAUW,
  * @param DDEN Integration factors (NK).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
- * @param TAUT Table TAUT (null if not allocated).
- * @param NTAUT Size of TAUT (0 if not allocated).
+ * @param IGRID Grid number of the tables.
  * @param[in,out] MEAN Results (ST4_MEAN).
+ * @return 0 on success, 2 if the tables of the grid are missing or do not
+ * match the settings.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
  * @date Last update: 2026-12-04
  */
-void w3spr4_cpp(const float *const A, const float *const CG,
-                const float *const WN, const int *const LLWS, const float U,
-                const float UDIR, const float TAUWX, const float TAUWY,
-                const float USTAR, const float USDIR,
-                const St4SinGrid *const GRID, const float *const SIG,
-                const float *const DDEN, const float *const ECOS,
-                const float *const ESIN, const float *const TAUT,
-                const int NTAUT, St4MeanParameters *const MEAN) noexcept {
+int w3spr4_cpp(const float *const A, const float *const CG,
+               const float *const WN, const int *const LLWS, const float U,
+               const float UDIR, const float TAUWX, const float TAUWY,
+               const float USTAR, const float USDIR,
+               const St4SinGrid *const GRID, const float *const SIG,
+               const float *const DDEN, const float *const ECOS,
+               const float *const ESIN, const int IGRID,
+               St4MeanParameters *const MEAN) noexcept {
   const St4SinGrid &grid = *GRID;
+  ww4_st4::St4SinTables tables;
+  if (!sin_tables(IGRID, grid, {}, tables)) {
+    return kNoTables;
+  }
   const auto nk = static_cast<std::size_t>(grid.nk);
   const auto nspec = static_cast<std::size_t>(grid.nspec);
   const ww4_st4::St4Wind wind{
@@ -2441,16 +2547,16 @@ void w3spr4_cpp(const float *const A, const float *const CG,
   ww4_st4::compute_w3spr4(
       std::span<const float>(A, nspec), std::span<const float>(CG, nk),
       std::span<const float>(WN, nk), std::span<const int>(LLWS, nspec), wind,
-      grid, bins, std::span<const float>(TAUT, static_cast<std::size_t>(NTAUT)),
-      *MEAN);
+      grid, bins, tables, *MEAN);
+  return 0;
 }
 
 // --- w3sin4_cpp -------------------------------------------------------------
 /**
  * @brief Fortran interface to ww4_st4::compute_w3sin4.
  * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * ww4_st4::compute_w3sin4. Bound in w3src4md.F90 as
- * BIND(C, name="w3sin4_cpp").
+ * ww4_st4::compute_w3sin4 with the tables of the grid IGRID
+ * (ST4_tables_ww3.h). Bound in w3src4md.F90 as BIND(C, name="w3sin4_cpp").
  * @param A Action density (NSPEC).
  * @param CG Group velocities (NK).
  * @param K Wavenumber of each spectral bin (NSPEC).
@@ -2467,16 +2573,14 @@ void w3spr4_cpp(const float *const A, const float *const CG,
  * @param DDEN2 Integration factors of each bin (NSPEC).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
- * @param TAUHFT Table TAUHFT (null if not allocated).
- * @param NTAUHFT Size of TAUHFT (0 if not allocated).
- * @param TAUHFT2 Table TAUHFT2 (null if not allocated).
- * @param NTAUHFT2 Size of TAUHFT2 (0 if not allocated).
  * @param FWTABLE Friction factor table FWTABLE(0:SIZEFWTABLE).
+ * @param IGRID Grid number of the tables.
  * @param[out] STRESS Wave-supported stresses (ST4_STRESS).
  * @param[out] S Source term (NSPEC).
  * @param[out] D Diagonal term (NSPEC).
  * @param[out] LLWS Wind sea flags, 0 or 1 (NSPEC).
- * @return 0 on success, 1 if the work arrays could not be allocated.
+ * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
+ * the tables of the grid are missing or do not match the settings.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
@@ -2489,11 +2593,17 @@ int w3sin4_cpp(const float *const A, const float *const CG,
                const float *const SIG, const float *const SIG2,
                const float *const DDEN, const float *const DDEN2,
                const float *const ECOS, const float *const ESIN,
-               const float *const TAUHFT, const int NTAUHFT,
-               const float *const TAUHFT2, const int NTAUHFT2,
-               const float *const FWTABLE, St4Stress *const STRESS,
-               float *const S, float *const D, int *const LLWS) noexcept {
+               const float *const FWTABLE, const int IGRID,
+               St4Stress *const STRESS, float *const S, float *const D,
+               int *const LLWS) noexcept {
   const St4SinGrid &grid = *GRID;
+  ww4_st4::St4SinTables tables;
+  if (!sin_tables(IGRID, grid,
+                  std::span<const float>(
+                      FWTABLE, static_cast<std::size_t>(grid.sizefwtable) + 1),
+                  tables)) {
+    return kNoTables;
+  }
   const auto nk = static_cast<std::size_t>(grid.nk);
   const auto nspec = static_cast<std::size_t>(grid.nspec);
   const ww4_st4::St4SinInput input{
@@ -2512,153 +2622,12 @@ int w3sin4_cpp(const float *const A, const float *const CG,
       .ecos = std::span<const float>(ECOS, nspec),
       .esin = std::span<const float>(ESIN, nspec),
   };
-  const ww4_st4::St4SinTables tables{
-      .taut = {},
-      .tauhft =
-          std::span<const float>(TAUHFT, static_cast<std::size_t>(NTAUHFT)),
-      .tauhft2 =
-          std::span<const float>(TAUHFT2, static_cast<std::size_t>(NTAUHFT2)),
-      .fwtable = std::span<const float>(
-          FWTABLE, static_cast<std::size_t>(grid.sizefwtable) + 1),
-  };
   try {
     *STRESS = ww4_st4::compute_w3sin4(
         std::span<const float>(A, nspec), std::span<const float>(CG, nk),
         std::span<const float>(K, nspec), input, grid, bins, tables,
         std::span<float>(S, nspec), std::span<float>(D, nspec),
         std::span<int>(LLWS, nspec));
-    return 0;
-  } catch (...) {
-    return 1;
-  }
-}
-
-// --- tabu_stress_cpp --------------------------------------------------------
-/**
- * @brief Fortran interface to ww4_st4::compute_tabu_stress.
- * @details Bound in w3src4md.F90 as BIND(C, name="tabu_stress_cpp").
- * @param GRID Settings and constants (ST4_TAB_GRID).
- * @param[out] TAUT Table TAUT(0:ITAUMAX,0:JUMAX).
- * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
- * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
- */
-void tabu_stress_cpp(const St4TabGrid *const GRID, float *const TAUT,
-                     St4TabIncrements *const INC) noexcept {
-  const St4TabGrid &grid = *GRID;
-  const std::size_t n = (static_cast<std::size_t>(grid.itaumax) + 1) *
-                        (static_cast<std::size_t>(grid.jumax) + 1);
-  ww4_st4::compute_tabu_stress(grid, std::span<float>(TAUT, n), *INC);
-}
-
-// --- tabu_tauhf_cpp ---------------------------------------------------------
-/**
- * @brief Fortran interface to ww4_st4::compute_tabu_tauhf.
- * @details Bound in w3src4md.F90 as BIND(C, name="tabu_tauhf_cpp").
- * @param SIGMAX Highest radian frequency of the model.
- * @param GRID Settings and constants (ST4_TAB_GRID).
- * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
- * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
- * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
- */
-void tabu_tauhf_cpp(const float SIGMAX, const St4TabGrid *const GRID,
-                    float *const TAUHFT, St4TabIncrements *const INC) noexcept {
-  const St4TabGrid &grid = *GRID;
-  const std::size_t n = (static_cast<std::size_t>(grid.iustar) + 1) *
-                        (static_cast<std::size_t>(grid.ialpha) + 1);
-  ww4_st4::compute_tabu_tauhf(SIGMAX, grid, std::span<float>(TAUHFT, n), *INC);
-}
-
-// --- tabu_tauhf2_cpp --------------------------------------------------------
-/**
- * @brief Fortran interface to ww4_st4::compute_tabu_tauhf2.
- * @details Bound in w3src4md.F90 as BIND(C, name="tabu_tauhf2_cpp").
- * @param SIGMAX Highest radian frequency of the model.
- * @param GRID Settings and constants (ST4_TAB_GRID).
- * @param COMPUTE 1 to compute the tables, 0 to set only the increments.
- * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
- * @param[out] TAUHFT2 Table TAUHFT2(0:IUSTAR,0:IALPHA,0:ILEVTAIL).
- * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
- * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
- */
-void tabu_tauhf2_cpp(const float SIGMAX, const St4TabGrid *const GRID,
-                     const int COMPUTE, float *const TAUHFT,
-                     float *const TAUHFT2,
-                     St4TabIncrements *const INC) noexcept {
-  const St4TabGrid &grid = *GRID;
-  const std::size_t n = (static_cast<std::size_t>(grid.iustar) + 1) *
-                        (static_cast<std::size_t>(grid.ialpha) + 1);
-  const std::size_t n2 = n * (static_cast<std::size_t>(grid.ilevtail) + 1);
-  ww4_st4::compute_tabu_tauhf2(SIGMAX, grid, COMPUTE != 0,
-                               std::span<float>(TAUHFT, n),
-                               std::span<float>(TAUHFT2, n2), *INC);
-}
-
-// --- insin4_cpp -------------------------------------------------------------
-/**
- * @brief Fortran interface to ww4_st4::compute_insin4.
- * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
- * ww4_st4::compute_insin4. Bound in w3src4md.F90 as
- * BIND(C, name="insin4_cpp").
- * @param GRID Settings and constants (ST4_TAB_GRID).
- * @param SIG Radian frequencies SIG(1:NK).
- * @param TH Directions TH(1:NTH).
- * @param DSIP Frequency bandwidths DSIP(1:NK).
- * @param ECOS Cosine of the direction of each bin (NSPEC).
- * @param[out] SATINDICES Indices of the saturation (NSAT,NTH).
- * @param[out] SATWEIGHTS Weights of the saturation (NSAT,NTH).
- * @param[out] IKTAB Upper indices of the windows (LDIKTAB,NDTAB).
- * @param[out] DCKI Tabulated dissipation (NKHS,NKD).
- * @param[out] QBI Tabulated breaking probability (NKHS,NKD).
- * @param[out] CUMULW Weights of the cumulative effect (LDCUMULW,NSPEC).
- * @param[out] DIKCUMUL Difference in frequency bands of the cumulative
- * effect.
- * @return 0 on success, 1 if the work arrays could not be allocated.
- * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
- * @author Contributors: Kiro (Agentic AI/SI)
- * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
- */
-int insin4_cpp(const St4TabGrid *const GRID, const float *const SIG,
-               const float *const TH, const float *const DSIP,
-               const float *const ECOS, int *const SATINDICES,
-               float *const SATWEIGHTS, int *const IKTAB, float *const DCKI,
-               float *const QBI, float *const CUMULW,
-               int *const DIKCUMUL) noexcept {
-  const St4TabGrid &grid = *GRID;
-  const auto nk = static_cast<std::size_t>(grid.nk);
-  const auto nth = static_cast<std::size_t>(grid.nth);
-  const auto nspec = static_cast<std::size_t>(grid.nspec);
-  const std::size_t nsat = static_cast<std::size_t>(grid.nsat) * nth;
-  const std::size_t niktab = static_cast<std::size_t>(grid.ldiktab) *
-                             static_cast<std::size_t>(grid.ndtab);
-  const std::size_t ndcki =
-      static_cast<std::size_t>(grid.nkhs) * static_cast<std::size_t>(grid.nkd);
-  const std::size_t ncumulw = static_cast<std::size_t>(grid.ldcumulw) * nspec;
-  const ww4_st4::St4InitBins bins{
-      .sig = std::span<const float>(SIG, nk),
-      .th = std::span<const float>(TH, nth),
-      .dsip = std::span<const float>(DSIP, nk),
-      .ecos = std::span<const float>(ECOS, nspec),
-  };
-  const ww4_st4::St4InitTables tables{
-      .satindices = std::span<int>(SATINDICES, nsat),
-      .satweights = std::span<float>(SATWEIGHTS, nsat),
-      .iktab = std::span<int>(IKTAB, niktab),
-      .dcki = std::span<float>(DCKI, ndcki),
-      .qbi = std::span<float>(QBI, ndcki),
-      .cumulw = std::span<float>(CUMULW, ncumulw),
-  };
-  try {
-    *DIKCUMUL = ww4_st4::compute_insin4(grid, bins, tables);
     return 0;
   } catch (...) {
     return 1;

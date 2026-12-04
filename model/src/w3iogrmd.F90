@@ -88,7 +88,7 @@ MODULE W3IOGRMD
   !/
   !/ Private parameter statements (ID strings)
   !/
-  CHARACTER(LEN=10), PARAMETER, PRIVATE :: VERGRD = '2024-11-25'
+  CHARACTER(LEN=10), PARAMETER, PRIVATE :: VERGRD = '2026-12-04'
   CHARACTER(LEN=35), PARAMETER, PRIVATE ::                        &
        IDSTR = 'WAVEWATCH III MODEL DEFINITION FILE'
   !/
@@ -192,6 +192,8 @@ CONTAINS
     !/    07-07-2021  : S_{nl} GKE NL5 (Q. Liu)             ( version 7.12 )
     !/    19-Jul-2021 : Momentum and air density support    ( version 7.14 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+    !/    04-Dec-2026 : ST4 tables no longer stored, table  ( version X.XX )
+    !/                  file st4tab.FILEXT.nc (INSIN4).
     !/
     !/    Copyright 2009-2013 National Weather Service (NWS),
     !/       National Oceanic and Atmospheric Administration.  All rights
@@ -280,10 +282,7 @@ CONTAINS
     USE W3SRC3MD, ONLY: INSIN3
 #endif
 #ifdef W3_ST4
-    USE W3SRC4MD, ONLY: INSIN4, TAUT, TAUHFT, TAUHFT2, &
-         DELU, DELTAUW, DELUST, &
-         DELALP, DELTAIL, &
-         DIKCUMUL
+    USE W3SRC4MD, ONLY: INSIN4
 #endif
 #ifdef W3_NL1
     USE W3SNL1MD, ONLY: INSNL1, INSNLGQM
@@ -1537,7 +1536,9 @@ CONTAINS
     !
 #ifdef W3_ST4
     IF ( WRITE ) THEN
-      CALL INSIN4(.TRUE.)
+      ! Tables of the grid in C++ with the table file (since 04-Dec-2026
+      ! the tables are not stored in the model definition file)
+      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.'//FILEXT(:IEXT)//'.nc' )
       WRITE (NDSM)                                           &
            ZZWND, AALPHA, ZZ0MAX, BBETA, SSINTHP, ZZALP,     &
            TTAUWSHELTER, SSWELLFPAR, SSWELLF, SSINBR,        &
@@ -1547,9 +1548,7 @@ CONTAINS
            SSTXFTFTAIL, SSTXFTWN, SSTXFTF, SSTXFTWN,         &
            SSDSBRF1, SSDSBRF2, SSDSBRFDF,SSDSBCK, SSDSABK,   &
            SSDSPBK, SSDSBINT, FFXPM, FFXFM, FFXFA,           &
-           SSDSHCK,                                          &
-           IKTAB, DCKI, QBI, SATINDICES, SATWEIGHTS,         &
-           DIKCUMUL, CUMULW, SINTAILPAR, CAPCHNK
+           SSDSHCK, SINTAILPAR, CAPCHNK
 #ifdef W3_ASCII
       WRITE (NDSA,*)                                         &
            'ZZWND, AALPHA, ZZ0MAX, BBETA, SSINTHP, ZZALP,    &
@@ -1560,9 +1559,7 @@ CONTAINS
            SSTXFTFTAIL, SSTXFTWN, SSTXFTF, SSTXFTWN,         &
            SSDSBRF1, SSDSBRF2, SSDSBRFDF,SSDSBCK, SSDSABK,   &
            SSDSPBK, SSDSBINT, FFXPM, FFXFM, FFXFA,           &
-           SSDSHCK,                                          &
-           IKTAB, DCKI, QBI, SATINDICES, SATWEIGHTS,         &
-           DIKCUMUL, CUMULW, SINTAILPAR, CAPCHNK:',          &
+           SSDSHCK, SINTAILPAR, CAPCHNK:',                   &
            ZZWND, AALPHA, ZZ0MAX, BBETA, SSINTHP, ZZALP,     &
            TTAUWSHELTER, SSWELLFPAR, SSWELLF, SSINBR,        &
            ZZ0RAT, SSDSC,                                    &
@@ -1571,22 +1568,8 @@ CONTAINS
            SSTXFTFTAIL, SSTXFTWN, SSTXFTF, SSTXFTWN,         &
            SSDSBRF1, SSDSBRF2, SSDSBRFDF,SSDSBCK, SSDSABK,   &
            SSDSPBK, SSDSBINT, FFXPM, FFXFM, FFXFA,           &
-           SSDSHCK,                                          &
-           IKTAB, DCKI, QBI, SATINDICES, SATWEIGHTS,         &
-           DIKCUMUL, CUMULW, SINTAILPAR, CAPCHNK
+           SSDSHCK, SINTAILPAR, CAPCHNK
 #endif
-      IF (SINTAILPAR(1).GT.0.5) THEN
-        WRITE (NDSM) DELUST, DELTAIL, DELTAUW, DELU, DELALP, &
-                     TAUT, TAUHFT
-        IF (TTAUWSHELTER.GT.0) WRITE (NDSM) TAUHFT2
-#ifdef W3_ASCII
-        WRITE (NDSA,*) 'DELUST, DELTAIL, DELTAUW, DELU, DELALP,&
-                     TAUT, TAUHFT:',                         &
-                     DELUST, DELTAIL, DELTAUW, DELU, DELALP, &
-                     TAUT, TAUHFT
-        IF (TTAUWSHELTER.GT.0) WRITE (NDSA,*) 'TAUHFT2:', TAUHFT2 
-#endif
-      END IF
     ELSE
       READ (NDSM,IOSTAT=IERR)                                &
            ZZWND, AALPHA, ZZ0MAX, BBETA, SSINTHP, ZZALP,     &
@@ -1597,21 +1580,10 @@ CONTAINS
            SSTXFTFTAIL, SSTXFTWN, SSTXFTF, SSTXFTWN,         &
            SSDSBRF1, SSDSBRF2, SSDSBRFDF,SSDSBCK, SSDSABK,   &
            SSDSPBK, SSDSBINT, FFXPM, FFXFM, FFXFA,           &
-           SSDSHCK,                                          &
-           IKTAB, DCKI, QBI, SATINDICES, SATWEIGHTS,         &
-           DIKCUMUL, CUMULW, SINTAILPAR, CAPCHNK
+           SSDSHCK, SINTAILPAR, CAPCHNK
       IF (IERR.NE.0) CALL EXTIOF(NDSE,IERR,'W3IOGR','mod_def.'//FILEXT(:IEXT),51)
-      IF (SINTAILPAR(1).GT.0.5) THEN
-        CALL INSIN4(.FALSE.)
-        READ (NDSM,IOSTAT=IERR)                       &
-             DELUST, DELTAIL, DELTAUW, DELU, DELALP,  &
-             TAUT, TAUHFT
-        IF (IERR.NE.0) CALL EXTIOF(NDSE,IERR,'W3IOGR','mod_def.'//FILEXT(:IEXT),51)
-        IF (TTAUWSHELTER.GT.0) THEN
-          READ(NDSM,IOSTAT=IERR) TAUHFT2
-          IF (IERR.NE.0) CALL EXTIOF(NDSE,IERR,'W3IOGR','mod_def.'//FILEXT(:IEXT),51)
-        END IF
-      END IF
+      ! Tables of the grid in C++ with the table file
+      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.'//FILEXT(:IEXT)//'.nc' )
     END IF
 #endif
     !

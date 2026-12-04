@@ -1,0 +1,271 @@
+name: st4_cpp_vs_fortran
+# Checks that the C++ ST4 routines (ST4_ww3.cpp, called from w3src4md.F90)
+# give bit-identical results to the original all-Fortran w3src4md.F90. The
+# conversion of ST4 is done in stages; this stage covers W3SDS4.
+#
+# For each regression test using ST4, WW3 is built and run twice from the same checkout:
+#   work_<sw>      : current code (w3src4md.F90 calls the C++ routines)
+#   work_<sw>_ftn  : same code, but with w3src4md.F90 restored to the all-Fortran
+#                    version
+# The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
+# For ww3_ts1, the 1-D source terms of the point output (W3EXPO in ww3_outp) are
+# compared as well.
+#
+# Why -fno-tree-vectorize: gfortran vectorizes some array expressions of
+# w3src4md.F90 and uses the vector powf and expf of glibc (libmvec,
+# _ZGVbN4vv_powf, _ZGVbN4v_expf) for them, which differ from the scalar
+# functions in the last bit, so that the Fortran results depend on the
+# vectorization (as for NL3). The C++ code uses the scalar functions. Both
+# trees compile w3src4md.F90 with -fno-tree-vectorize: the reference, and the
+# C++ tree because its w3src4md.F90 still contains the routines that are not
+# yet converted.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'model/src/w3src4md.F90'
+      - 'model/src/ST4_ww3.cpp'
+      - 'model/src/ST4_ww3.h'
+      - 'model/src/CMakeLists.txt'
+      - '.github/workflows/st4_cpp_vs_fortran.yml'
+  push:
+    paths:
+      - 'model/src/w3src4md.F90'
+      - 'model/src/ST4_ww3.cpp'
+      - 'model/src/ST4_ww3.h'
+      - 'model/src/CMakeLists.txt'
+      - '.github/workflows/st4_cpp_vs_fortran.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  cache_key: gnu11-1
+  CC: gcc-14
+  FC: gfortran-14
+  CXX: g++-14
+  # Last commit with the all-Fortran w3src4md.F90 (parent of the commit that introduced the C++ calls).
+  FORTRAN_REF: a1ff5d02
+
+jobs:
+  # Same Spack/OASIS setup and cache key as regtest_gnu.yml, so an existing cache is reused.
+  setup:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: checkout-ww3
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        uses: actions/checkout@v3
+        with:
+            path: ww3
+
+      - name: cache-env
+        id: cache-env
+        uses: actions/cache@v3
+        with:
+          path: |
+            spack
+            ~/.spack
+            work_oasis3-mct
+          key: spack-${{ runner.os }}-${{ env.cache_key }}-${{ hashFiles('ww3/model/ci/spack_gnu.yaml') }}
+
+      - name: install-dependencies-with-spack
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        run: |
+          sudo apt install cmake
+          git clone -c feature.manyFiles=true --depth=2 --branch=spack-stack-1.9.3 https://github.com/JCSDA/spack.git
+          source spack/share/spack/setup-env.sh
+          spack env create ww3-gnu ww3/model/ci/spack_gnu.yaml
+          spack env activate ww3-gnu
+          spack compiler find
+          spack external find cmake
+          spack config add "packages:all:require:['target=x86_64']"
+          spack add mpich@3.4.2
+          spack concretize
+          spack install --dirty -v
+
+      - name: build-oasis
+        if: steps.cache-env.outputs.cache-hit != 'true'
+        run: |
+          source spack/share/spack/setup-env.sh
+          spack env activate ww3-gnu
+          export WWATCH3_DIR=${GITHUB_WORKSPACE}/ww3/model
+          export OASIS_INPUT_PATH=${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/oasis3-mct
+          export OASIS_WORK_PATH=${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/work_oasis3-mct
+          cd ww3/regtests/ww3_tp2.14/input/oasis3-mct/util/make_dir
+          cmake .
+          make VERBOSE=1
+          cp -r ${GITHUB_WORKSPACE}/ww3/regtests/ww3_tp2.14/input/work_oasis3-mct ${GITHUB_WORKSPACE}
+
+  compare:
+    needs: setup
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Serial regression tests with ST4 (see regtests/bin/matrix.base),
+          # covering the three breaking options of W3SDS4 (default, T500,
+          # T700), the cumulative effect and the field outputs. A run
+          # with deliberately perturbed C++ ST4 code (dissipation times 1.001)
+          # changed the model output files in each test.
+          # name : work directory suffix, switch : -s option, grid : -g option,
+          # input : -i option, nml : -N option.
+          - { test: ww3_ts1, name: ST4, switch: ST4, outp: true }
+          - { test: ww3_ts1, name: ST4_T500, switch: ST4, grid: ST4_T500, nml: true }
+          - { test: ww3_ts1, name: ST4_T700, switch: ST4, grid: ST4_T700, nml: true }
+          - { test: ww3_ts1, name: ST4_CAP, switch: ST4, input: input_capcha, nml: true }
+          - { test: ww3_ts1, name: ST4_GMD, switch: ST4_GMD }
+          - { test: ww3_ts1, name: ST4_TSA, switch: ST4_TSA }
+          - { test: ww3_ts1, name: T701, grid: ST4_T701, input: input_10ms, nml: true }
+          - { test: ww3_ts1, name: T713, grid: ST4_T713, input: input_10ms, nml: true }
+          - { test: ww3_ts2, name: ST4_PR1, switch: ST4_PR1 }
+          - { test: ww3_ts2, name: ST4_PR3_UQ, switch: ST4_PR3_UQ }
+          - { test: ww3_ts3, name: ST4_PR1, switch: ST4_PR1 }
+          - { test: ww3_ts3, name: ST4_FLD2, switch: ST4_PR1_FLD2 }
+          - { test: ww3_ta1, name: UPD2_U, switch: ST4, input: input_UPD2_U }
+    steps:
+      - name: checkout-ww3
+        uses: actions/checkout@v3
+        with:
+            path: ww3
+            fetch-depth: 0
+
+      - name: cache-env
+        id: cache-env
+        uses: actions/cache@v3
+        with:
+          path: |
+            spack
+            ~/.spack
+            work_oasis3-mct
+          key: spack-${{ runner.os }}-${{ env.cache_key }}-${{ hashFiles('ww3/model/ci/spack_gnu.yaml') }}
+
+      - name: create-fortran-reference-source
+        run: |
+          cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
+          cd ${GITHUB_WORKSPACE}/ww3_ftn
+          git show ${FORTRAN_REF}:model/src/w3src4md.F90 > model/src/w3src4md.F90
+          if grep -q "_CPP" model/src/w3src4md.F90; then
+            echo "Reference w3src4md.F90 still calls C++ routines"; exit 1
+          fi
+          # No vectorization of w3src4md.F90 in both trees (see the header)
+          for tree in ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn; do
+            sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3src4md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize)/' $tree/model/src/CMakeLists.txt
+            grep -q "w3src4md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize" $tree/model/src/CMakeLists.txt || \
+              { echo "Compile option not set in $tree"; exit 1; }
+          done
+          git diff --stat
+
+      - name: run-cpp-and-fortran
+        run: |
+          source ${GITHUB_WORKSPACE}/spack/share/spack/setup-env.sh
+          spack env activate ww3-gnu
+          export CC=mpicc
+          export FC=mpif90
+          export CXX=mpicxx
+          export OASISDIR=${GITHUB_WORKSPACE}/work_oasis3-mct
+          export LD_LIBRARY_PATH="/home/runner/work/WW3/WW3/spack/var/spack/environments/ww3-gnu/.spack-env/view/:$LD_LIBRARY_PATH"
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          opts=""
+          if [ -n "${{ matrix.switch }}" ]; then opts="$opts -s ${{ matrix.switch }}"; fi
+          if [ -n "${{ matrix.input }}" ]; then opts="$opts -i ${{ matrix.input }}"; fi
+          if [ -n "${{ matrix.grid }}" ]; then opts="$opts -g ${{ matrix.grid }}"; fi
+          if [ "${{ matrix.nml }}" = "true" ]; then opts="$opts -N"; fi
+
+          run_case () {
+            # $1 = repository copy, $2 = work directory name
+            cd ${GITHUB_WORKSPACE}/$1/regtests
+            if ! ./bin/run_cmake_test -o native $opts -w $2 ../model $tst; then
+              echo "=== $1 $tst $2 failed: build.log ==="; cat $tst/$2/build.log
+              for f in $tst/$2/*.out; do echo "=== $f ==="; cat $f; done
+              exit 1
+            fi
+          }
+
+          run_case ww3     work_${sw}
+          run_case ww3_ftn work_${sw}_ftn
+
+          # Put the Fortran run next to the C++ run so test.comp can compare them
+          cp -r ${GITHUB_WORKSPACE}/ww3_ftn/regtests/$tst/work_${sw}_ftn ${GITHUB_WORKSPACE}/ww3/regtests/$tst/
+
+      - name: compare-outputs
+        run: |
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          cd ${GITHUB_WORKSPACE}/ww3/regtests
+          ./bin/test.comp $tst work_${sw} work_${sw}_ftn | tee comp_all.txt
+          # Build products (build/, exe/) always differ between the two builds
+          # (different source paths and w3src4md.F90), so only model output is checked.
+          grep -vE "(^|Warning: )(build|exe)/" comp_all.txt > comp.txt || true
+          nsame=$(grep -c " is identical" comp.txt || true)
+          ndiff=$(grep -c " is different" comp.txt || true)
+          echo "Identical model output files: $nsame, different: $ndiff"
+          echo "### $tst $sw: $nsame identical, $ndiff different model output files" >> $GITHUB_STEP_SUMMARY
+          grep " is different" comp.txt >> $GITHUB_STEP_SUMMARY || true
+          if [ "$nsame" -eq 0 ]; then
+            echo "No output files were compared"; exit 1
+          fi
+          if [ "$ndiff" -ne 0 ]; then
+            echo "C++ and Fortran ST4 results differ"; exit 1
+          fi
+
+      - name: compare-point-output-source-terms
+        if: ${{ matrix.outp }}
+        run: |
+          # Source terms of the point output (ww3_outp type 3: table of 1-D
+          # source terms), from the point output of the runs above, with the
+          # same executables. The transfer file with the 2-D source terms is
+          # not compared: with ST4 it differs between repeated runs of the
+          # same ww3_outp executable already for the all-Fortran code (first
+          # output time), so it cannot be used for this check.
+          export LD_LIBRARY_PATH="/home/runner/work/WW3/WW3/spack/var/spack/environments/ww3-gnu/.spack-env/view/:$LD_LIBRARY_PATH"
+          tst=${{ matrix.test }}
+          sw=${{ matrix.name }}
+          r=${GITHUB_WORKSPACE}/ww3/regtests/$tst
+          cat > $r/mk_outp_src.py << 'PYEOF'
+          import sys
+          lines = open(sys.argv[1]).read().split('\n')
+          out, seen, done = [], False, 0
+          for line in lines:
+              if not seen and line.strip() == '-1':
+                  seen = True; out.append(line); continue
+              if seen and done == 0 and line.strip() == '2':
+                  out.append('  3'); done = 1; continue
+              if done == 1 and line.strip() and not line.startswith('$'):
+                  out.append('  ' + sys.argv[3] + '  0. 0. 5' + sys.argv[3] + '  T T T T T T T 0  F'); done = 2; continue
+              out.append(line)
+          assert done == 2, 'unexpected ww3_outp_tab50.inp'
+          open(sys.argv[2], 'w').write('\n'.join(out))
+          PYEOF
+          python3 $r/mk_outp_src.py $r/input/ww3_outp_tab50.inp $r/outp_src2.inp 2
+          for w in work_${sw} work_${sw}_ftn; do
+            mkdir -p $r/$w/outp_src
+            cd $r/$w/outp_src
+            cp ../mod_def.ww3 ../out_pnt.ww3 .
+            for t in 2; do
+              cp $r/outp_src$t.inp ww3_outp.inp
+              ../exe/ww3_outp > ww3_outp_src$t.out
+            done
+            rm mod_def.ww3 out_pnt.ww3 ww3_outp.inp
+          done
+          cd $r
+          ndiff=0
+          nfile=0
+          for f in $(cd work_${sw}/outp_src && ls); do
+            nfile=$((nfile+1))
+            if cmp -s work_${sw}/outp_src/$f work_${sw}_ftn/outp_src/$f; then
+              echo "$f is identical"
+            else
+              echo "$f is different"; ndiff=$((ndiff+1))
+            fi
+          done
+          echo "### $tst $sw point output source terms: $nfile files, $ndiff different" >> $GITHUB_STEP_SUMMARY
+          if [ "$nfile" -lt 2 ]; then
+            echo "Point output source term files missing"; exit 1
+          fi
+          if [ "$ndiff" -ne 0 ]; then
+            echo "C++ and Fortran ST4 point output source terms differ"; exit 1
+          fi

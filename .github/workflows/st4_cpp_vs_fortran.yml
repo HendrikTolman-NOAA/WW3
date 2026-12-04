@@ -2,24 +2,29 @@ name: st4_cpp_vs_fortran
 # Checks that the C++ ST4 routines (ST4_ww3.cpp, called from w3src4md.F90)
 # give bit-identical results to the original all-Fortran w3src4md.F90. The
 # conversion of ST4 is done in stages; the stages so far cover W3SDS4, W3SPR4,
-# W3SIN4 and CALC_USTAR.
+# W3SIN4, CALC_USTAR, INSIN4 and the TABU routines (all computations of
+# w3src4md.F90; the tables are still stored and written by the Fortran code).
 #
 # For each regression test using ST4, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (w3src4md.F90 calls the C++ routines)
 #   work_<sw>_ftn  : same code, but with w3src4md.F90 restored to the all-Fortran
 #                    version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
-# For ww3_ts1, the 1-D source terms of the point output (W3EXPO in ww3_outp) are
-# compared as well.
+# The model definition file mod_def.ww3 (with the tables of INSIN4 and the TABU
+# routines) and the table file ST4TABUHF2.bin, which test.comp skips, are
+# compared with cmp. For ww3_ts1, the 1-D source terms of the point output
+# (W3EXPO in ww3_outp) are compared as well.
 #
-# Why -fno-tree-vectorize: gfortran vectorizes some array expressions of
-# w3src4md.F90 and uses the vector powf and expf of glibc (libmvec,
-# _ZGVbN4vv_powf, _ZGVbN4v_expf) for them, which differ from the scalar
-# functions in the last bit, so that the Fortran results depend on the
-# vectorization (as for NL3). The C++ code uses the scalar functions. Both
-# trees compile w3src4md.F90 with -fno-tree-vectorize: the reference, and the
-# C++ tree because its w3src4md.F90 still contains the routines that are not
-# yet converted.
+# Why -fno-tree-vectorize and -fno-tree-pre for the reference: gfortran
+# vectorizes some array expressions of w3src4md.F90 and uses the vector powf
+# and expf of glibc (libmvec, _ZGVbN4vv_powf, _ZGVbN4v_expf) for them, which
+# differ from the scalar functions in the last bit (as for NL3). With
+# -ftree-pre (-O2 and -O3), gfortran evaluates FAC_KD1**(IKD-FAC_KD2) of the
+# first relative depth of DCKI and QBI in INSIN4 at compile time, with a higher
+# accuracy than the repeated squaring (__powisf2) of the other depths. The
+# C++ code uses the scalar functions and the repeated squaring for all depths
+# (see ST4_ww3.cpp). The w3src4md.F90 of the C++ tree has no computations left,
+# so it is compiled with the default flags.
 on:
   workflow_dispatch:
   pull_request:
@@ -112,10 +117,14 @@ jobs:
           # tables TAUHFT2 (default) and TAUHFT (T707) and integrated (CAP,
           # T713), the Charnock coefficient of CAPCHNK (CAP) and the field
           # outputs. ST4_STAB3 and ST4_FLX5 are ww3_ts1 with the STAB3 switch
-          # and with FLX5 instead of FLX0 (switch files created in the
-          # create-st4-test-variants step). Runs with deliberately perturbed
-          # C++ ST4 code (dissipation or input times 1.001) changed the model
-          # output files in each test.
+          # and with FLX5 instead of FLX0, NML1 ww3_ts1 with Z0MAX = 0.002,
+          # SDSDTH = 180 and SDSCUM = 0.4 (TABU_STRESS and TABU_TAUHF with
+          # ZZ0MAX, saturation over the full circle, no CUMULW), and NML2
+          # ww3_ts1 with TAUWSHELTER = 0, SDSDTH = 60 and SDSCOS = 3 (switch
+          # files and inputs created in the create-st4-test-variants step).
+          # Runs with deliberately perturbed C++ ST4 code (dissipation, input
+          # or tables times 1.001) changed the model output files or the
+          # tables in each test.
           # name : work directory suffix, switch : -s option, grid : -g option,
           # input : -i option, nml : -N option.
           - { test: ww3_ts1, name: ST4, switch: ST4, outp: true }
@@ -129,6 +138,8 @@ jobs:
           - { test: ww3_ts1, name: T713, grid: ST4_T713, input: input_10ms, nml: true }
           - { test: ww3_ts1, name: ST4_STAB3, switch: ST4_STAB3 }
           - { test: ww3_ts1, name: ST4_FLX5, switch: ST4_FLX5 }
+          - { test: ww3_ts1, name: NML1, switch: ST4, input: input_NML1 }
+          - { test: ww3_ts1, name: NML2, switch: ST4, input: input_NML2 }
           - { test: ww3_ts2, name: ST4_PR1, switch: ST4_PR1 }
           - { test: ww3_ts2, name: ST4_PR3_UQ, switch: ST4_PR3_UQ }
           - { test: ww3_ts3, name: ST4_PR1, switch: ST4_PR1 }
@@ -159,24 +170,30 @@ jobs:
           if grep -q "_CPP" model/src/w3src4md.F90; then
             echo "Reference w3src4md.F90 still calls C++ routines"; exit 1
           fi
-          # No vectorization of w3src4md.F90 in both trees (see the header)
-          for tree in ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn; do
-            sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3src4md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize)/' $tree/model/src/CMakeLists.txt
-            grep -q "w3src4md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize" $tree/model/src/CMakeLists.txt || \
-              { echo "Compile option not set in $tree"; exit 1; }
-          done
+          # No vectorization and no PRE for the reference w3src4md.F90 (see the header)
+          sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3src4md.F90 PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-pre")/' model/src/CMakeLists.txt
+          grep -q 'w3src4md.F90 PROPERTIES COMPILE_OPTIONS "-fno-tree-vectorize;-fno-tree-pre"' model/src/CMakeLists.txt || \
+            { echo "Compile options of the reference not set"; exit 1; }
           git diff --stat
 
       - name: create-st4-test-variants
         run: |
           # Switch files of ww3_ts1 with STAB3 and with FLX5 instead of FLX0,
-          # in both the C++ and the Fortran reference trees.
+          # and inputs with changed SIN4 and SDS4 namelists, in both the C++
+          # and the Fortran reference trees.
           for tree in ww3 ww3_ftn; do
-            r=${GITHUB_WORKSPACE}/$tree/regtests/ww3_ts1/input
+            t=${GITHUB_WORKSPACE}/$tree/regtests/ww3_ts1
+            r=$t/input
             sed 's/ ST4 / ST4 STAB3 /' $r/switch_ST4 > $r/switch_ST4_STAB3
             sed 's/ FLX0 / FLX5 /' $r/switch_ST4 > $r/switch_ST4_FLX5
             grep -qw STAB3 $r/switch_ST4_STAB3 || { echo "switch_ST4_STAB3 without STAB3"; exit 1; }
             grep -qw FLX5 $r/switch_ST4_FLX5 || { echo "switch_ST4_FLX5 without FLX5"; exit 1; }
+            cp -r $r $t/input_NML1
+            sed -i 's/^END OF NAMELISTS/  \&SIN4 Z0MAX = 0.002 \/\n  \&SDS4 SDSDTH = 180., SDSCUM = 0.4 \/\nEND OF NAMELISTS/' $t/input_NML1/ww3_grid.inp
+            cp -r $r $t/input_NML2
+            sed -i 's/^END OF NAMELISTS/  \&SIN4 TAUWSHELTER = 0. \/\n  \&SDS4 SDSDTH = 60., SDSCOS = 3. \/\nEND OF NAMELISTS/' $t/input_NML2/ww3_grid.inp
+            grep -q "Z0MAX = 0.002" $t/input_NML1/ww3_grid.inp || { echo "input_NML1 not changed"; exit 1; }
+            grep -q "SDSCOS = 3." $t/input_NML2/ww3_grid.inp || { echo "input_NML2 not changed"; exit 1; }
           done
 
       - name: run-cpp-and-fortran
@@ -232,6 +249,17 @@ jobs:
           if [ "$ndiff" -ne 0 ]; then
             echo "C++ and Fortran ST4 results differ"; exit 1
           fi
+          # Tables: model definition file and table file of TABU_TAUHF2
+          # (skipped by test.comp)
+          for f in mod_def.ww3 ST4TABUHF2.bin; do
+            if [ -f $tst/work_${sw}_ftn/$f ]; then
+              if cmp -s $tst/work_${sw}/$f $tst/work_${sw}_ftn/$f; then
+                echo "$f is identical"
+              else
+                echo "$f is different" | tee -a $GITHUB_STEP_SUMMARY; exit 1
+              fi
+            fi
+          done
 
       - name: compare-point-output-source-terms
         if: ${{ matrix.outp }}

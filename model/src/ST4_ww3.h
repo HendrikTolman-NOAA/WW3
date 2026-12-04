@@ -9,8 +9,10 @@
  * @details Declares the C++20 versions of the ST4 mean parameters W3SPR4, the
  * wind input W3SIN4, the friction velocity CALC_USTAR and the dissipation
  * W3SDS4 of the WAVEWATCH III (WW3) Fortran module w3src4md.F90 for one
- * spatial point, and their C-compatible interfaces called from w3src4md.F90.
- * The initialization routines of w3src4md.F90 follow in later stages. The
+ * spatial point, and of the initialization INSIN4 with the tables of
+ * TABU_STRESS, TABU_TAUHF and TABU_TAUHF2, and their C-compatible interfaces
+ * called from w3src4md.F90. The tables are still stored and written by the
+ * Fortran code; they move to the C++ code in a later stage. The
  * spectra are wave action density spectra N(k,theta), stored as 1-D arrays in
  * Fortran order. The lookup tables are passed in from the Fortran code. The
  * method, the changes from the Fortran code, the possible bugs that are kept
@@ -28,8 +30,9 @@
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3src4md.F90
- * (W3SPR4, W3SIN4, CALC_USTAR, W3SDS4) by F. Ardhuin, H. L. Tolman, F. Leckler
- * and L. Romero.
+ * (W3SPR4, W3SIN4, CALC_USTAR, W3SDS4, INSIN4, TABU_STRESS, TABU_TAUHF,
+ * TABU_TAUHF2) by F. Ardhuin, H. L. Tolman, F. Leckler and L. Romero, and
+ * w3dispmd.F90 (WAVNU2) by H. L. Tolman.
  * @date Initial: 2026-12-03
  * @date Last update: 2026-12-04
  */
@@ -167,6 +170,71 @@ struct St4Stress {
   float tauwny; ///< Negative wave-supported stress, y component (TAUWNY).
 };
 
+// --- St4TabGrid -------------------------------------------------------------
+/**
+ * @brief Dimensions, settings and constants of the initialization of ST4
+ * (INSIN4 and the TABU routines, C layout).
+ * @details Standard-layout structure that matches the BIND(C) derived type
+ * ST4_TAB_GRID in w3src4md.F90. The member names are the WW3 Fortran names.
+ */
+struct St4TabGrid {
+  int nk;         ///< Number of wavenumbers (NK).
+  int nth;        ///< Number of directions (NTH).
+  int nspec;      ///< Number of spectral bins (NSPEC).
+  int nsat;       ///< First dimension of SATINDICES and SATWEIGHTS.
+  int ldiktab;    ///< First dimension of IKTAB.
+  int ndtab;      ///< Number of depths of IKTAB (NDTAB).
+  int nkhs;       ///< First dimension of DCKI and QBI (NKHS).
+  int nkd;        ///< Second dimension of DCKI and QBI (NKD).
+  int nkhi;       ///< Number of kH steps of DCKI and QBI (NKHI).
+  int fac_kd2;    ///< Offset of the depth index of DCKI (FAC_KD2).
+  int ldcumulw;   ///< First dimension of CUMULW.
+  int itaumax;    ///< Last stress index of TAUT (ITAUMAX).
+  int jumax;      ///< Last wind speed index of TAUT (JUMAX).
+  int iustar;     ///< Last u* index of TAUHFT and TAUHFT2 (IUSTAR).
+  int ialpha;     ///< Last alpha index of TAUHFT and TAUHFT2 (IALPHA).
+  int ilevtail;   ///< Last tail level index of TAUHFT2 (ILEVTAIL).
+  float dth;      ///< Directional increment in rad (DTH).
+  float xfr;      ///< Frequency increment factor (XFR).
+  float ssdsdth;  ///< Angular half width of the saturation (SSDSDTH).
+  float ssdscos;  ///< Power of the cosine of the saturation (SSDSCOS).
+  float ssdsc3;   ///< Coefficient of the cumulative effect (SSDSC(3)).
+  float ssdsbrf1; ///< Frequency ratio of the cumulative effect (SSDSBRF1).
+  float ssdsbck;  ///< Coefficient of the breaking of T500 (SSDSBCK).
+  float ssdsbint; ///< Half width of the windows of T500 (SSDSBINT).
+  float ssdspbk;  ///< Power of the breaking probability (SSDSPBK).
+  float ssdsabk;  ///< Coefficient of the breaking probability (SSDSABK).
+  float ssdshck;  ///< Power of the depth of the dissipation (SSDSHCK).
+  float fac_kd1;  ///< Factor of the depth index of DCKI (FAC_KD1).
+  float khsmax;   ///< Largest kHs of DCKI and QBI (KHSMAX).
+  float khmax;    ///< Largest kH of DCKI and QBI (KHMAX).
+  float umax;     ///< Largest wind speed of TAUT (UMAX).
+  float tauwmax;  ///< Largest square root of the stress of TAUT (TAUWMAX).
+  float aalpha;   ///< Minimum Charnock coefficient (AALPHA).
+  float bbeta;    ///< Wind input coefficient (BBETA).
+  float zzalp;    ///< Wave age shift (ZZALP).
+  float zz0max;   ///< Largest roughness length (ZZ0MAX).
+  float zzwnd;    ///< Height of the wind speed in m (ZZWND).
+  float grav;     ///< Acceleration of gravity (GRAV of CONSTANTS).
+  float kappa;    ///< von Karman constant (KAPPA of CONSTANTS).
+  float rade;     ///< Radians to degrees (RADE of CONSTANTS).
+};
+
+// --- St4TabIncrements -------------------------------------------------------
+/**
+ * @brief Increments of the stress tables (C layout).
+ * @details Standard-layout structure that matches the BIND(C) derived type
+ * ST4_TAB_INCREMENTS in w3src4md.F90. Each TABU routine sets its own
+ * increments and leaves the others unchanged.
+ */
+struct St4TabIncrements {
+  float delu;    ///< Wind speed increment of TAUT (DELU).
+  float deltauw; ///< Stress increment of TAUT (DELTAUW).
+  float delust;  ///< u* increment of TAUHFT and TAUHFT2 (DELUST).
+  float delalp;  ///< Alpha increment of TAUHFT and TAUHFT2 (DELALP).
+  float deltail; ///< Tail level increment of TAUHFT2 (DELTAIL).
+};
+
 namespace ww4_st4 {
 
 // --- St4SinTables -----------------------------------------------------------
@@ -299,6 +367,98 @@ St4Stress compute_w3sin4(std::span<const float> action_density,
                          const St4SinBins &bins, const St4SinTables &tables,
                          std::span<float> source_term,
                          std::span<float> diagonal_term, std::span<int> llws);
+
+// --- compute_tabu_stress ----------------------------------------------------
+/**
+ * @brief Table of the friction velocity TAUT(TAUW, U10) (TABU_STRESS).
+ * @param grid Settings and constants.
+ * @param[out] taut TAUT(0:ITAUMAX, 0:JUMAX) in Fortran order.
+ * @param[in,out] inc Increments; delu and deltauw are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_stress(const St4TabGrid &grid, std::span<float> taut,
+                         St4TabIncrements &inc) noexcept;
+
+// --- compute_tabu_tauhf -----------------------------------------------------
+/**
+ * @brief Table of the high-frequency wave-supported stress TAUHFT(u*,
+ * alpha) (TABU_TAUHF).
+ * @param sigmax Highest radian frequency of the model (SIGMAX).
+ * @param grid Settings and constants.
+ * @param[out] tauhft TAUHFT(0:IUSTAR, 0:IALPHA) in Fortran order.
+ * @param[in,out] inc Increments; delust and delalp are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_tauhf(float sigmax, const St4TabGrid &grid,
+                        std::span<float> tauhft,
+                        St4TabIncrements &inc) noexcept;
+
+// --- compute_tabu_tauhf2 ----------------------------------------------------
+/**
+ * @brief Tables of the high-frequency wave-supported stress TAUHFT(u*,
+ * alpha) and TAUHFT2(u*, alpha, tail level) (TABU_TAUHF2).
+ * @param sigmax Highest radian frequency of the model (SIGMAX).
+ * @param grid Settings and constants.
+ * @param compute False to set only the increments (tables read from file).
+ * @param[out] tauhft TAUHFT(0:IUSTAR, 0:IALPHA) in Fortran order.
+ * @param[out] tauhft2 TAUHFT2(0:IUSTAR, 0:IALPHA, 0:ILEVTAIL).
+ * @param[in,out] inc Increments; delust, delalp and deltail are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_tauhf2(float sigmax, const St4TabGrid &grid, bool compute,
+                         std::span<float> tauhft, std::span<float> tauhft2,
+                         St4TabIncrements &inc) noexcept;
+
+// --- St4InitBins ------------------------------------------------------------
+/**
+ * @brief Frequencies and directions of the spectral grid for INSIN4.
+ */
+struct St4InitBins {
+  std::span<const float> sig;  ///< Radian frequencies SIG(1:NK).
+  std::span<const float> th;   ///< Directions TH(1:NTH) in rad.
+  std::span<const float> dsip; ///< Frequency bandwidths DSIP(1:NK).
+  std::span<const float> ecos; ///< Cosine of the direction of each bin.
+};
+
+// --- St4InitTables ----------------------------------------------------------
+/**
+ * @brief Tables of the dissipation computed by INSIN4, in Fortran order
+ * (allocated by the caller; DCKI and QBI are only used if SSDSBCK > 0 and
+ * CUMULW only if SSDSC(3) < 0).
+ */
+struct St4InitTables {
+  std::span<int> satindices;   ///< SATINDICES(nsat, nth).
+  std::span<float> satweights; ///< SATWEIGHTS(nsat, nth).
+  std::span<int> iktab;        ///< IKTAB(ldiktab, ndtab).
+  std::span<float> dcki;       ///< DCKI(nkhs, nkd).
+  std::span<float> qbi;        ///< QBI(nkhs, nkd).
+  std::span<float> cumulw;     ///< CUMULW(ldcumulw, nspec).
+};
+
+// --- compute_insin4 ---------------------------------------------------------
+/**
+ * @brief Tables of the dissipation of ST4 (sections 2 and 3 of INSIN4).
+ * @param grid Settings and constants.
+ * @param bins Frequencies and directions.
+ * @param[out] tables Tables to fill.
+ * @return DIKCUMUL, the difference in frequency bands of the cumulative
+ * effect (0 if SSDSC(3) >= 0).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
+                   const St4InitTables &tables);
 
 // --- St4SdsTables -----------------------------------------------------------
 /**
@@ -502,6 +662,64 @@ int w3sin4_cpp(const float *A, const float *CG, const float *K, float U,
                const float *ESIN, const float *TAUHFT, int NTAUHFT,
                const float *TAUHFT2, int NTAUHFT2, const float *FWTABLE,
                St4Stress *STRESS, float *S, float *D, int *LLWS) noexcept;
+
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_stress, bound in
+ * w3src4md.F90 as BIND(C, name="tabu_stress_cpp").
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param[out] TAUT Table TAUT(0:ITAUMAX,0:JUMAX).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ */
+void tabu_stress_cpp(const St4TabGrid *GRID, float *TAUT,
+                     St4TabIncrements *INC) noexcept;
+
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_tauhf, bound in
+ * w3src4md.F90 as BIND(C, name="tabu_tauhf_cpp").
+ * @param SIGMAX Highest radian frequency of the model.
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ */
+void tabu_tauhf_cpp(float SIGMAX, const St4TabGrid *GRID, float *TAUHFT,
+                    St4TabIncrements *INC) noexcept;
+
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_tauhf2, bound in
+ * w3src4md.F90 as BIND(C, name="tabu_tauhf2_cpp").
+ * @param SIGMAX Highest radian frequency of the model.
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param COMPUTE 1 to compute the tables, 0 to set only the increments.
+ * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
+ * @param[out] TAUHFT2 Table TAUHFT2(0:IUSTAR,0:IALPHA,0:ILEVTAIL).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ */
+void tabu_tauhf2_cpp(float SIGMAX, const St4TabGrid *GRID, int COMPUTE,
+                     float *TAUHFT, float *TAUHFT2,
+                     St4TabIncrements *INC) noexcept;
+
+/**
+ * @brief Fortran interface to ww4_st4::compute_insin4, bound in
+ * w3src4md.F90 as BIND(C, name="insin4_cpp").
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param SIG Radian frequencies SIG(1:NK).
+ * @param TH Directions TH(1:NTH).
+ * @param DSIP Frequency bandwidths DSIP(1:NK).
+ * @param ECOS Cosine of the direction of each bin (NSPEC).
+ * @param[out] SATINDICES Indices of the saturation (NSAT,NTH).
+ * @param[out] SATWEIGHTS Weights of the saturation (NSAT,NTH).
+ * @param[out] IKTAB Upper indices of the windows (LDIKTAB,NDTAB).
+ * @param[out] DCKI Tabulated dissipation (NKHS,NKD).
+ * @param[out] QBI Tabulated breaking probability (NKHS,NKD).
+ * @param[out] CUMULW Weights of the cumulative effect (LDCUMULW,NSPEC).
+ * @param[out] DIKCUMUL Difference in frequency bands of the cumulative
+ * effect.
+ * @return 0 on success, 1 if the work arrays could not be allocated.
+ */
+int insin4_cpp(const St4TabGrid *GRID, const float *SIG, const float *TH,
+               const float *DSIP, const float *ECOS, int *SATINDICES,
+               float *SATWEIGHTS, int *IKTAB, float *DCKI, float *QBI,
+               float *CUMULW, int *DIKCUMUL) noexcept;
 
 } // extern "C"
 

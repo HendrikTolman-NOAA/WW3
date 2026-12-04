@@ -42,6 +42,7 @@ MODULE W3SRC4MD
   !/    01-Mar-2023 : Clean up of SDS4                    ( version 7.14 )
   !/    03-Dec-2026 : W3SDS4 computed in C++ (ST4_ww3.cpp) ( version X.XX )
   !/    04-Dec-2026 : W3SPR4, W3SIN4, CALC_USTAR in C++    ( version X.XX )
+  !/    04-Dec-2026 : INSIN4 and TABU routines in C++      ( version X.XX )
   !/
   !  1. Purpose :
   !
@@ -83,7 +84,9 @@ MODULE W3SRC4MD
   !     - The computation of W3SDS4 is done in C++ (W3SDS4_CPP,
   !       ST4_ww3.cpp, declared in ST4_ww3.h) since 03-Dec-2026, as the
   !       first stage of the conversion of ST4, and the computations of
-  !       W3SPR4, W3SIN4 and CALC_USTAR since 04-Dec-2026 (second stage).
+  !       W3SPR4, W3SIN4 and CALC_USTAR since 04-Dec-2026 (second stage),
+  !       and of INSIN4 and the TABU routines (third stage, the tables
+  !       are still stored in Fortran).
   !
   !  6. Switches :
   !
@@ -148,8 +151,26 @@ MODULE W3SRC4MD
   TYPE, BIND(C) :: ST4_STRESS
     REAL(C_FLOAT)  :: TAUWX, TAUWY, TAUWNX, TAUWNY
   END TYPE ST4_STRESS
+  !
+  !  Settings, constants and increments for the C++ computations of INSIN4
+  !  and the TABU routines (St4TabGrid and St4TabIncrements in ST4_ww3.h)
+  !
+  TYPE, BIND(C) :: ST4_TAB_GRID
+    INTEGER(C_INT) :: NK, NTH, NSPEC, NSAT, LDIKTAB, NDTAB, NKHS, NKD,  &
+         NKHI, FAC_KD2, LDCUMULW, ITAUMAX, JUMAX, IUSTAR,   &
+         IALPHA, ILEVTAIL
+    REAL(C_FLOAT)  :: DTH, XFR, SSDSDTH, SSDSCOS, SSDSC3, SSDSBRF1,     &
+         SSDSBCK, SSDSBINT, SSDSPBK, SSDSABK, SSDSHCK,      &
+         FAC_KD1, KHSMAX, KHMAX, UMAX, TAUWMAX, AALPHA,     &
+         BBETA, ZZALP, ZZ0MAX, ZZWND, GRAV, KAPPA, RADE
+  END TYPE ST4_TAB_GRID
+  !
+  TYPE, BIND(C) :: ST4_TAB_INCREMENTS
+    REAL(C_FLOAT)  :: DELU, DELTAUW, DELUST, DELALP, DELTAIL
+  END TYPE ST4_TAB_INCREMENTS
   PRIVATE :: ST4_SDS_GRID, ST4_SIN_GRID, ST4_MEAN, ST4_STRESS,         &
-       ST4_SIN_GRID_SET
+       ST4_SIN_GRID_SET, ST4_TAB_GRID, ST4_TAB_INCREMENTS,       &
+       ST4_TAB_GRID_SET
   !/
 CONTAINS
   !/ ------------------------------------------------------------------- /
@@ -589,6 +610,7 @@ CONTAINS
     !/                  +-----------------------------------+
     !/
     !/    30-Aug-2010 : Origination.                        ( version 3.14-Ifremer )
+    !/    04-Dec-2026 : Sections 2 and 3 in C++ (ST4_ww3.cpp) ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -606,7 +628,10 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
+    !      INSIN4_CPP Func. C++     Sections 2 and 3 (ST4_ww3.cpp).
+    !      TABU_STRESS, TABU_TAUHF, TABU_TAUHF2
+    !                Subr. W3SRC4MD Stress tables.
+    !      EXTCDE    Subr. W3SERVMD Program abort.
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -622,31 +647,44 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Sections 2 and 3 are computed in C++ (INSIN4_CPP, ST4_ww3.cpp)
+    !       since 04-Dec-2026; the allocations of section 1 stay here. The
+    !       possible bugs that are kept are documented in ST4_ww3.cpp.
+    !
     !  8. Structure :
     !
     !     See source code.
     !
     !  9. Switches :
     !
-    !     !/S  Enable subroutine tracing.
+    !     None.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: TPIINV, RADE, GRAV
-    !USE W3ODATMD,  ONLY: NDSE
-    USE W3DISPMD,  ONLY: WAVNU2
-    USE W3GDATMD,  ONLY: SIG, DSIP, NK, NTH, TTAUWSHELTER,             &
-         SSDSDTH, SSDSCOS, TH, DTH, XFR, ECOS,         &
-         SSDSC,  SSDSBRF1, SSDSBCK, SSDSBINT, SSDSPBK, &
-         SSDSABK, SSDSHCK, IKTAB, DCKI, SATINDICES,    &
-         SATWEIGHTS, CUMULW, NKHS, NKD, NDTAB, QBI,    &
-         SINTAILPAR
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
+    USE W3GDATMD,  ONLY: SIG, DSIP, NK, NTH, TTAUWSHELTER, TH, ECOS,   &
+         SSDSBCK, IKTAB, DCKI, SATINDICES, SATWEIGHTS, &
+         CUMULW, NKHS, NKD, QBI, SINTAILPAR
+    USE W3ODATMD,  ONLY: NDSE
+    USE W3SERVMD,  ONLY: EXTCDE
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      FUNCTION INSIN4_CPP ( GRID, SIG, TH, DSIP, ECOS, SATINDICES,     &
+           SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, DIKCUMUL )            &
+           BIND(C, NAME='insin4_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST4_TAB_GRID
+        TYPE(ST4_TAB_GRID), INTENT(IN)   :: GRID
+        REAL(C_FLOAT), INTENT(IN)        :: SIG(*), TH(*), DSIP(*),     &
+             ECOS(*)
+        INTEGER(C_INT), INTENT(OUT)      :: SATINDICES(*), IKTAB(*),    &
+             DIKCUMUL
+        REAL(C_FLOAT), INTENT(OUT)       :: SATWEIGHTS(*), DCKI(*),     &
+             QBI(*), CUMULW(*)
+        INTEGER(C_INT)                   :: INSIN4_CPP
+      END FUNCTION INSIN4_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -654,31 +692,14 @@ CONTAINS
     LOGICAL, INTENT(IN)     :: FLTABS
     !/
     !/ ------------------------------------------------------------------- /
-    !/
-    INTEGER  SDSNTH, ITH, I_INT, J_INT, IK, IK2, ITH2 , IS, IS2
-    INTEGER  IKL, ID, ICON, IKD, IKHS, IKH, TOTO
-    REAL     C, C2
-    REAL     DIFF1, DIFF2, BINF, BSUP, CGG, PROF
-    REAL     KIK, DHS, KD, KHS, KH, XT, GAM, DKH, PR, W, EPS
-    REAL     DKD
-    REAL, DIMENSION(:,:)   , ALLOCATABLE :: SIGTAB
-    REAL, DIMENSION(:,:)   , ALLOCATABLE :: K1, K2
-    !/
-    !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
+    INTEGER                 :: IKCUMUL
+    TYPE(ST4_TAB_GRID)      :: GRID
     !/
     !/ ------------------------------------------------------------------- /
     !/
-#ifdef W3_S
-    CALL STRACE (IENT, 'INSIN4')
-#endif
-    !
     ! 1.  Initializations ------------------------------------------------ *
-    !
     !
     ! These precomputed tables are written in mod_def.ww3
     !
@@ -695,153 +716,32 @@ CONTAINS
       END IF
     END IF
     !
-    ! 2.  SPONTANEOUS BREAKING
-    ! 2.a Precomputes the indices for integrating the spectrum to get saturation (TEST 4xx )
+    ! 2.-3. Saturation indices and weights, windows, DCKI, QBI and weights
+    !       of the cumulative effect in C++ (former sections 2 and 3)
     !
-    IF (SSDSDTH.LT.180) THEN
-      SDSNTH  = MIN(NINT(SSDSDTH/(DTH*RADE)),NTH/2-1)
-      SATINDICES(:,:)=1
-      SATWEIGHTS(:,:)=0.
-      DO ITH=1,NTH
-        DO I_INT=ITH-SDSNTH, ITH+SDSNTH
-          J_INT=I_INT
-          IF (I_INT.LT.1)  J_INT=I_INT+NTH
-          IF (I_INT.GT.NTH) J_INT=I_INT-NTH
-          SATINDICES(I_INT-(ITH-SDSNTH)+1,ITH)=J_INT
-          SATWEIGHTS(I_INT-(ITH-SDSNTH)+1,ITH)=          &
-               COS(TH(ITH)-TH(J_INT))**SSDSCOS
-        END DO
-      END DO
-    ELSE
-      SATINDICES(:,:)=1
-      SATWEIGHTS(:,:)=1.
-    END IF
-    !/ ------------------------------------------------------------------- /
-    !
-    ! Precomputes QBI and DCKI (TEST 500)
+    ! Possible bug (documented 04-Dec-2026, kept): DCKI and QBI are
+    ! pointer aliases of MPARS(IGRID)%SRCPS, which this ALLOCATE detaches
+    ! from the data structure of the grid, see ST4_ww3.cpp.
     !
     IF (SSDSBCK.GT.0) THEN
-      !
-      ! Precomputes the indices for integrating the spectrum over frequency bandwidth
-      !
-      BINF=(1-SSDSBINT) ! Banner et al 2002: Hp=4*sqrt(int_0.7^1.3fp E df), SSDSBINT=0.3
-      BSUP=(1+SSDSBINT)
-      KIK=0.
-      !
-      ! High frequency tail for convolution calculation
-      !
-      ALLOCATE(K1(NK,NDTAB))
-      ALLOCATE(K2(NK,NDTAB))
-      ALLOCATE(SIGTAB(NK,NDTAB))
-
-      SIGTAB=0. !contains frequency for upper windows boundaries
-      IKTAB=0  ! contains indices for upper windows boundaries
-
-      DO ID=1,NDTAB
-        TOTO=0
-        PROF=REAL(ID)
-        DO IKL=1,NK ! last window starts at IK=NK
-          CALL WAVNU2(SIG(IKL), PROF, KIK, CGG, 1E-7, 15, ICON)
-          K1(IKL,ID)=KIK  ! wavenumber lower boundary (is directly related to the frequency indices, IK)
-          K2(IKL,ID)=((BSUP/BINF)**2.)*K1(IKL,ID)! wavenumber upper boundary
-          SIGTAB(IKL,ID)=SQRT(GRAV*K2(IKL,ID)*TANH(K2(IKL,ID)*ID)) ! corresponding frequency upper boundary
-          IF(SIGTAB(IKL,ID) .LE. SIG(1)) THEN
-            IKTAB(IKL,ID)=1
-          END IF
-          IF(SIGTAB(IKL,ID) .GT. SIG(NK)) THEN
-            IKTAB(IKL,ID)=NK+TOTO       ! in w3sds4 only windows with IKSUP<=NK will be kept
-            TOTO=1
-          END IF
-          DO IK=1,NK-1
-            DIFF1=0.
-            DIFF2=0.
-            IF(SIG(IK)<SIGTAB(IKL,ID) .AND. SIG(IK+1)>=SIGTAB(IKL,ID)) THEN
-              DIFF1=SIGTAB(IKL,ID)-SIG(IK)   ! seeks the indices of the upper boundary
-              DIFF2=SIG(IK+1)-SIGTAB(IKL,ID)! the indices of lower boudary = IK
-              IF (DIFF1<DIFF2) THEN
-                IKTAB(IKL,ID)=IK
-              ELSE
-                IKTAB(IKL,ID)=IK+1
-              END IF
-            END IF
-          END DO
-        END DO
-      END DO
-      !
-      ! Tabulates DCKI and QBI
-      !
-      DHS=KHSMAX/NKHS ! max value of KHS=KHSMAX
-      DKH=KHMAX/NKHI  ! max value of KH=KHMAX
-      DKD=KDMAX/NKD
       ALLOCATE(DCKI(NKHS,NKD))
       ALLOCATE(QBI(NKHS,NKD))
-      DCKI=0.
-      QBI =0.
-      DO IKD=1,NKD
-        KHS=0.
-        KD=(FAC_KD1**(IKD-FAC_KD2))
-        XT=TANH(KD)
-        GAM=1.0314*(XT**3)-1.9958*(XT**2)+1.5522*XT+0.1885
-        GAM=GAM/2.15
-        DO IKHS=1,NKHS  ! max value of KHS=1.
-          KH=0.
-          KHS=KHS+DHS
-          DO IKH=1,NKHI
-            KH=KH+DKH
-            PR=(4.*KH/(KHS**2.))*exp(-(2*((KH/KHS)**2.)))
-            !              W=1.5*(((KHS)/(SQRT(2.)*GAM*XT))**2.)*(1-exp(-(((KH)/(GAM*XT))**4.))) !CK2002 parameterization
-            W=SSDSABK*(((KHS)/(SQRT(2.)*GAM*XT))**2.)*(1-exp(-(((KH)/(GAM*XT))**SSDSPBK)))
-            EPS=-((((SSDSBCK/(XT**SSDSHCK))*KH)**3.)/4)*SQRT(GRAV/XT)
-            DCKI(IKHS, IKD)= DCKI(IKHS, IKD)+PR*W*EPS*DKH
-            QBI(IKHS, IKD) = QBI(IKHS, IKD) +PR*W*    DKH
-          END DO
-        END DO
-      END DO
-
-      WHERE ( QBI .GT. 1. )
-        QBI = 1.
-      END WHERE
-
-      DEALLOCATE(K1,K2)
-      DEALLOCATE(SIGTAB)
-    ELSE
-      IKTAB(:,:)=1
-      DCKI(:,:) =0.
-      QBI(:,:)  =0.
     END IF
-    !
-    !/ ------------------------------------------------------------------- /
-    !                        CUMULATIVE EFFECT
-    !/ ------------------------------------------------------------------- /
-    !
-    ! Precomputes the weights for the cumulative effect (TEST 441 and 500)
-    !
-    DIKCUMUL = 0
-    IF (SSDSC(3).LT.0.) THEN
-      !       DIKCUMUL is the integer difference in frequency bands
-      !       between the "large breakers" and short "wiped-out waves"
-      DIKCUMUL = NINT(SSDSBRF1/(XFR-1.))
-      !        WRITE(6,*) 'INSIN4b:',DIKCUMUL
-      CUMULW(:,:)=0.
-      DO IK=1,NK
-        C = GRAV/SIG(IK)   ! Valid in deep water only
-        !C = SIG(IK)/K(IK) ! Valid in all water depth ???
-        DO ITH=1,NTH
-          IS=ITH+(IK-1)*NTH
-          DO IK2=1,IK-DIKCUMUL
-            C2 = GRAV/SIG(IK2) ! Valid in deep water only
-            !C2 = SIG(IK2)/K(IK2) ! Valid in all water depth ???
-            DO ITH2=1,NTH
-              IS2=ITH2+(IK2-1)*NTH
-              CUMULW(IS2,IS)=SQRT(C**2+C2**2-2*C*C2*ECOS(1+ABS(ITH2-ITH))) & ! = deltaC
-                   *DSIP(IK2)/(0.5*C2) * DTH                   ! = dk*dtheta (Valid in deep water only)
-            END DO
-          END DO
-        END DO
-      END DO
-    ELSE
-      CUMULW(:,:)=0.
+    CALL ST4_TAB_GRID_SET ( GRID )
+    IF ( INSIN4_CPP ( GRID, SIG(1:NK), TH(1:NTH), DSIP(1:NK), ECOS,    &
+         SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW, IKCUMUL )   &
+         .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
+    DIKCUMUL = IKCUMUL
+    !
+    RETURN
+    !
+    ! Formats
+    !
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN INSIN4 :'/                 &
+         '     MEMORY ALLOCATION FAILED IN C++ (ST4_ww3.cpp)'/)
     !/
     !/ End of INSIN4 ----------------------------------------------------- /
     !/
@@ -868,6 +768,7 @@ CONTAINS
     !/     adapted version (subr. STRESS): J. BIDLOT    ECMWF OCTOBER 2004
     !/     Table values were checkes against the original f90 result and found to
     !/     be identical (at least at 0.001 m/s accuracy)
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !     TO GENERATE friction velocity table TAUT(TAUW,U10)=SQRT(TAU).
@@ -894,7 +795,7 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
+    !      TABU_STRESS_CPP Subr. C++ Computation (ST4_ww3.cpp).
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -916,64 +817,33 @@ CONTAINS
     !
     !  9. Switches :
     !
-    !     !/S  Enable subroutine tracing.
+    !     None.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: KAPPA, GRAV
-    USE W3GDATMD, ONLY: ZZWND, AALPHA, ZZ0MAX
     IMPLICIT NONE
-    INTEGER, PARAMETER      :: NITER=10
-    REAL   , PARAMETER      :: XM=0.50, EPS1=0.00001
-    !     VARIABLE.   TYPE.     PURPOSE.
-    !      *XM*        REAL      POWER OF TAUW/TAU IN ROUGHNESS LENGTH.
-    !      *XNU*       REAL      KINEMATIC VISCOSITY OF AIR.
-    !      *NITER*     INTEGER   NUMBER OF ITERATIONS TO OBTAIN TOTAL STRESS
-    !      *EPS1*      REAL      SMALL NUMBER TO MAKE SURE THAT A SOLUTION
-    !                            IS OBTAINED IN ITERATION WITH TAU>TAUW.
-    ! ----------------------------------------------------------------------
-    INTEGER I,J,ITER
-    REAL ZTAUW,UTOP,CDRAG,WCD,USTOLD,TAUOLD
-    REAL X,UST,ZZ0,F,DELF,ZZ00
+    !/
+    INTERFACE
+      SUBROUTINE TABU_STRESS_CPP ( GRID, TAUT, INC )                   &
+           BIND(C, NAME='tabu_stress_cpp')
+        IMPORT :: C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
+        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
+        REAL(C_FLOAT), INTENT(OUT)            :: TAUT(*)
+        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
+      END SUBROUTINE TABU_STRESS_CPP
+    END INTERFACE
+    !/
+    TYPE(ST4_TAB_GRID)       :: GRID
+    TYPE(ST4_TAB_INCREMENTS) :: INC
     !
+    ! Table in C++ (former code of this routine)
     !
-    DELU    = UMAX/FLOAT(JUMAX)
-    DELTAUW = TAUWMAX/FLOAT(ITAUMAX)
-    DO I=0,ITAUMAX
-      ZTAUW   = (REAL(I)*DELTAUW)**2
-      DO J=0,JUMAX
-        UTOP    = FLOAT(J)*DELU
-        CDRAG   = 0.0012875
-        WCD     = SQRT(CDRAG)
-        USTOLD  = UTOP*WCD
-        TAUOLD  = MAX(USTOLD**2, ZTAUW+EPS1)
-        DO ITER=1,NITER
-          X   = ZTAUW/TAUOLD
-          UST = SQRT(TAUOLD)
-          ZZ00=AALPHA*TAUOLD/GRAV
-          IF (ZZ0MAX.NE.0) ZZ00=MIN(ZZ00,ZZ0MAX)
-          ! Corrects roughness ZZ00 for quasi-linear effect
-          ZZ0 = ZZ00/(1.-X)**XM
-          !ZNU = 0.1*nu_air/UST  ! This was removed by Bidlot in 1996
-          !ZZ0 = MAX(ZNU,ZZ0)
-          F   = UST-KAPPA*UTOP/(ALOG(ZZWND/ZZ0))
-          DELF= 1.-KAPPA*UTOP/(ALOG(ZZWND/ZZ0))**2*2./UST &
-               *(1.-(XM+1)*X)/(1.-X)
-          UST = UST-F/DELF
-          TAUOLD= MAX(UST**2., ZTAUW+EPS1)
-        END DO
-        TAUT(I,J)  = SQRT(TAUOLD)
-      END DO
-    END DO
-    I=ITAUMAX
-    J=JUMAX
-    !
-    !  Force zero wind to have zero stress (Bidlot 1996)
-    !
-    DO I=0,ITAUMAX
-      TAUT(I,0)=0.0
-    END DO
+    CALL ST4_TAB_GRID_SET ( GRID )
+    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
+    CALL TABU_STRESS_CPP ( GRID, TAUT, INC )
+    DELU    = INC%DELU
+    DELTAUW = INC%DELTAUW
     RETURN
   END SUBROUTINE TABU_STRESS
   !/ ------------------------------------------------------------------- /
@@ -1004,6 +874,7 @@ CONTAINS
     !/     the resulting table was checked to be identical to the original f77 result
     !/    14-Aug-2006 : Modified following Bidlot           ( version 2.22.SHOM )
     !/    18-Aug-2006 : Ported to version 3.09
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -1024,7 +895,7 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !       STRACE   Service routine.
+    !       TABU_TAUHF_CPP  Computation in C++ (ST4_ww3.cpp).
     !
     !  5. Called by :
     !
@@ -1040,110 +911,40 @@ CONTAINS
     !
     !  9. Switches :
     !
-    !       !/S      Enable subroutine tracing.
-    !       !/T      Enable test output.
+    !       None.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: KAPPA, GRAV
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
-    USE W3GDATMD, ONLY: AALPHA, BBETA, ZZALP, ZZ0MAX
-    !USE W3GDATMD, ONLY: FACHFE
-#ifdef W3_T
-    USE W3ODATMD, ONLY: NDST
-#endif
-    !
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE TABU_TAUHF_CPP ( SIGMAX, GRID, TAUHFT, INC )          &
+           BIND(C, NAME='tabu_tauhf_cpp')
+        IMPORT :: C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
+        REAL(C_FLOAT), VALUE, INTENT(IN)      :: SIGMAX
+        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
+        REAL(C_FLOAT), INTENT(OUT)            :: TAUHFT(*)
+        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
+      END SUBROUTINE TABU_TAUHF_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
     !/
     REAL, intent(in) :: SIGMAX  !  maximum frequency
     !/
-    !/ ------------------------------------------------------------------- /
-    !/ Local parameters
-    !/
-    !       USTARM  R.A.  Maximum friction velocity
-    !       ALPHAM  R.A.  Maximum Charnock Coefficient
-    !       WLV     R.A.  Water levels.
-    !       UA      R.A.  Absolute wind speeds.
-    !       UD      R.A.  Absolute wind direction.
-    !       U10     R.A.  Wind speed used.
-    !       U10D    R.A.  Wind direction used.
-    ! 10. Source code :
+    TYPE(ST4_TAB_GRID)       :: GRID
+    TYPE(ST4_TAB_INCREMENTS) :: INC
     !
-    !/ ------------------------------------------------------------------- /
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
-    REAL                    :: USTARM, ALPHAM
-    REAL                    :: CONST1, OMEGA, OMEGAC
-    REAL                    :: UST, ZZ0,OMEGACC, CM
-    INTEGER, PARAMETER      :: JTOT=250
-    REAL, ALLOCATABLE       :: W(:)
-    REAL                    :: ZX,ZARG,ZMU,ZLOG,ZZ00,ZBETA
-    REAL                    :: Y,YC,DELY
-    INTEGER                 :: J,K,L
-    REAL                    :: X0
+    ! Table in C++ (former code of this routine)
     !
-#ifdef W3_S
-    CALL STRACE (IENT, 'TABU_HF')
-#endif
-    !
-    USTARM = 5.
-    ALPHAM = 20.*AALPHA
-    DELUST = USTARM/REAL(IUSTAR)
-    DELALP = ALPHAM/REAL(IALPHA)
-    CONST1 = BBETA/KAPPA**2
-    OMEGAC = SIGMAX
-    !
-    TAUHFT(0:IUSTAR,0:IALPHA)=0. !table initialization
-    !
-    ALLOCATE(W(JTOT))
-    W(2:JTOT-1)=1.
-    W(1)=0.5
-    W(JTOT)=0.5
-    X0 = 0.05
-    !
-    DO L=0,IALPHA
-      DO K=0,IUSTAR
-        UST      = MAX(REAL(K)*DELUST,0.000001)
-        ZZ00       = UST**2*AALPHA/GRAV
-        IF (ZZ0MAX.NE.0) ZZ00=MIN(ZZ00,ZZ0MAX)
-        ZZ0       = ZZ00*(1+FLOAT(L)*DELALP/AALPHA)
-        OMEGACC  = MAX(OMEGAC,X0*GRAV/UST)
-        YC       = OMEGACC*SQRT(ZZ0/GRAV)
-        DELY     = MAX((1.-YC)/REAL(JTOT),0.)
-        ! For a given value of UST and ALPHA,
-        ! the wave-supported stress is integrated all the way
-        ! to 0.05*g/UST
-        DO J=1,JTOT
-          Y        = YC+REAL(J-1)*DELY
-          OMEGA    = Y*SQRT(GRAV/ZZ0)
-          ! This is the deep water phase speed
-          CM       = GRAV/OMEGA
-          !this is the inverse wave age, shifted by ZZALP (tuning)
-          ZX       = UST/CM +ZZALP
-          ZARG     = MIN(KAPPA/ZX,20.)
-          ZMU      = MIN(GRAV*ZZ0/CM**2*EXP(ZARG),1.)
-          ZLOG     = MIN(ALOG(ZMU),0.)
-          ZBETA        = CONST1*ZMU*ZLOG**4
-          ! Power of Y in denominator should be FACHFE-4  tail applied here
-          TAUHFT(K,L)  = TAUHFT(K,L)+W(J)*ZBETA/Y*DELY
-        END DO
-#ifdef W3_T
-        WRITE (NDST,9000) L,K,AALPHA+FLOAT(L)*DELALP,UST,TAUHFT(K,L)
-#endif
-      END DO
-    END DO
-    DEALLOCATE(W)
+    CALL ST4_TAB_GRID_SET ( GRID )
+    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
+    CALL TABU_TAUHF_CPP ( SIGMAX, GRID, TAUHFT, INC )
+    DELUST  = INC%DELUST
+    DELALP  = INC%DELALP
     RETURN
-#ifdef W3_T
-9000 FORMAT ('TABU_HF, L, K, ALPHA, UST, TAUHFT(K,L) :',(2I4,3F8.3))
-#endif
   END SUBROUTINE TABU_TAUHF
 
   !/ ------------------------------------------------------------------- /
@@ -1175,6 +976,7 @@ CONTAINS
     !/    15-May-2007 : Origination in WW3                  ( version 3.10.SHOM )
     !/    24-Jan-2013 : Allows to read in table             ( version 4.08 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+    !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -1196,7 +998,7 @@ CONTAINS
     !
     !  4. Subroutines used :
     !
-    !       STRACE   Service routine.
+    !       TABU_TAUHF2_CPP Computation in C++ (ST4_ww3.cpp).
     !
     !  5. Called by :
     !
@@ -1206,30 +1008,38 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - The tables are computed in C++ (TABU_TAUHF2_CPP, ST4_ww3.cpp)
+    !       since 04-Dec-2026; the check, read and write of the file
+    !       ST4TABUHF2.bin stay here for now.
+    !
     !  8. Structure :
     !
     !     See source code.
     !
     !  9. Switches :
     !
-    !       !/S      Enable subroutine tracing.
-    !       !/T      Enable test output.
+    !       None.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
     USE CONSTANTS, ONLY: KAPPA, GRAV, file_endian
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
     USE W3GDATMD, ONLY: AALPHA, BBETA, ZZALP
-    !USE W3GDATMD, ONLY: FACHFE
     USE W3ODATMD, ONLY: NDSE
-#ifdef W3_T
-    USE W3ODATMD, ONLY: NDST
-#endif
     !
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE TABU_TAUHF2_CPP ( SIGMAX, GRID, COMPUTE, TAUHFT,      &
+           TAUHFT2, INC ) BIND(C, NAME='tabu_tauhf2_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST4_TAB_GRID, ST4_TAB_INCREMENTS
+        REAL(C_FLOAT), VALUE, INTENT(IN)      :: SIGMAX
+        TYPE(ST4_TAB_GRID), INTENT(IN)        :: GRID
+        INTEGER(C_INT), VALUE, INTENT(IN)     :: COMPUTE
+        REAL(C_FLOAT), INTENT(INOUT)          :: TAUHFT(*), TAUHFT2(*)
+        TYPE(ST4_TAB_INCREMENTS), INTENT(INOUT) :: INC
+      END SUBROUTINE TABU_TAUHF2_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -1239,29 +1049,7 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    !       USTARM  R.A.  Maximum friction velocity
-    !       ALPHAM  R.A.  Maximum Charnock Coefficient
-    !       WLV     R.A.  Water levels.
-    !       UA      R.A.  Absolute wind speeds.
-    !       UD      R.A.  Absolute wind direction.
-    !       U10     R.A.  Wind speed used.
-    !       U10D    R.A.  Wind direction used.
-    ! 10. Source code :
-    !
-    !/ ------------------------------------------------------------------- /
-#ifdef W3_S
-    INTEGER, SAVE           :: IENT = 0
-#endif
-    REAL                    :: USTARM, ALPHAM, LEVTAILM
-    REAL                    :: CONST1, OMEGA, OMEGAC, LEVTAIL
-    REAL                    :: UST, UST0, ZZ0,OMEGACC, CM
-    REAL                    :: TAUW, TAUW0
-    INTEGER, PARAMETER      :: JTOT=250
-    REAL, ALLOCATABLE       :: W(:)
-    REAL                    :: ZX,ZARG,ZMU,ZLOG,ZBETA
-    REAL                    :: Y,YC,DELY
-    INTEGER                 :: I, J, K, L
-    REAL                    :: X0, INSIGMAX, INAALPHA, INBBETA, INZZALP, INKAPPA, INGRAV
+    REAL                    :: INSIGMAX, INAALPHA, INBBETA, INZZALP, INKAPPA, INGRAV
     INTEGER                 :: INIUSTAR, INIALPHA, INILEVTAIL, IERR
     CHARACTER(160)          :: FNAMETAB
     LOGICAL                 :: NOFILE
@@ -1269,10 +1057,8 @@ CONTAINS
     CHARACTER(LEN=35), PARAMETER :: IDSTR = 'WAVEWATCH III ST4 TABLE FOR STRESS '
     CHARACTER(LEN=10)       :: VERTST=' '
     CHARACTER(LEN=35)       :: IDTST=' '
-    !
-#ifdef W3_S
-    CALL STRACE (IENT, 'TABU_HF')
-#endif
+    TYPE(ST4_TAB_GRID)       :: GRID
+    TYPE(ST4_TAB_INCREMENTS) :: INC
     !
     FNAMETAB='ST4TABUHF2.bin'
     NOFILE=.TRUE.
@@ -1291,88 +1077,28 @@ CONTAINS
       END IF
     END IF
     !
-    USTARM = 5.
-    ALPHAM = 20.*AALPHA
-    LEVTAILM = 0.05
-    DELUST  = USTARM/REAL(IUSTAR)
-    DELALP  = ALPHAM/REAL(IALPHA)
-    DELTAIL = ALPHAM/REAL(ILEVTAIL)
-    CONST1  = BBETA/KAPPA**2
-    OMEGAC  = SIGMAX
+    ! Increments of the tables in C++
+    !
+    CALL ST4_TAB_GRID_SET ( GRID )
+    INC    = ST4_TAB_INCREMENTS ( DELU, DELTAUW, DELUST, DELALP, DELTAIL )
+    CALL TABU_TAUHF2_CPP ( SIGMAX, GRID, 0, TAUHFT, TAUHFT2, INC )
+    DELUST  = INC%DELUST
+    DELALP  = INC%DELALP
+    DELTAIL = INC%DELTAIL
     DO
       IF ( NOFILE ) THEN
         WRITE(NDSE,*) 'Filling 3D look-up table for SIN4. please wait'
         WRITE(NDSE,*)  IDSTR, VERGRD, SIGMAX, AALPHA, BBETA, IUSTAR, IALPHA,  &
              ILEVTAIL, ZZALP, KAPPA, GRAV
         !
-        TAUHFT(0:IUSTAR,0:IALPHA)=0.  !table initialization
+        ! Tables in C++ (former computation of this routine)
         !
-        ALLOCATE(W(JTOT))
-        W(2:JTOT-1)=1.
-        W(1)=0.5
-        W(JTOT)=0.5
-        X0 = 0.05
-        !
-        DO K=0,IUSTAR
-          UST0      = MAX(REAL(K)*DELUST,0.000001)
-          DO L=0,IALPHA
-            UST=UST0
-            ZZ0       = UST0**2*(AALPHA+FLOAT(L)*DELALP)/GRAV
-            OMEGACC  = MAX(OMEGAC,X0*GRAV/UST)
-            YC       = OMEGACC*SQRT(ZZ0/GRAV)
-            DELY     = MAX((1.-YC)/REAL(JTOT),0.)
-            ! For a given value of UST and ALPHA,
-            ! the wave-supported stress is integrated all the way
-            ! to 0.05*g/UST
-            DO I=0,ILEVTAIL
-              LEVTAIL=REAL(I)*DELTAIL
-              TAUHFT(K,L)=0.
-              TAUHFT2(K,L,I)=0.
-              TAUW0=UST0**2
-              TAUW=TAUW0
-              DO J=1,JTOT
-                Y        = YC+REAL(J-1)*DELY
-                OMEGA    = Y*SQRT(GRAV/ZZ0)
-                ! This is the deep water phase speed
-                CM       = GRAV/OMEGA
-                !this is the inverse wave age, shifted by ZZALP (tuning)
-                ZX       = UST0/CM +ZZALP
-                ZARG     = MIN(KAPPA/ZX,20.)
-                ZMU      = MIN(GRAV*ZZ0/CM**2*EXP(ZARG),1.)
-                ZLOG     = MIN(ALOG(ZMU),0.)
-                ZBETA        = CONST1*ZMU*ZLOG**4
-                ! Power of Y in denominator should be FACHFE-4
-                TAUHFT(K,L)  = TAUHFT(K,L)+W(J)*ZBETA/Y*DELY
-                ZX       = UST/CM +ZZALP
-                ZARG     = MIN(KAPPA/ZX,20.)
-                ZMU      = MIN(GRAV*ZZ0/CM**2*EXP(ZARG),1.)
-                ZLOG     = MIN(ALOG(ZMU),0.)
-                ZBETA        = CONST1*ZMU*ZLOG**4
-                ! Power of Y in denominator should be FACHFE-4
-                TAUHFT2(K,L,I)  = TAUHFT2(K,L,I)+W(J)*ZBETA*(UST/UST0)**2/Y*DELY
-                TAUW=TAUW-W(J)*UST**2*ZBETA*LEVTAIL/Y*DELY
-                UST=SQRT(MAX(TAUW,0.))
-              END DO
-#ifdef W3_T
-              WRITE (NDST,9000) K,L,I,UST0,AALPHA+FLOAT(L)*DELALP,LEVTAIL,TAUHFT2(K,L,I)
-#endif
-            END DO
-          END DO
-        END DO
-        DEALLOCATE(W)
+        CALL TABU_TAUHF2_CPP ( SIGMAX, GRID, 1, TAUHFT, TAUHFT2, INC )
         OPEN (993,FILE=FNAMETAB,form='UNFORMATTED', convert=file_endian,IOSTAT=IERR,STATUS='UNKNOWN')
         WRITE(993) IDSTR, VERGRD, SIGMAX, AALPHA, BBETA, IUSTAR, IALPHA, ILEVTAIL, ZZALP, KAPPA, GRAV
         WRITE(993) TAUHFT(0:IUSTAR,0:IALPHA)
         WRITE(993) TAUHFT2
         CLOSE(993)
-        !DO K=0,IUSTAR
-        !  DO L=0,IALPHA
-        !    DO I=0,ILEVTAIL
-        !      WRITE(995,*) K,L,I,MAX(REAL(K)*DELUST,0.000001),AALPHA+FLOAT(L)*DELALP,REAL(I)*DELTAIL,TAUHFT(K,L),TAUHFT2(K,L,I)
-        !      END DO
-        !    END DO
-        !  END DO
-        !
       ELSE
         WRITE(NDSE,*) 'Reading 3D look-up table for SIN4 from file.'
         READ(993,IOSTAT=IERR ) TAUHFT(0:IUSTAR,0:IALPHA)
@@ -1392,9 +1118,6 @@ CONTAINS
     END DO
     !
     RETURN
-#ifdef W3_T
-9000 FORMAT (' TEST TABU_HFT2, K, L, I, UST, ALPHA, LEVTAIL, TAUHFT2(K,L,I) :',(3I4,4F10.5))
-#endif
   END SUBROUTINE TABU_TAUHF2
 
   !/ ------------------------------------------------------------------- /
@@ -1811,6 +1534,72 @@ CONTAINS
     GRID%CAPCHNK      = CAPCHNK(1:10)
     !/
   END SUBROUTINE ST4_SIN_GRID_SET
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Settings and constants for the C++ computations of INSIN4 and
+  !>  the TABU routines.
+  !>
+  !> @param[out] GRID  Settings and constants (St4TabGrid in ST4_ww3.h).
+  !>
+  !> @author H. L. Tolman  @date 04-Dec-2026
+  !>
+  SUBROUTINE ST4_TAB_GRID_SET ( GRID )
+    !/
+    !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/
+    USE CONSTANTS, ONLY: GRAV, KAPPA, RADE
+    USE W3GDATMD, ONLY: NK, NTH, NSPEC, DTH, XFR, SSDSDTH, SSDSCOS,   &
+         SSDSC, SSDSBRF1, SSDSBCK, SSDSBINT, SSDSPBK,  &
+         SSDSABK, SSDSHCK, NKHS, NKD, NDTAB, AALPHA,   &
+         BBETA, ZZALP, ZZ0MAX, ZZWND, SATINDICES,      &
+         IKTAB, CUMULW
+    !/
+    IMPLICIT NONE
+    !/
+    TYPE(ST4_TAB_GRID), INTENT(OUT) :: GRID
+    !/
+    GRID%NK       = NK
+    GRID%NTH      = NTH
+    GRID%NSPEC    = NSPEC
+    GRID%NSAT     = SIZE(SATINDICES,1)
+    GRID%LDIKTAB  = SIZE(IKTAB,1)
+    GRID%NDTAB    = NDTAB
+    GRID%NKHS     = NKHS
+    GRID%NKD      = NKD
+    GRID%NKHI     = NKHI
+    GRID%FAC_KD2  = FAC_KD2
+    GRID%LDCUMULW = SIZE(CUMULW,1)
+    GRID%ITAUMAX  = ITAUMAX
+    GRID%JUMAX    = JUMAX
+    GRID%IUSTAR   = IUSTAR
+    GRID%IALPHA   = IALPHA
+    GRID%ILEVTAIL = ILEVTAIL
+    GRID%DTH      = DTH
+    GRID%XFR      = XFR
+    GRID%SSDSDTH  = SSDSDTH
+    GRID%SSDSCOS  = SSDSCOS
+    GRID%SSDSC3   = SSDSC(3)
+    GRID%SSDSBRF1 = SSDSBRF1
+    GRID%SSDSBCK  = SSDSBCK
+    GRID%SSDSBINT = SSDSBINT
+    GRID%SSDSPBK  = SSDSPBK
+    GRID%SSDSABK  = SSDSABK
+    GRID%SSDSHCK  = SSDSHCK
+    GRID%FAC_KD1  = FAC_KD1
+    GRID%KHSMAX   = KHSMAX
+    GRID%KHMAX    = KHMAX
+    GRID%UMAX     = UMAX
+    GRID%TAUWMAX  = TAUWMAX
+    GRID%AALPHA   = AALPHA
+    GRID%BBETA    = BBETA
+    GRID%ZZALP    = ZZALP
+    GRID%ZZ0MAX   = ZZ0MAX
+    GRID%ZZWND    = ZZWND
+    GRID%GRAV     = GRAV
+    GRID%KAPPA    = KAPPA
+    GRID%RADE     = RADE
+    !/
+  END SUBROUTINE ST4_TAB_GRID_SET
 
 
 END MODULE W3SRC4MD

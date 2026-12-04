@@ -6,11 +6,12 @@
  * @file ST4_ww3.cpp
  * @brief Implementation of the single-point Ardhuin et al. (ST4) source term
  * routines for WAVEWATCH IV (WW4).
- * @details Translation of W3SDS4 (first stage of the conversion of ST4) and
- * of W3SPR4, W3SIN4 and CALC_USTAR (second stage) of w3src4md.F90
- * (declarations in ST4_ww3.h). The possible bugs that are kept are also
- * marked with a "Possible bug" comment at the corresponding lines below and
- * in w3src4md.F90.
+ * @details Translation of W3SDS4 (first stage of the conversion of ST4), of
+ * W3SPR4, W3SIN4 and CALC_USTAR (second stage), and of INSIN4, TABU_STRESS,
+ * TABU_TAUHF and TABU_TAUHF2 with the dispersion relation WAVNU2 of
+ * w3dispmd.F90 (third stage) of w3src4md.F90 (declarations in ST4_ww3.h). The
+ * possible bugs that are kept are also marked with a "Possible bug" comment at
+ * the corresponding lines below and in w3src4md.F90.
  *
  * Method of the wind input (W3SIN4): the input of Janssen (1991) as in WAM
  * (ECWAM), with the growth parameter beta of the critical height of the
@@ -34,6 +35,19 @@
  * wave-supported stress, interpolated in the table TAUT or solved with
  * Newton iterations (with the optional Charnock coefficient of CAPCHNK). With
  * the FLX5 switch the stress of the atmosphere is used (W3FLX5, Fortran).
+ *
+ * Method of the initialization (INSIN4 and the TABU routines): the tables
+ * of the friction velocity TAUT(TAUW, U10) (TABU_STRESS, Newton iterations
+ * as in WAM) and of the stress supported by the tail TAUHFT(u*, alpha)
+ * (TABU_TAUHF) and TAUHFT2(u*, alpha, tail level) (TABU_TAUHF2, with the
+ * sheltering along the tail), integrated with the trapezoidal rule (Bidlot
+ * and Janssen, 2003). For the dissipation: the indices and weights for the
+ * integration of the saturation over the directions, for breaking option 2
+ * the frequency windows IKTAB for the depths 1 to NDTAB m and the tabulated
+ * dissipation DCKI and breaking probability QBI of Filipot and Ardhuin
+ * (2012) as functions of the relative depth kd and kHs (with the breaking
+ * of Chawla and Kirby (2002) integrated over a Rayleigh distribution), and
+ * for SSDSC(3) < 0 the weights CUMULW of the cumulative effect.
  *
  * Method of the dissipation (W3SDS4): the dissipation of ST4 consists of a
  * spontaneous breaking term, a cumulative breaking term and a wave-turbulence
@@ -78,6 +92,20 @@
  *   are the same.
  * - If the work arrays cannot be allocated, W3SIN4 writes a message and
  *   stops the program.
+ *
+ * Changes from the Fortran code of INSIN4 and the TABU routines:
+ * - The tables are still allocated, stored and written to the model
+ *   definition file by the Fortran code; the check, read and write of the
+ *   file ST4TABUHF2.bin of TABU_TAUHF2 also stay in the Fortran code. They
+ *   move to the C++ code, with a separate table file, in a later stage.
+ * - WAVNU2 of W3DISPMD is translated as a local function (only the
+ *   arguments of INSIN4: EPS = 1e-7, NMAX = 15); the group velocity and the
+ *   convergence flag are not computed, as INSIN4 does not use them. The work
+ *   arrays K1, K2 and SIGTAB of INSIN4 are local values.
+ * - TAUHFT is computed once in TABU_TAUHF2 instead of for each tail level
+ *   (same result).
+ * - The S and T switch code is removed. If the work arrays cannot be
+ *   allocated, INSIN4 writes a message and stops the program.
  *
  * Changes from the Fortran code of W3SDS4:
  * - The lookup tables of INSIN4 (SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
@@ -145,6 +173,37 @@
  *   a convergence check.
  * - W3SIN4 does not use its arguments CD, IX, IY and BRLAMBDA, and W3SPR4
  *   changes its argument USTAR to MAX(0.0001, USTAR) also with FLX5.
+ * - Possible bug: TABU_TAUHF2 computes the increment of the tail level as
+ *   DELTAIL = ALPHAM / ILEVTAIL with ALPHAM = 20 AALPHA, the range of the
+ *   Charnock coefficient, while LEVTAILM = 0.05 is set but not used.
+ * - Possible bug: in TABU_TAUHF2, the friction velocity UST is not reset
+ *   for each tail level, so that the first integration step of tail level
+ *   I >= 2 uses the friction velocity at the end of the integration of level
+ *   I - 1 (the stress TAUW is reset).
+ * - Possible bug: with sheltering (TTAUWSHELTER > 0), TABU_TAUHF2 overwrites
+ *   TAUHFT of TABU_TAUHF with a table computed with the Charnock coefficient
+ *   AALPHA + alpha instead of AALPHA (1 + alpha / AALPHA) (the same value up
+ *   to rounding) and without the limit ZZ0MAX of the roughness.
+ * - Possible bug: TABU_TAUHF2 (Fortran) accepts a truncated file
+ *   ST4TABUHF2.bin (end of file, IOSTAT < 0, is not tested), and does not
+ *   close unit 993 if the version, SIGMAX, AALPHA or BBETA of the file differ.
+ * - Possible bug: INSIN4 (Fortran) allocates DCKI and QBI again for SSDSBCK
+ *   > 0; these are pointer aliases of MPARS(IGRID)%SRCPS, which the
+ *   allocation detaches from the data structure of the grid (the memory of
+ *   the grid holds the values read from the model definition file, which
+ *   are used after the next W3SETG).
+ * - Possible bug: the weights CUMULW use ECOS(1 + ABS(ITH2 - ITH)), which is
+ *   the cosine of the angle between the directions only if TH(1) = 0.
+ * - Possible bug: the weights SATWEIGHTS are COS(Delta theta)**SSDSCOS; for
+ *   SSDSDTH above 90 degrees the cosine is negative and a non-integer power
+ *   gives NaN.
+ * - The convergence of WAVNU2 is not checked by INSIN4 (ICON is not used).
+ * - The table TAUT (used by CALC_USTAR for SINTAILPAR(1) > 0.5) does not
+ *   include the Charnock coefficient of CAPCHNK, the viscous roughness
+ *   SINTAILPAR(5) and the limit XMIN of the iterations of CALC_USTAR.
+ * - When the model definition file is read, W3IOGR reads the tables of
+ *   INSIN4 and then calls INSIN4, which computes SATINDICES, SATWEIGHTS,
+ *   IKTAB, DCKI, QBI and CUMULW again (for SINTAILPAR(1) > 0.5).
  *
  * Floating point: all computations are in single precision, as in the
  * Fortran code. Real powers (x**y) are evaluated with std::pow in single
@@ -160,6 +219,14 @@
  * expressions of w3src4md.F90 with the vector functions of glibc (libmvec,
  * _ZGVbN4vv_powf and _ZGVbN4v_expf), which differ from the scalar functions
  * in the last bit (as for NL3, see NL3_ww3.cpp).
+ * Possible bug (reproducibility, tested): in the loop over the relative
+ * depths of DCKI and QBI in INSIN4, gfortran with -O2 or -O3 evaluates
+ * KD = FAC_KD1**(IKD-FAC_KD2) of the first depth (IKD = 1) at compile time
+ * (partial redundancy elimination, -ftree-pre), with a higher accuracy than
+ * the repeated squaring of __powisf2 used for the other depths and at -O0
+ * and -O1. DCKI(:,1) and QBI(:,1) (kd = 4.8e-5) then differ up to 4e-5
+ * relative. The C++ code uses the repeated squaring for all depths; it is
+ * bitwise identical to the Fortran code compiled with -fno-tree-pre.
  *
  * References:
  * - Ardhuin, F., E. Rogers, A. V. Babanin, J.-F. Filipot, R. Magne, A. Roland,
@@ -190,6 +257,10 @@
  *   Res., 102, 15781-15796.
  * - Donelan, M. A., 2018: On the decrease of the oceanic drag coefficient in
  *   high winds. J. Geophys. Res. Oceans, 123, 1485-1501.
+ * - Bidlot, J. and P. Janssen, 2003: Unresolved bias in the wave stress
+ *   computation. ECMWF Technical Memorandum, 3 December 2003.
+ * - Chawla, A. and J. T. Kirby, 2002: Monochromatic and random wave
+ *   breaking at blocking points. J. Geophys. Res., 107, 3067.
  * - WAVEWATCH III Development Group, WAVEWATCH III user manual, section ST4.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
@@ -202,8 +273,9 @@
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3src4md.F90
- * (W3SPR4, W3SIN4, CALC_USTAR, W3SDS4) by F. Ardhuin, H. L. Tolman, F. Leckler
- * and L. Romero.
+ * (W3SPR4, W3SIN4, CALC_USTAR, W3SDS4, INSIN4, TABU_STRESS, TABU_TAUHF,
+ * TABU_TAUHF2) by F. Ardhuin, H. L. Tolman, F. Leckler and L. Romero, and
+ * w3dispmd.F90 (WAVNU2) by H. L. Tolman.
  * @date Initial: 2026-12-03
  * @date Last update: 2026-12-04
  */
@@ -217,6 +289,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -1616,11 +1689,560 @@ St4Stress compute_w3sin4(const std::span<const float> action_density,
   return out;
 }
 
+// --- INSIN4 and the TABU routines -------------------------------------------
+
+namespace {
+
+/// Number of integration steps of TABU_TAUHF and TABU_TAUHF2 (JTOT).
+constexpr int kTabSteps = 250;
+/// Lowest nondimensional frequency of the tail integration (X0).
+constexpr float kTabX0 = 0.05F;
+/// Largest friction velocity of TAUHFT and TAUHFT2 (USTARM).
+constexpr float kUstarMax = 5.F;
+/// Factor of the largest Charnock coefficient of TAUHFT (ALPHAM / AALPHA).
+constexpr float kAlphaFactor = 20.F;
+/// Relative accuracy of the dispersion relation in INSIN4 (WAVNU2 EPS).
+constexpr float kWavnuAccuracy = 1E-7F;
+/// Largest number of iterations of the dispersion relation (WAVNU2 NMAX).
+constexpr int kWavnuIterations = 15;
+/// Limit on k h (and 2 k h) above which WAVNU2 uses deep water expressions.
+constexpr float kDeepLimit = 25.0F;
+
+// --- integer_power ----------------------------------------------------------
+/**
+ * @brief Real value to an integer power, as gfortran (x**n with a variable
+ * integer n, __powisf2 of libgcc, as in NL3_ww3.cpp).
+ * @param value The value x.
+ * @param exponent The power n.
+ * @return x**n.
+ */
+float integer_power(float value, const int exponent) noexcept {
+  unsigned int n = exponent < 0 ? 0U - static_cast<unsigned int>(exponent)
+                                : static_cast<unsigned int>(exponent);
+  float result = (n % 2U) != 0U ? value : 1.0F;
+  while ((n >>= 1U) != 0U) {
+    value = value * value;
+    if ((n % 2U) != 0U) {
+      result = result * value;
+    }
+  }
+  return exponent < 0 ? 1.0F / result : result;
+}
+
+// --- wavnu2 -----------------------------------------------------------------
+/**
+ * @brief Wavenumber of the dispersion relation with Newton iterations
+ * (WAVNU2 of w3dispmd.F90, as in NL3_ww3.cpp but with the accuracy and the
+ * number of iterations of INSIN4).
+ * @param w Radian frequency.
+ * @param h Water depth.
+ * @param grav Acceleration of gravity.
+ * @return The wavenumber (the group velocity is not used by INSIN4).
+ */
+float wavnu2(const float w, const float h, const float grav) noexcept {
+  float kold = 0.0F;
+  const float w0 = std::abs(w);
+  float k = 0.0F;
+  if (w0 < std::sqrt(grav / h)) {
+    k = w0 / std::sqrt(grav * h);
+  } else {
+    k = w0 * w0 / grav;
+  }
+  for (int i = 1; i <= kWavnuIterations; ++i) {
+    const float dif = std::abs(k - kold);
+    const float rdif = (k != 0.0F) ? dif / k : 0.0F;
+    if (dif < kWavnuAccuracy && rdif < kWavnuAccuracy) {
+      break;
+    }
+    kold = k;
+    const float f = (grav * kold * std::tanh(kold * h)) - (w0 * w0);
+    float fd = 0.0F;
+    if (kold * h > kDeepLimit) {
+      fd = grav * std::tanh(kold * h);
+    } else {
+      const float c = std::cosh(kold * h);
+      fd = (grav * std::tanh(kold * h)) + (grav * kold * h / (c * c));
+    }
+    k = kold - (f / fd);
+  }
+  return w < 0.0F ? -k : k;
+}
+
+// --- tail_integrand ---------------------------------------------------------
+/**
+ * @brief Growth parameter of the tail of TABU_TAUHF and TABU_TAUHF2 (ZBETA)
+ * at the phase speed cm.
+ * @param ust Friction velocity.
+ * @param cm Phase speed.
+ * @param zz0 Roughness length.
+ * @param const1 BBETA / KAPPA**2.
+ * @param grid Settings and constants.
+ * @return ZBETA.
+ */
+float tail_integrand(const float ust, const float cm, const float zz0,
+                     const float const1, const St4TabGrid &grid) noexcept {
+  // inverse wave age, shifted by ZZALP (tuning)
+  const float zx = (ust / cm) + grid.zzalp;
+  const float zarg = std::min(20.F, grid.kappa / zx);
+  const float zmu = std::min(1.F, grid.grav * zz0 / (cm * cm) * std::exp(zarg));
+  const float zlog = std::min(0.F, std::log(zmu));
+  return const1 * zmu * fourth_power(zlog);
+}
+
+// --- trapezoid_weight -------------------------------------------------------
+/**
+ * @brief Weight of the trapezoidal rule W(J) of the TABU routines.
+ * @param j Step (1 to JTOT).
+ * @return 0.5 for the first and last steps, otherwise 1.
+ */
+constexpr float trapezoid_weight(const int j) noexcept {
+  return (j == 1 || j == kTabSteps) ? 0.5F : 1.F;
+}
+
+// --- saturation_indices -----------------------------------------------------
+/**
+ * @brief Indices and weights for the integration of the saturation (section
+ * 2.a of INSIN4).
+ * @param grid Settings and constants.
+ * @param bins Directions.
+ * @param tables Tables to fill (SATINDICES, SATWEIGHTS).
+ */
+void saturation_indices(const St4TabGrid &grid, const St4InitBins &bins,
+                        const St4InitTables &tables) noexcept {
+  std::ranges::fill(tables.satindices, 1);
+  if (grid.ssdsdth < 180) {
+    std::ranges::fill(tables.satweights, 0.0F);
+    const int sdsnth = std::min(
+        static_cast<int>(std::lround(grid.ssdsdth / (grid.dth * grid.rade))),
+        (grid.nth / 2) - 1);
+    const auto nsat = static_cast<std::size_t>(grid.nsat);
+    for (int ith = 1; ith <= grid.nth; ++ith) {
+      for (int i_int = ith - sdsnth; i_int <= ith + sdsnth; ++i_int) {
+        int j_int = i_int;
+        if (i_int < 1) {
+          j_int = i_int + grid.nth;
+        }
+        if (i_int > grid.nth) {
+          j_int = i_int - grid.nth;
+        }
+        const std::size_t ij =
+            static_cast<std::size_t>(i_int - (ith - sdsnth)) +
+            (nsat * static_cast<std::size_t>(ith - 1));
+        tables.satindices[ij] = j_int;
+        // Possible bug (kept): NaN for a negative cosine with a non-integer
+        // power (see the file description)
+        tables.satweights[ij] =
+            std::pow(std::cos(bins.th[static_cast<std::size_t>(ith - 1)] -
+                              bins.th[static_cast<std::size_t>(j_int - 1)]),
+                     grid.ssdscos);
+      }
+    }
+  } else {
+    std::ranges::fill(tables.satweights, 1.0F);
+  }
+}
+
+// --- window_indices ---------------------------------------------------------
+/**
+ * @brief Upper indices of the frequency windows of breaking option 2 for
+ * each depth (IKTAB, first part of the precomputations of INSIN4 for
+ * SSDSBCK > 0).
+ * @param grid Settings and constants.
+ * @param bins Frequencies.
+ * @param iktab IKTAB to fill (set to 0 by the caller).
+ */
+void window_indices(const St4TabGrid &grid, const St4InitBins &bins,
+                    const std::span<int> iktab) noexcept {
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto ldiktab = static_cast<std::size_t>(grid.ldiktab);
+  // Banner et al. 2002: Hp=4*sqrt(int_0.7^1.3fp E df), SSDSBINT=0.3
+  const float binf = (1 - grid.ssdsbint);
+  const float bsup = (1 + grid.ssdsbint);
+  const float ratio = bsup / binf;
+  const float ratio2 = ratio * ratio;
+  for (int id = 1; id <= grid.ndtab; ++id) {
+    int toto = 0;
+    const auto prof = static_cast<float>(id);
+    for (std::size_t ikl = 0; ikl < nk; ++ikl) {
+      const float k1 = wavnu2(bins.sig[ikl], prof, grid.grav);
+      const float k2 = ratio2 * k1; // wavenumber upper boundary
+      // corresponding frequency upper boundary
+      const float sigtab =
+          std::sqrt(grid.grav * k2 * std::tanh(k2 * static_cast<float>(id)));
+      int &it = iktab[ikl + (ldiktab * static_cast<std::size_t>(id - 1))];
+      if (sigtab <= bins.sig[0]) {
+        it = 1;
+      }
+      if (sigtab > bins.sig[nk - 1]) {
+        it = grid.nk + toto; // in W3SDS4 only windows with IKSUP <= NK
+        toto = 1;
+      }
+      for (std::size_t ik = 0; ik + 1 < nk; ++ik) {
+        if (bins.sig[ik] < sigtab && bins.sig[ik + 1] >= sigtab) {
+          // seeks the indices of the upper boundary
+          const float diff1 = sigtab - bins.sig[ik];
+          const float diff2 = bins.sig[ik + 1] - sigtab;
+          it = static_cast<int>(ik) + (diff1 < diff2 ? 1 : 2);
+        }
+      }
+    }
+  }
+}
+
+// --- breaking_tables --------------------------------------------------------
+/**
+ * @brief Tabulated dissipation DCKI and breaking probability QBI of breaking
+ * option 2 (second part of the precomputations of INSIN4 for SSDSBCK > 0).
+ * @param grid Settings and constants.
+ * @param dcki DCKI to fill.
+ * @param qbi QBI to fill.
+ */
+void breaking_tables(const St4TabGrid &grid, const std::span<float> dcki,
+                     const std::span<float> qbi) noexcept {
+  const float dhs = grid.khsmax / static_cast<float>(grid.nkhs);
+  const float dkh = grid.khmax / static_cast<float>(grid.nkhi);
+  const auto nkhs = static_cast<std::size_t>(grid.nkhs);
+  // SQRT(2.) of the Fortran code (correctly rounded, as std::sqrt(2.F))
+  constexpr float sqrt2 = std::numbers::sqrt2_v<float>;
+  std::ranges::fill(dcki, 0.0F);
+  std::ranges::fill(qbi, 0.0F);
+  for (int ikd = 1; ikd <= grid.nkd; ++ikd) {
+    float khs = 0.;
+    const float kd = integer_power(grid.fac_kd1, ikd - grid.fac_kd2);
+    const float xt = std::tanh(kd);
+    float gam =
+        (1.0314F * cube(xt)) - (1.9958F * (xt * xt)) + (1.5522F * xt) + 0.1885F;
+    gam = gam / 2.15F;
+    const float gxt = gam * xt;
+    const float sxt = sqrt2 * gam * xt;
+    const float eps_fac = grid.ssdsbck / std::pow(xt, grid.ssdshck);
+    const float sq = std::sqrt(grid.grav / xt);
+    for (std::size_t ikhs = 0; ikhs < nkhs; ++ikhs) {
+      float kh = 0.;
+      khs = khs + dhs;
+      const std::size_t it = ikhs + (nkhs * static_cast<std::size_t>(ikd - 1));
+      float dsum = dcki[it];
+      float qsum = qbi[it];
+      for (int ikh = 1; ikh <= grid.nkhi; ++ikh) {
+        kh = kh + dkh;
+        const float r = kh / khs;
+        const float pr = (4.F * kh / (khs * khs)) * std::exp(-(2 * (r * r)));
+        const float q = khs / sxt;
+        const float w = grid.ssdsabk * (q * q) *
+                        (1 - std::exp(-std::pow(kh / gxt, grid.ssdspbk)));
+        const float eps = -(std::pow(eps_fac * kh, 3.F) / 4) * sq;
+        dsum = dsum + (pr * w * eps * dkh);
+        qsum = qsum + (pr * w * dkh);
+      }
+      dcki[it] = dsum;
+      qbi[it] = qsum;
+    }
+  }
+  for (float &q : qbi) {
+    q = std::min(q, 1.F); // WHERE (QBI > 1.) QBI = 1.
+  }
+}
+
+// --- cumulative_weights -----------------------------------------------------
+/**
+ * @brief Weights of the cumulative effect CUMULW (section 3 of INSIN4, for
+ * SSDSC(3) < 0).
+ * @param grid Settings and constants.
+ * @param bins Frequencies and directions.
+ * @param dikcumul Difference in frequency bands of the cumulative effect.
+ * @param cumulw CUMULW to fill (set to 0 by the caller).
+ */
+void cumulative_weights(const St4TabGrid &grid, const St4InitBins &bins,
+                        const int dikcumul,
+                        const std::span<float> cumulw) noexcept {
+  const auto nth = static_cast<std::size_t>(grid.nth);
+  const auto ldcumulw = static_cast<std::size_t>(grid.ldcumulw);
+  for (int ik = 1; ik <= grid.nk; ++ik) {
+    const auto k = static_cast<std::size_t>(ik - 1);
+    const float c = grid.grav / bins.sig[k]; // Valid in deep water only
+    for (std::size_t ith = 0; ith < nth; ++ith) {
+      const std::size_t is = ith + (k * nth);
+      for (int ik2 = 1; ik2 <= ik - dikcumul; ++ik2) {
+        const auto k2 = static_cast<std::size_t>(ik2 - 1);
+        const float c2 = grid.grav / bins.sig[k2]; // Valid in deep water only
+        for (std::size_t ith2 = 0; ith2 < nth; ++ith2) {
+          const std::size_t is2 = ith2 + (k2 * nth);
+          // Possible bug (kept): ECOS(1+ABS(ITH2-ITH)) is cos(dtheta) only
+          // if TH(1) = 0 (see the file description)
+          const std::size_t ie = ith2 > ith ? ith2 - ith : ith - ith2;
+          cumulw[is2 + (ldcumulw * is)] =
+              std::sqrt((c * c) + (c2 * c2) - (2 * c * c2 * bins.ecos[ie])) *
+              bins.dsip[k2] / (0.5F * c2) * grid.dth;
+        }
+      }
+    }
+  }
+}
+
+} // namespace
+
+// --- compute_tabu_stress ----------------------------------------------------
+/**
+ * @brief Table of the friction velocity TAUT(TAUW, U10) (TABU_STRESS).
+ * @details Translation of TABU_STRESS (adapted from WAM, P. A. E. M.
+ * Janssen, and J. Bidlot): for each wave-supported stress and wind speed,
+ * 10 Newton iterations for the total stress of the steady-state wind profile
+ * with the Charnock roughness modified by the wave-supported stress, Z1 =
+ * Z0 / SQRT(1 - TAUW / TAU). TAUT is the square root of the total stress;
+ * zero wind gives zero stress (Bidlot 1996).
+ * @param grid Settings and constants.
+ * @param[out] taut TAUT(0:ITAUMAX, 0:JUMAX) in Fortran order.
+ * @param[in,out] inc Increments; delu and deltauw are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 TABU_STRESS (w3src4md.F90) by F.
+ * Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_stress(const St4TabGrid &grid, const std::span<float> taut,
+                         St4TabIncrements &inc) noexcept {
+  inc.delu = grid.umax / static_cast<float>(grid.jumax);
+  inc.deltauw = grid.tauwmax / static_cast<float>(grid.itaumax);
+  const auto ni = static_cast<std::size_t>(grid.itaumax) + 1;
+  for (int i = 0; i <= grid.itaumax; ++i) {
+    const float t = static_cast<float>(i) * inc.deltauw;
+    const float ztauw = t * t;
+    for (int j = 0; j <= grid.jumax; ++j) {
+      const float utop = static_cast<float>(j) * inc.delu;
+      const float wcd = std::sqrt(kCdrag);
+      const float ustold = utop * wcd;
+      float tauold = std::max(ustold * ustold, ztauw + kEps1);
+      for (int iter = 1; iter <= kUstarIterations; ++iter) {
+        const float x = ztauw / tauold;
+        float ust = std::sqrt(tauold);
+        float zz00 = grid.aalpha * tauold / grid.grav;
+        if (grid.zz0max != 0) {
+          zz00 = std::min(zz00, grid.zz0max);
+        }
+        // Corrects roughness ZZ00 for quasi-linear effect
+        const float zz0 = zz00 / std::pow(1.F - x, kXm);
+        const float lnz = std::log(grid.zzwnd / zz0);
+        const float f = ust - (grid.kappa * utop / lnz);
+        const float delf = 1.F - (grid.kappa * utop / (lnz * lnz) * 2.F / ust *
+                                  (1.F - ((kXm + 1) * x)) / (1.F - x));
+        ust = ust - (f / delf);
+        tauold = std::max(ust * ust, ztauw + kEps1);
+      }
+      taut[static_cast<std::size_t>(i) + (ni * static_cast<std::size_t>(j))] =
+          std::sqrt(tauold);
+    }
+  }
+  // Force zero wind to have zero stress (Bidlot 1996)
+  for (std::size_t i = 0; i < ni; ++i) {
+    taut[i] = 0.0F;
+  }
+}
+
+// --- compute_tabu_tauhf -----------------------------------------------------
+/**
+ * @brief Table of the high-frequency wave-supported stress TAUHFT(u*,
+ * alpha) (TABU_TAUHF).
+ * @details Translation of TABU_TAUHF (Bidlot and Janssen, 2003): for each
+ * friction velocity and Charnock coefficient, the stress of the tail is
+ * integrated with the trapezoidal rule over the nondimensional frequency
+ * from MAX(SIGMAX, 0.05 g / u*) to 1, with the deep water phase speed.
+ * @param sigmax Highest radian frequency of the model (SIGMAX).
+ * @param grid Settings and constants.
+ * @param[out] tauhft TAUHFT(0:IUSTAR, 0:IALPHA) in Fortran order.
+ * @param[in,out] inc Increments; delust and delalp are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 TABU_TAUHF (w3src4md.F90) by F.
+ * Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_tauhf(const float sigmax, const St4TabGrid &grid,
+                        const std::span<float> tauhft,
+                        St4TabIncrements &inc) noexcept {
+  const float alpham = kAlphaFactor * grid.aalpha;
+  inc.delust = kUstarMax / static_cast<float>(grid.iustar);
+  inc.delalp = alpham / static_cast<float>(grid.ialpha);
+  const float const1 = grid.bbeta / (grid.kappa * grid.kappa);
+  const float omegac = sigmax;
+  const auto nu = static_cast<std::size_t>(grid.iustar) + 1;
+  std::ranges::fill(tauhft, 0.0F); // table initialization
+  for (int l = 0; l <= grid.ialpha; ++l) {
+    for (int k = 0; k <= grid.iustar; ++k) {
+      const float ust = std::max(0.000001F, static_cast<float>(k) * inc.delust);
+      float zz00 = (ust * ust) * grid.aalpha / grid.grav;
+      if (grid.zz0max != 0) {
+        zz00 = std::min(zz00, grid.zz0max);
+      }
+      const float zz0 =
+          zz00 * (1 + (static_cast<float>(l) * inc.delalp / grid.aalpha));
+      const float omegacc = std::max(omegac, kTabX0 * grid.grav / ust);
+      const float yc = omegacc * std::sqrt(zz0 / grid.grav);
+      const float dely =
+          std::max(0.F, (1.F - yc) / static_cast<float>(kTabSteps));
+      // the wave-supported stress is integrated all the way to 0.05*g/UST
+      float &tau = tauhft[static_cast<std::size_t>(k) +
+                          (nu * static_cast<std::size_t>(l))];
+      for (int j = 1; j <= kTabSteps; ++j) {
+        const float y = yc + (static_cast<float>(j - 1) * dely);
+        const float omega = y * std::sqrt(grid.grav / zz0);
+        const float cm = grid.grav / omega; // deep water phase speed
+        const float zbeta = tail_integrand(ust, cm, zz0, const1, grid);
+        // Power of Y in denominator should be FACHFE-4 tail applied here
+        tau = tau + (trapezoid_weight(j) * zbeta / y * dely);
+      }
+    }
+  }
+}
+
+// --- compute_tabu_tauhf2 ----------------------------------------------------
+/**
+ * @brief Tables of the high-frequency wave-supported stress TAUHFT(u*,
+ * alpha) and TAUHFT2(u*, alpha, tail level) (TABU_TAUHF2).
+ * @details Translation of the computations of TABU_TAUHF2 (the check, read
+ * and write of the file ST4TABUHF2.bin stay in the Fortran code): as
+ * TABU_TAUHF, but with the Charnock coefficient AALPHA + alpha and without
+ * the limit ZZ0MAX, and in addition TAUHFT2 with the friction velocity
+ * reduced along the tail by the stress supported by the tail for the tail
+ * level (sheltering).
+ * @param sigmax Highest radian frequency of the model (SIGMAX).
+ * @param grid Settings and constants.
+ * @param compute False to set only the increments (tables read from file).
+ * @param[out] tauhft TAUHFT(0:IUSTAR, 0:IALPHA) in Fortran order.
+ * @param[out] tauhft2 TAUHFT2(0:IUSTAR, 0:IALPHA, 0:ILEVTAIL).
+ * @param[in,out] inc Increments; delust, delalp and deltail are set.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 TABU_TAUHF2 (w3src4md.F90) by F.
+ * Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void compute_tabu_tauhf2(const float sigmax, const St4TabGrid &grid,
+                         const bool compute, const std::span<float> tauhft,
+                         const std::span<float> tauhft2,
+                         St4TabIncrements &inc) noexcept {
+  const float alpham = kAlphaFactor * grid.aalpha;
+  inc.delust = kUstarMax / static_cast<float>(grid.iustar);
+  inc.delalp = alpham / static_cast<float>(grid.ialpha);
+  // Possible bug (kept): ALPHAM instead of LEVTAILM (see the file
+  // description)
+  inc.deltail = alpham / static_cast<float>(grid.ilevtail);
+  if (!compute) {
+    return;
+  }
+  const float const1 = grid.bbeta / (grid.kappa * grid.kappa);
+  const float omegac = sigmax;
+  const auto nu = static_cast<std::size_t>(grid.iustar) + 1;
+  const auto na = static_cast<std::size_t>(grid.ialpha) + 1;
+  std::ranges::fill(tauhft, 0.0F); // table initialization
+  for (int k = 0; k <= grid.iustar; ++k) {
+    const float ust0 = std::max(0.000001F, static_cast<float>(k) * inc.delust);
+    for (int l = 0; l <= grid.ialpha; ++l) {
+      const float zz0 = (ust0 * ust0) *
+                        (grid.aalpha + (static_cast<float>(l) * inc.delalp)) /
+                        grid.grav;
+      const float omegacc = std::max(omegac, kTabX0 * grid.grav / ust0);
+      const float yc = omegacc * std::sqrt(zz0 / grid.grav);
+      const float dely =
+          std::max(0.F, (1.F - yc) / static_cast<float>(kTabSteps));
+      const std::size_t ikl =
+          static_cast<std::size_t>(k) + (nu * static_cast<std::size_t>(l));
+      // TAUHFT(K,L) is computed for each tail level I by the Fortran code,
+      // with the same result; it is computed once here
+      float tau = 0.;
+      for (int j = 1; j <= kTabSteps; ++j) {
+        const float y = yc + (static_cast<float>(j - 1) * dely);
+        const float omega = y * std::sqrt(grid.grav / zz0);
+        const float cm = grid.grav / omega; // deep water phase speed
+        const float zbeta = tail_integrand(ust0, cm, zz0, const1, grid);
+        // Power of Y in denominator should be FACHFE-4
+        tau = tau + (trapezoid_weight(j) * zbeta / y * dely);
+      }
+      tauhft[ikl] = tau;
+      // Possible bug (kept): UST is not reset for each tail level I (see the
+      // file description)
+      float ust = ust0;
+      for (int i = 0; i <= grid.ilevtail; ++i) {
+        const float levtail = static_cast<float>(i) * inc.deltail;
+        float tau2 = 0.;
+        float tauw = ust0 * ust0;
+        for (int j = 1; j <= kTabSteps; ++j) {
+          const float y = yc + (static_cast<float>(j - 1) * dely);
+          const float omega = y * std::sqrt(grid.grav / zz0);
+          const float cm = grid.grav / omega;
+          const float zbeta = tail_integrand(ust, cm, zz0, const1, grid);
+          const float wj = trapezoid_weight(j);
+          const float r = ust / ust0;
+          tau2 = tau2 + (wj * zbeta * (r * r) / y * dely);
+          tauw = tauw - (wj * (ust * ust) * zbeta * levtail / y * dely);
+          ust = std::sqrt(std::max(0.F, tauw));
+        }
+        tauhft2[ikl + (nu * na * static_cast<std::size_t>(i))] = tau2;
+      }
+    }
+  }
+}
+
+// --- compute_insin4 ---------------------------------------------------------
+/**
+ * @brief Tables of the dissipation of ST4 (sections 2 and 3 of INSIN4).
+ * @details Translation of sections 2 and 3 of INSIN4 (the allocations and the
+ * TABU routines of section 1 stay in the Fortran code): (2.a) the indices and
+ * weights for the integration of the saturation over the directions, (2.b)
+ * for SSDSBCK > 0 the upper indices of the frequency windows IKTAB for the
+ * depths 1 to NDTAB m and the tabulated dissipation DCKI and breaking
+ * probability QBI of Filipot and Ardhuin (2012) (otherwise IKTAB = 1 and DCKI
+ * = QBI = 0), and (3) for SSDSC(3) < 0 the weights of the cumulative effect
+ * CUMULW (otherwise 0).
+ * @param grid Settings and constants.
+ * @param bins Frequencies and directions.
+ * @param[out] tables Tables to fill.
+ * @return DIKCUMUL, the difference in frequency bands of the cumulative
+ * effect (0 if SSDSC(3) >= 0).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @author Code Heritage: Converted from WW3 INSIN4 (w3src4md.F90) by F.
+ * Ardhuin.
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
+                   const St4InitTables &tables) {
+  // 2.a Indices and weights for the saturation
+  saturation_indices(grid, bins, tables);
+  // 2.b Precomputes QBI and DCKI (TEST 500)
+  if (grid.ssdsbck > 0) {
+    std::ranges::fill(tables.iktab, 0);
+    window_indices(grid, bins, tables.iktab);
+    breaking_tables(grid, tables.dcki, tables.qbi);
+  } else {
+    std::ranges::fill(tables.iktab, 1);
+    std::ranges::fill(tables.dcki, 0.0F);
+    std::ranges::fill(tables.qbi, 0.0F);
+  }
+  // 3. Weights for the cumulative effect (TEST 441 and 500)
+  int dikcumul = 0;
+  std::ranges::fill(tables.cumulw, 0.0F);
+  if (grid.ssdsc3 < 0.) {
+    // integer difference in frequency bands between the "large breakers" and
+    // short "wiped-out waves"
+    dikcumul = static_cast<int>(std::lround(grid.ssdsbrf1 / (grid.xfr - 1.F)));
+    cumulative_weights(grid, bins, dikcumul, tables.cumulw);
+  }
+  return dikcumul;
+}
+
 } // namespace ww4_st4
 
 // Layout of the structures shared with the BIND(C) types of w3src4md.F90
 static_assert(std::is_standard_layout_v<St4SdsGrid>);
 static_assert(std::is_standard_layout_v<St4SinGrid>);
+static_assert(std::is_standard_layout_v<St4TabGrid>);
+static_assert(std::is_standard_layout_v<St4TabIncrements>);
+static_assert(sizeof(St4TabGrid) == (16 * sizeof(int)) + (24 * sizeof(float)));
+static_assert(sizeof(St4TabIncrements) == 5 * sizeof(float));
 static_assert(std::is_standard_layout_v<St4MeanParameters>);
 static_assert(std::is_standard_layout_v<St4Stress>);
 static_assert(sizeof(St4SinGrid) ==
@@ -1905,6 +2527,138 @@ int w3sin4_cpp(const float *const A, const float *const CG,
         std::span<const float>(K, nspec), input, grid, bins, tables,
         std::span<float>(S, nspec), std::span<float>(D, nspec),
         std::span<int>(LLWS, nspec));
+    return 0;
+  } catch (...) {
+    return 1;
+  }
+}
+
+// --- tabu_stress_cpp --------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_stress.
+ * @details Bound in w3src4md.F90 as BIND(C, name="tabu_stress_cpp").
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param[out] TAUT Table TAUT(0:ITAUMAX,0:JUMAX).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void tabu_stress_cpp(const St4TabGrid *const GRID, float *const TAUT,
+                     St4TabIncrements *const INC) noexcept {
+  const St4TabGrid &grid = *GRID;
+  const std::size_t n = (static_cast<std::size_t>(grid.itaumax) + 1) *
+                        (static_cast<std::size_t>(grid.jumax) + 1);
+  ww4_st4::compute_tabu_stress(grid, std::span<float>(TAUT, n), *INC);
+}
+
+// --- tabu_tauhf_cpp ---------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_tauhf.
+ * @details Bound in w3src4md.F90 as BIND(C, name="tabu_tauhf_cpp").
+ * @param SIGMAX Highest radian frequency of the model.
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void tabu_tauhf_cpp(const float SIGMAX, const St4TabGrid *const GRID,
+                    float *const TAUHFT, St4TabIncrements *const INC) noexcept {
+  const St4TabGrid &grid = *GRID;
+  const std::size_t n = (static_cast<std::size_t>(grid.iustar) + 1) *
+                        (static_cast<std::size_t>(grid.ialpha) + 1);
+  ww4_st4::compute_tabu_tauhf(SIGMAX, grid, std::span<float>(TAUHFT, n), *INC);
+}
+
+// --- tabu_tauhf2_cpp --------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_tabu_tauhf2.
+ * @details Bound in w3src4md.F90 as BIND(C, name="tabu_tauhf2_cpp").
+ * @param SIGMAX Highest radian frequency of the model.
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param COMPUTE 1 to compute the tables, 0 to set only the increments.
+ * @param[out] TAUHFT Table TAUHFT(0:IUSTAR,0:IALPHA).
+ * @param[out] TAUHFT2 Table TAUHFT2(0:IUSTAR,0:IALPHA,0:ILEVTAIL).
+ * @param[in,out] INC Increments (ST4_TAB_INCREMENTS).
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+void tabu_tauhf2_cpp(const float SIGMAX, const St4TabGrid *const GRID,
+                     const int COMPUTE, float *const TAUHFT,
+                     float *const TAUHFT2,
+                     St4TabIncrements *const INC) noexcept {
+  const St4TabGrid &grid = *GRID;
+  const std::size_t n = (static_cast<std::size_t>(grid.iustar) + 1) *
+                        (static_cast<std::size_t>(grid.ialpha) + 1);
+  const std::size_t n2 = n * (static_cast<std::size_t>(grid.ilevtail) + 1);
+  ww4_st4::compute_tabu_tauhf2(SIGMAX, grid, COMPUTE != 0,
+                               std::span<float>(TAUHFT, n),
+                               std::span<float>(TAUHFT2, n2), *INC);
+}
+
+// --- insin4_cpp -------------------------------------------------------------
+/**
+ * @brief Fortran interface to ww4_st4::compute_insin4.
+ * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
+ * ww4_st4::compute_insin4. Bound in w3src4md.F90 as
+ * BIND(C, name="insin4_cpp").
+ * @param GRID Settings and constants (ST4_TAB_GRID).
+ * @param SIG Radian frequencies SIG(1:NK).
+ * @param TH Directions TH(1:NTH).
+ * @param DSIP Frequency bandwidths DSIP(1:NK).
+ * @param ECOS Cosine of the direction of each bin (NSPEC).
+ * @param[out] SATINDICES Indices of the saturation (NSAT,NTH).
+ * @param[out] SATWEIGHTS Weights of the saturation (NSAT,NTH).
+ * @param[out] IKTAB Upper indices of the windows (LDIKTAB,NDTAB).
+ * @param[out] DCKI Tabulated dissipation (NKHS,NKD).
+ * @param[out] QBI Tabulated breaking probability (NKHS,NKD).
+ * @param[out] CUMULW Weights of the cumulative effect (LDCUMULW,NSPEC).
+ * @param[out] DIKCUMUL Difference in frequency bands of the cumulative
+ * effect.
+ * @return 0 on success, 1 if the work arrays could not be allocated.
+ * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
+ * @author Contributors: Kiro (Agentic AI/SI)
+ * @date Initial: 2026-12-04
+ * @date Last update: 2026-12-04
+ */
+int insin4_cpp(const St4TabGrid *const GRID, const float *const SIG,
+               const float *const TH, const float *const DSIP,
+               const float *const ECOS, int *const SATINDICES,
+               float *const SATWEIGHTS, int *const IKTAB, float *const DCKI,
+               float *const QBI, float *const CUMULW,
+               int *const DIKCUMUL) noexcept {
+  const St4TabGrid &grid = *GRID;
+  const auto nk = static_cast<std::size_t>(grid.nk);
+  const auto nth = static_cast<std::size_t>(grid.nth);
+  const auto nspec = static_cast<std::size_t>(grid.nspec);
+  const std::size_t nsat = static_cast<std::size_t>(grid.nsat) * nth;
+  const std::size_t niktab = static_cast<std::size_t>(grid.ldiktab) *
+                             static_cast<std::size_t>(grid.ndtab);
+  const std::size_t ndcki =
+      static_cast<std::size_t>(grid.nkhs) * static_cast<std::size_t>(grid.nkd);
+  const std::size_t ncumulw = static_cast<std::size_t>(grid.ldcumulw) * nspec;
+  const ww4_st4::St4InitBins bins{
+      .sig = std::span<const float>(SIG, nk),
+      .th = std::span<const float>(TH, nth),
+      .dsip = std::span<const float>(DSIP, nk),
+      .ecos = std::span<const float>(ECOS, nspec),
+  };
+  const ww4_st4::St4InitTables tables{
+      .satindices = std::span<int>(SATINDICES, nsat),
+      .satweights = std::span<float>(SATWEIGHTS, nsat),
+      .iktab = std::span<int>(IKTAB, niktab),
+      .dcki = std::span<float>(DCKI, ndcki),
+      .qbi = std::span<float>(QBI, ndcki),
+      .cumulw = std::span<float>(CUMULW, ncumulw),
+  };
+  try {
+    *DIKCUMUL = ww4_st4::compute_insin4(grid, bins, tables);
     return 0;
   } catch (...) {
     return 1;

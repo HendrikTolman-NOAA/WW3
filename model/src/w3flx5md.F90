@@ -42,6 +42,7 @@ MODULE W3FLX5MD
   !/                  by source terms ST6
   !/    01-Jul-2021 : Enable direct use of atmospheric model wind stress
   !/                  by source terms ST4
+  !/    07-Dec-2026 : Computation in C++ (FLX5_ww3.cpp)   ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -63,6 +64,8 @@ MODULE W3FLX5MD
   !      Name      Type  Scope    Description
   !     ----------------------------------------------------------------
   !      W3FLX5    Subr. Public   Stresses closure
+  !      W3FLX5_HEIGHT_ERROR
+  !                Subr. Public   Error message and abort for ZWND.
   !     ----------------------------------------------------------------
   !
   !  4. Subroutines and functions used :
@@ -74,6 +77,12 @@ MODULE W3FLX5MD
   !
   !  5. Remarks :
   !
+  !     - The computation of W3FLX5 is done in C++ (W3FLX5_CPP,
+  !       FLX5_ww3.cpp, declared in FLX5_ww3.h) since 07-Dec-2026. The
+  !       C++ version of W3SPR4 (ST4_ww3.cpp) calls the C++ routine
+  !       directly. The possible bugs that are kept are documented in
+  !       FLX5_ww3.cpp.
+  !
   !  6. Switches :
   !
   !     !/S  Enable subroutine tracing.
@@ -81,6 +90,8 @@ MODULE W3FLX5MD
   !  7. Source code :
   !/
   !/ ------------------------------------------------------------------- /
+  !/
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   PUBLIC
   !/
@@ -132,6 +143,7 @@ CONTAINS
     !/                  by source terms ST6
     !/    01-Jul-2021 : Enable direct use of atmospheric model wind stress
     !/                  by source terms ST4
+    !/    07-Dec-2026 : Computation in C++ (FLX5_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -167,6 +179,9 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3FLX5_CPP Func. C++     Computation (FLX5_ww3.cpp).
+    !      W3FLX5_HEIGHT_ERROR
+    !                Subr. W3FLX5MD Error message and abort.
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -175,13 +190,16 @@ CONTAINS
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
     !      W3SRCE    Subr. W3SRCEMD Source term integration.
+    !      W3OUTP    Prog. W3OUTP   Point output (also ww3_ounp, gx_outp).
     !     ----------------------------------------------------------------
     !
     !  6. Error messages :
     !
-    !       None.
+    !       Wind height ZWND other than 10 m (abort).
     !
     !  7. Remarks :
+    !
+    !     - Computed in C++ (W3FLX5_CPP, FLX5_ww3.cpp) since 07-Dec-2026.
     !
     !  8. Structure :
     !
@@ -195,20 +213,29 @@ CONTAINS
     !
     !/ ------------------------------------------------------------------- /
     USE CONSTANTS, ONLY: KAPPA, GRAV, nu_air
-    USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
-    USE W3SERVMD, ONLY: EXTCDE
 #ifdef W3_S
     USE W3SERVMD, ONLY: STRACE
 #endif
     !/
     IMPLICIT NONE
     !/
+    INTERFACE
+      FUNCTION W3FLX5_CPP ( ZWND, U10, U10D, TAUA, TAUADIR, RHOAIR,    &
+           KAPPA, GRAV, NU_AIR, UST, USTD, Z0, CD, CHARN )             &
+           BIND(C, NAME='w3flx5_cpp')
+        IMPORT :: C_INT, C_FLOAT
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: ZWND, U10, U10D, TAUA,      &
+             TAUADIR, RHOAIR, KAPPA, GRAV, NU_AIR
+        REAL(C_FLOAT), INTENT(OUT)       :: UST, USTD, Z0, CD, CHARN
+        INTEGER(C_INT)                   :: W3FLX5_CPP
+      END FUNCTION W3FLX5_CPP
+    END INTERFACE
+    !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
     !/
     REAL, INTENT(IN)        :: ZWND, U10, U10D, TAUA, TAUADIR, RHOAIR
     REAL, INTENT(OUT)       :: UST, USTD, Z0, CD, CHARN
-    REAL                    :: UNZ, SQRTCDM1
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
@@ -223,31 +250,40 @@ CONTAINS
     CALL STRACE (IENT, 'W3FLX5')
 #endif
     !
-    ! 1.  Tests ---------------------------------------------------------- *
+    ! 1.-2. Test of the wind height and computation in C++ (former code
+    !       of this routine)
     !
-    IF ( ABS(ZWND-10.) .GT. 0.01 ) THEN
-      IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) ZWND
-      CALL EXTCDE (1)
-    END IF
-    !
-    ! 2.  Computation ---------------------------------------------------- *
-    !
-    !
-    UST    = MAX ( 1E-4, SQRT(TAUA/RHOAIR) )
-    UNZ    = MAX ( 0.01 , U10 )
-    CD     = (UST/UNZ)**2
-    USTD   = TAUADIR
-    SQRTCDM1  = MIN(UNZ/UST,100.0)
-    Z0        = ZWND*EXP(-KAPPA*SQRTCDM1)
-    IF (UNZ.GT.2.5) THEN
-      CHARN = (Z0 - 0.11 * NU_AIR / UST) * GRAV / UST**2
-      CHARN = MAX( CHARN , 0.0095 )
-      CHARN = MIN( 0.035 , CHARN )
-    ELSE
-      CHARN = 0.0095
-    END IF
+    IF ( W3FLX5_CPP ( ZWND, U10, U10D, TAUA, TAUADIR, RHOAIR, KAPPA,   &
+         GRAV, NU_AIR, UST, USTD, Z0, CD, CHARN ) .NE. 0 )             &
+         CALL W3FLX5_HEIGHT_ERROR ( ZWND )
     !
     RETURN
+    !/
+    !/ End of W3FLX5 ----------------------------------------------------- /
+    !/
+  END SUBROUTINE W3FLX5
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Error message and program abort for a wind height other than
+  !>  10 m (former section 1 of W3FLX5).
+  !>
+  !> @param[in] ZWND  Wind height.
+  !>
+  !> @author H. L. Tolman  @date 07-Dec-2026
+  !>
+  SUBROUTINE W3FLX5_HEIGHT_ERROR ( ZWND )
+    !/
+    !/    07-Dec-2026 : Origination (message of W3FLX5).    ( version X.XX )
+    !/
+    USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
+    USE W3SERVMD, ONLY: EXTCDE
+    !/
+    IMPLICIT NONE
+    !/
+    REAL, INTENT(IN)        :: ZWND
+    !/
+    IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) ZWND
+    CALL EXTCDE (1)
     !
     ! Formats
     !
@@ -255,9 +291,7 @@ CONTAINS
          '     HEIGHT OF WIND SHOULD BE 10m IN THIS APPROACH '/   &
          '     ZWND =',F8.2,'m'/)
     !/
-    !/ End of W3FLX5 ----------------------------------------------------- /
-    !/
-  END SUBROUTINE W3FLX5
+  END SUBROUTINE W3FLX5_HEIGHT_ERROR
   !/
   !/ End of module W3FLX5MD -------------------------------------------- /
   !/

@@ -1,6 +1,8 @@
 name: st4_cpp_vs_fortran
 # Checks that the C++ ST4 routines (ST4_ww3.cpp, called from w3src4md.F90)
-# give bit-identical results to the original all-Fortran w3src4md.F90. The
+# and the C++ FLX5 routine (FLX5_ww3.cpp, called from w3flx5md.F90 and
+# directly from the C++ W3SPR4) give bit-identical results to the original
+# all-Fortran w3src4md.F90 and w3flx5md.F90. The
 # conversion of ST4 is done in stages; the stages so far cover W3SDS4, W3SPR4,
 # W3SIN4, CALC_USTAR, INSIN4 and the TABU routines (all computations of
 # w3src4md.F90), and the tables, which are owned by the C++ code
@@ -9,8 +11,9 @@ name: st4_cpp_vs_fortran
 #
 # For each regression test using ST4, WW3 is built and run twice from the same checkout:
 #   work_<sw>      : current code (w3src4md.F90 calls the C++ routines)
-#   work_<sw>_ftn  : same code, but with w3src4md.F90, w3gdatmd.F90 and
-#                    w3iogrmd.F90 restored to the all-Fortran version
+#   work_<sw>_ftn  : same code, but with w3src4md.F90, w3gdatmd.F90,
+#                    w3iogrmd.F90 and w3flx5md.F90 restored to the
+#                    all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
 # The model definition files differ (the C++ version has no tables). All
 # tables of the table file st4tab.nc are compared bitwise (cmp) with the
@@ -36,6 +39,9 @@ on:
       - 'model/src/w3src4md.F90'
       - 'model/src/w3gdatmd.F90'
       - 'model/src/w3iogrmd.F90'
+      - 'model/src/w3flx5md.F90'
+      - 'model/src/FLX5_ww3.cpp'
+      - 'model/src/FLX5_ww3.h'
       - 'model/src/ST4_ww3.cpp'
       - 'model/src/ST4_ww3.h'
       - 'model/src/ST4_tables_ww3.cpp'
@@ -47,6 +53,9 @@ on:
       - 'model/src/w3src4md.F90'
       - 'model/src/w3gdatmd.F90'
       - 'model/src/w3iogrmd.F90'
+      - 'model/src/w3flx5md.F90'
+      - 'model/src/FLX5_ww3.cpp'
+      - 'model/src/FLX5_ww3.h'
       - 'model/src/ST4_ww3.cpp'
       - 'model/src/ST4_ww3.h'
       - 'model/src/ST4_tables_ww3.cpp'
@@ -64,7 +73,8 @@ env:
   FC: gfortran-14
   CXX: g++-14
   # Last commit with the all-Fortran w3src4md.F90 (parent of the commit that introduced the C++ calls),
-  # also used for w3gdatmd.F90 and w3iogrmd.F90 (with the tables of ST4).
+  # also used for w3gdatmd.F90 and w3iogrmd.F90 (with the tables of ST4) and
+  # w3flx5md.F90 (FLX5).
   FORTRAN_REF: a1ff5d02
 
 jobs:
@@ -140,7 +150,8 @@ jobs:
           # or tables times 1.001) changed the model output files or the
           # tables in each test.
           # name : work directory suffix, switch : -s option, grid : -g option,
-          # input : -i option, nml : -N option.
+          # input : -i option, nml : -N option, ftpdata : input data from the
+          # WW3 ftp site, notables : no ST4 tables to compare (ST6).
           - { test: ww3_ts1, name: ST4, switch: ST4, outp: true }
           - { test: ww3_ts1, name: ST4_T500, switch: ST4, grid: ST4_T500, nml: true }
           - { test: ww3_ts1, name: ST4_T700, switch: ST4, grid: ST4_T700, nml: true }
@@ -159,6 +170,12 @@ jobs:
           - { test: ww3_ts3, name: ST4_PR1, switch: ST4_PR1 }
           - { test: ww3_ts3, name: ST4_FLD2, switch: ST4_PR1_FLD2 }
           - { test: ww3_ta1, name: UPD2_U, switch: ST4, input: input_UPD2_U }
+          # FLX5 (FLX5_ww3.cpp) with the stress and air density of an
+          # atmospheric model (Adriatic, input data from the WW3 ftp site),
+          # with ST4 (W3SPR4 calls the C++ FLX5 directly) and with ST6
+          # (W3SRCE calls the Fortran wrapper W3FLX5).
+          - { test: ww3_tp2.15, name: ST4FLX5, switch: ST4, input: input_rho, ftpdata: true }
+          - { test: ww3_tp2.15, name: ST6FLX5, switch: ST6, input: input_rho, ftpdata: true, notables: true }
     steps:
       - name: checkout-ww3
         uses: actions/checkout@v3
@@ -176,14 +193,28 @@ jobs:
             work_oasis3-mct
           key: spack-${{ runner.os }}-${{ env.cache_key }}-${{ hashFiles('ww3/model/ci/spack_gnu.yaml') }}
 
+      - name: cache-data
+        if: ${{ matrix.ftpdata }}
+        uses: actions/cache@v3
+        with:
+          path: ww3/ww3_from_ftp.v7.14.2.tar.gz
+          key: ww3_from_ftp.v7.14.2
+
+      - name: get-regtest-data
+        if: ${{ matrix.ftpdata }}
+        run: |
+          # Input data of the regression tests (as regtest_gnu.yml), before
+          # the copy of the Fortran reference tree
+          ${GITHUB_WORKSPACE}/ww3/model/bin/ww3_from_ftp.sh -k
+
       - name: create-fortran-reference-source
         run: |
           cp -r ${GITHUB_WORKSPACE}/ww3 ${GITHUB_WORKSPACE}/ww3_ftn
           cd ${GITHUB_WORKSPACE}/ww3_ftn
-          for f in w3src4md.F90 w3gdatmd.F90 w3iogrmd.F90; do
+          for f in w3src4md.F90 w3gdatmd.F90 w3iogrmd.F90 w3flx5md.F90; do
             git show ${FORTRAN_REF}:model/src/$f > model/src/$f
           done
-          if grep -q "_CPP" model/src/w3src4md.F90; then
+          if grep -q "_CPP" model/src/w3src4md.F90 model/src/w3flx5md.F90; then
             echo "Reference w3src4md.F90 still calls C++ routines"; exit 1
           fi
           # No vectorization and no PRE for the reference w3src4md.F90 (see the header)
@@ -267,6 +298,7 @@ jobs:
           fi
 
       - name: compare-tables
+        if: ${{ ! matrix.notables }}
         run: |
           # All tables of the table file of the C++ run (TAUT, TAUHFT,
           # TAUHFT2, SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW,

@@ -4,7 +4,7 @@ name: st4_cpp_vs_fortran
 # conversion of ST4 is done in stages; the stages so far cover W3SDS4, W3SPR4,
 # W3SIN4, CALC_USTAR, INSIN4 and the TABU routines (all computations of
 # w3src4md.F90), and the tables, which are owned by the C++ code
-# (ST4_tables_ww3.cpp) and stored in the table file st4tab.ww3.nc instead of
+# (ST4_tables_ww3.cpp) and stored in the table file st4tab.nc instead of
 # the model definition file and ST4TABUHF2.bin.
 #
 # For each regression test using ST4, WW3 is built and run twice from the same checkout:
@@ -13,7 +13,7 @@ name: st4_cpp_vs_fortran
 #                    w3iogrmd.F90 restored to the all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
 # The model definition files differ (the C++ version has no tables). The
-# tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file st4tab.ww3.nc
+# tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file st4tab.nc
 # are compared bitwise (cmp) with the tables of the Fortran model definition
 # file, dumped with a small Fortran program linked to the Fortran build. For
 # ww3_ts1, the 1-D source terms of the point output (W3EXPO in ww3_outp) are
@@ -350,7 +350,7 @@ jobs:
           mpicc $(nc-config --cflags) dump_cpp.c $(nc-config --libs) -o dump_cpp
           cp ${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}_ftn/mod_def.ww3 .
           ./dump_ref
-          file=${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}/st4tab.ww3.nc
+          file=${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}/st4tab.nc
           ndiff=0
           if [ -f $file ]; then
             ./dump_cpp $file taut tauhft tauhft2 dcki qbi
@@ -409,12 +409,12 @@ jobs:
             cd $r/$w/outp_src
             cp ../mod_def.ww3 ../out_pnt.ww3 .
             # Table file of the C++ run (none for the Fortran run)
-            if [ -f ../st4tab.ww3.nc ]; then cp ../st4tab.ww3.nc .; fi
+            if [ -f ../st4tab.nc ]; then cp ../st4tab.nc .; fi
             for t in 2; do
               cp $r/outp_src$t.inp ww3_outp.inp
               ../exe/ww3_outp > ww3_outp_src$t.out
             done
-            rm -f mod_def.ww3 out_pnt.ww3 ww3_outp.inp st4tab.ww3.nc
+            rm -f mod_def.ww3 out_pnt.ww3 ww3_outp.inp st4tab.nc
           done
           cd $r
           ndiff=0

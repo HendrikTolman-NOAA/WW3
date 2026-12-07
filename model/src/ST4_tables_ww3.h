@@ -8,11 +8,11 @@
  * terms for WAVEWATCH IV (WW4), with their table file.
  * @details The tables of ST4 (TAUT, TAUHFT and TAUHFT2 of the wind input and
  * the friction velocity, SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI and CUMULW
- * of the dissipation) are owned by the C++ code, one set for each spatial
- * grid (IGRID of the WW3 Fortran code). They are built when the model
- * definition file is read or written (INSIN4 in w3src4md.F90). The expensive
- * tables (TAUT, TAUHFT, TAUHFT2, DCKI and QBI) are read from the NetCDF-4
- * table file st4tab.<ext>.nc if it exists and matches the settings, otherwise
+ * of the dissipation) are owned by the C++ code, for a single grid (WW4 has
+ * no multi-grid approach). They are built when the model definition file is
+ * read or written (INSIN4 in w3src4md.F90). The expensive tables (TAUT,
+ * TAUHFT, TAUHFT2, DCKI and QBI) are read from the NetCDF-4 table file
+ * st4tab.nc if it exists and matches the settings, otherwise
  * they are computed and the file is written. The cheap tables are computed
  * each time. The file contents, the validity check and the changes from the
  * Fortran code are described in ST4_tables_ww3.cpp. The computations are in
@@ -35,7 +35,7 @@
  * CUMULW), the tables in the model definition file (w3iogrmd.F90) and the
  * file ST4TABUHF2.bin of TABU_TAUHF2 (w3src4md.F90) by F. Ardhuin.
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 
 #ifndef WW4_ST4_TABLES_WW3_H
@@ -77,7 +77,7 @@ struct St4TableFileResult {
 
 // --- St4TableSettings -------------------------------------------------------
 /**
- * @brief Settings that determine the tables of a grid.
+ * @brief Settings that determine the tables.
  * @details The tables of the file are used for stress (TAUT, TAUHFT), stress
  * and shelter (TAUHFT2) and grid.ssdsbck > 0 (DCKI, QBI).
  */
@@ -88,14 +88,14 @@ struct St4TableSettings {
   bool shelter{};    ///< Table TAUHFT2 used (also TTAUWSHELTER > 0).
 };
 
-// --- St4GridTables ----------------------------------------------------------
+// --- St4Tables --------------------------------------------------------------
 /**
- * @brief Lookup tables of ST4 for one grid, in Fortran order.
+ * @brief Lookup tables of ST4 (single grid), in Fortran order.
  * @details TAUT and TAUHFT are empty unless settings.stress, TAUHFT2 is empty
  * unless settings.shelter. The other tables always have the dimensions of
  * the former Fortran arrays (DCKI and QBI zero unless grid.ssdsbck > 0).
  */
-struct St4GridTables {
+struct St4Tables {
   St4TableSettings settings{};   ///< Settings of the tables.
   St4TabIncrements inc{};        ///< Increments of TAUT, TAUHFT and TAUHFT2.
   int dikcumul{};                ///< DIKCUMUL of INSIN4.
@@ -112,7 +112,7 @@ struct St4GridTables {
 
 // --- St4TableReport ---------------------------------------------------------
 /**
- * @brief Results of the table file operations of build_grid_tables.
+ * @brief Results of the table file operations of build_tables.
  */
 struct St4TableReport {
   St4TableFileResult read;  ///< Result of the reading (kNotNeeded if none).
@@ -134,7 +134,7 @@ struct St4TableReport {
  * @date Last update: 2026-12-04
  */
 [[nodiscard]] St4TableFileResult read_table_file(std::string_view path,
-                                                 St4GridTables &tables);
+                                                 St4Tables &tables);
 
 // --- write_table_file -------------------------------------------------------
 /**
@@ -148,49 +148,47 @@ struct St4TableReport {
  * @date Last update: 2026-12-04
  */
 [[nodiscard]] St4TableFileResult write_table_file(std::string_view path,
-                                                  const St4GridTables &tables);
+                                                  const St4Tables &tables);
 
-// --- build_grid_tables ------------------------------------------------------
+// --- build_tables -----------------------------------------------------------
 /**
- * @brief Builds the tables of a grid (INSIN4 and the TABU routines).
+ * @brief Builds the tables (INSIN4 and the TABU routines).
  * @param settings Settings of the tables.
  * @param bins Frequencies and directions.
  * @param path Name of the table file.
  * @param[out] report Results of the file operations.
- * @return The table set.
+ * @return The tables.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
-[[nodiscard]] std::unique_ptr<St4GridTables>
-build_grid_tables(const St4TableSettings &settings, const St4InitBins &bins,
-                  std::string_view path, St4TableReport &report);
+[[nodiscard]] std::unique_ptr<St4Tables>
+build_tables(const St4TableSettings &settings, const St4InitBins &bins,
+             std::string_view path, St4TableReport &report);
 
-// --- store_grid_tables ------------------------------------------------------
+// --- store_tables -----------------------------------------------------------
 /**
- * @brief Stores the tables of a grid, replacing earlier tables of the grid.
- * @pre No computation uses the tables of the grid during the call.
- * @param igrid Grid number (IGRID, 1 or more).
- * @param tables The table set.
+ * @brief Stores the tables, replacing earlier tables (single grid).
+ * @pre No computation uses the tables during the call.
+ * @param tables The tables.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
-void store_grid_tables(int igrid, std::unique_ptr<St4GridTables> tables);
+void store_tables(std::unique_ptr<St4Tables> tables) noexcept;
 
-// --- find_grid_tables -------------------------------------------------------
+// --- find_tables ------------------------------------------------------------
 /**
- * @brief The tables of a grid.
- * @param igrid Grid number (IGRID).
- * @return The table set, or nullptr if not stored.
+ * @brief The stored tables.
+ * @return The tables, or nullptr if not stored.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
-[[nodiscard]] const St4GridTables *find_grid_tables(int igrid) noexcept;
+[[nodiscard]] const St4Tables *find_tables() noexcept;
 
 } // namespace ww4_st4
 
@@ -198,10 +196,9 @@ void store_grid_tables(int igrid, std::unique_ptr<St4GridTables> tables);
 extern "C" {
 
 /**
- * @brief Fortran interface to ww4_st4::build_grid_tables and
- * ww4_st4::store_grid_tables, bound in w3src4md.F90 as
+ * @brief Fortran interface to ww4_st4::build_tables and
+ * ww4_st4::store_tables, bound in w3src4md.F90 as
  * BIND(C, name="st4_tables_init_cpp").
- * @param IGRID Grid number.
  * @param GRID Settings and constants (ST4_TAB_GRID).
  * @param SIGMAX Highest radian frequency SIG(NK).
  * @param STRESS 1 if SINTAILPAR(1) > 0.5.
@@ -219,11 +216,11 @@ extern "C" {
  * @param LREASON Length of REASON.
  * @return 0 on success, 1 if the tables could not be allocated.
  */
-int st4_tables_init_cpp(int IGRID, const St4TabGrid *GRID, float SIGMAX,
-                        int STRESS, int SHELTER, const float *SIG,
-                        const float *TH, const float *DSIP, const float *ECOS,
-                        const char *FNAME, int LFNAME, int *RSTATUS,
-                        int *WSTATUS, char *REASON, int LREASON) noexcept;
+int st4_tables_init_cpp(const St4TabGrid *GRID, float SIGMAX, int STRESS,
+                        int SHELTER, const float *SIG, const float *TH,
+                        const float *DSIP, const float *ECOS, const char *FNAME,
+                        int LFNAME, int *RSTATUS, int *WSTATUS, char *REASON,
+                        int LREASON) noexcept;
 
 } // extern "C"
 

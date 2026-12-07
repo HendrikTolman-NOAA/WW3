@@ -41,6 +41,7 @@ MODULE W3SRC6MD
   !/                                                         (Q. Liu   )
   !/    02-Jan-2025 : Add Charnock parameter and consider ( verison 7.14 )
   !/                  DAIR variable                          (S. Zieger)
+  !/    07-Dec-2026 : W3SPR6, W3SDS6 in C++ (ST6_ww3.cpp)  ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -89,17 +90,40 @@ MODULE W3SRC6MD
   !
   !  5. Remarks :
   !
+  !     - The computations of W3SPR6 and W3SDS6 are done in C++
+  !       (W3SPR6_CPP, W3SDS6_CPP, ST6_ww3.cpp, declared in ST6_ww3.h)
+  !       since 07-Dec-2026, as the first stage of the conversion of ST6
+  !       (with W3SWL6 of W3SWLDMD). The settings and constants are passed
+  !       in ST6_GRID (ST6_GRID_SET, also used by W3SWLDMD). The possible
+  !       bugs that are kept are documented in ST6_ww3.cpp.
+  !
   !  6. Switches :
   !
   !      !/S   Enable subroutine tracing.
-  !      !/T6  Enable test output for wind input and dissipation subroutines.
+  !      !/T6  Enable test output for wind input subroutines (the test
+  !            output of W3SDS6 is removed with the conversion to C++).
   !
   !  7. Source code :
   !/
   !/ ------------------------------------------------------------------- /
   !/
-  PUBLIC  ::  W3SPR6, W3SIN6, W3SDS6
-  PRIVATE ::  LFACTOR, TAUWINDS, IRANGE
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
+  !/
+  PUBLIC  ::  W3SPR6, W3SIN6, W3SDS6, ST6_GRID, ST6_GRID_SET
+  PRIVATE ::  LFACTOR, TAUWINDS, IRANGE, ST6_MEAN
+  !
+  !  Dimensions, settings and constants for the C++ computations of W3SPR6,
+  !  W3SDS6 and W3SWL6 (structure St6Grid in ST6_ww3.h)
+  !
+  TYPE, BIND(C) :: ST6_GRID
+    INTEGER(C_INT) :: NK, NTH, NSPEC, SDS6P1, SDS6P2, SDS6ET, SWL6CSTB1
+    REAL(C_FLOAT)  :: DTH, XFR, FTE, FTF, FTWN, SDS6A1, SDS6A2, SWL6B1, &
+         TPI, TPIINV
+  END TYPE ST6_GRID
+  !
+  TYPE, BIND(C) :: ST6_MEAN
+    REAL(C_FLOAT)  :: EMEAN, FMEAN, WNMEAN, AMAX, FP
+  END TYPE ST6_MEAN
     INTEGER, SAVE :: MK10Hz
     INTEGER, ALLOCATABLE, SAVE :: IKN(:)
     REAL, ALLOCATABLE, SAVE :: IK10Hz(:), SIG10Hz(:), DSII10Hz(:)
@@ -138,6 +162,7 @@ CONTAINS
     !/    08-Oct-2007 : Origination.                        ( version 3.13 )
     !/    11-Feb-2011 : Implementation based on W3SPR1      ( version 4.04 )
     !/                                                        (S. Zieger)
+    !/    07-Dec-2026 : Computation in C++ (ST6_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !      Calculate mean wave parameters.
@@ -163,6 +188,8 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3SPR6_CPP Func. C++     Computation (ST6_ww3.cpp).
+    !      EXTCDE    Subr. W3SERVMD Program abort.
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -181,6 +208,8 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3SPR6_CPP, ST6_ww3.cpp) since 07-Dec-2026.
+    !
     !  8. Structure :
     !
     !      See source code.
@@ -192,14 +221,26 @@ CONTAINS
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: TPIINV
-    USE W3GDATMD,  ONLY: NK, NTH, SIG, DTH, DDEN, FTE, FTF, FTWN, DSII
-    USE W3ODATMD,  ONLY: NDST, NDSE
+    USE W3GDATMD,  ONLY: NK, NTH, SIG, DDEN, DSII
+    USE W3ODATMD,  ONLY: NDSE
+    USE W3SERVMD,  ONLY: EXTCDE
 #ifdef W3_S
     USE W3SERVMD, ONLY: STRACE
 #endif
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      FUNCTION W3SPR6_CPP ( A, CG, WN, GRID, SIG, DDEN, DSII, MEAN )   &
+           BIND(C, NAME='w3spr6_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST6_GRID, ST6_MEAN
+        REAL(C_FLOAT), INTENT(IN)      :: A(*), CG(*), WN(*), SIG(*),   &
+             DDEN(*), DSII(*)
+        TYPE(ST6_GRID), INTENT(IN)     :: GRID
+        TYPE(ST6_MEAN), INTENT(OUT)    :: MEAN
+        INTEGER(C_INT)                 :: W3SPR6_CPP
+      END FUNCTION W3SPR6_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -213,10 +254,8 @@ CONTAINS
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
-    INTEGER                 :: IMAX
-    REAL                    :: EB(NK), EBAND
-    REAL, PARAMETER         :: HSMIN = 0.05
-    REAL                    :: COEFF(3)
+    TYPE(ST6_GRID)          :: GRID
+    TYPE(ST6_MEAN)          :: MEAN
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -224,40 +263,27 @@ CONTAINS
     CALL STRACE (IENT, 'W3SPR6')
 #endif
     !
+    ! Mean parameters and peak frequency in C++ (former code of this
+    ! routine)
     !
-    ! 1.  Integrate over directions -------------------------------------- /
-    EB   = SUM(A,1) * DDEN / CG
-    AMAX = MAXVAL(A)
-    !
-    ! 2.  Integrate over wavenumbers ------------------------------------- /
-    EMEAN  = SUM(EB)
-    FMEAN  = SUM(EB / SIG(1:NK))
-    WNMEAN = SUM(EB / SQRT(WN))
-    !
-    ! 3.  Add tail beyond discrete spectrum and get mean pars ------------ /
-    !     ( DTH * SIG absorbed in FTxx )
-    EBAND  = EB(NK) / DDEN(NK)
-    EMEAN  = EMEAN  + EBAND * FTE
-    FMEAN  = FMEAN  + EBAND * FTF
-    WNMEAN = WNMEAN + EBAND * FTWN
-    !
-    ! 4.  Final processing
-    FMEAN  = TPIINV * EMEAN / MAX(1.0E-7, FMEAN)
-    WNMEAN = ( EMEAN / MAX(1.0E-7,WNMEAN) )**2
-    !
-    ! 5.  Determine peak frequency using a weighted integral ------------- /
-    !     Young (1999) p239: integrate f F**4 df / integrate F**4 df ----- /
-    !     TODO: keep in mind that **fp** calculated in this way may not
-    !           work under mixing (wind-sea and swell) sea states (QL)
-    FP    = 0.0
-    !
-    IF (4.0*SQRT(EMEAN) .GT. HSMIN) THEN
-      EB = SUM(A,1) * SIG(1:NK) /CG * DTH
-      FP = SUM(SIG(1:NK) * EB**4 * DSII) / MAX(1E-10, SUM(EB**4 * DSII))
-      FP = FP * TPIINV
+    CALL ST6_GRID_SET ( GRID )
+    IF ( W3SPR6_CPP ( A, CG, WN, GRID, SIG(1:NK), DDEN, DSII(1:NK),    &
+         MEAN ) .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
+    EMEAN  = MEAN%EMEAN
+    FMEAN  = MEAN%FMEAN
+    WNMEAN = MEAN%WNMEAN
+    AMAX   = MEAN%AMAX
+    FP     = MEAN%FP
     !
     RETURN
+    !
+    ! Formats
+    !
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN W3SPR6 :'/                 &
+         '     MEMORY ALLOCATION FAILED IN C++ (ST6_ww3.cpp)'/)
     !/
     !/ End of W3SPR6 ----------------------------------------------------- /
     !/
@@ -577,6 +603,7 @@ CONTAINS
     !/                                                        (S. Zieger)
     !/    26-Jun-2018 : Revise the width of the last bin    ( version 6.06 )
     !/                                                        (Q. Liu)
+    !/    07-Dec-2026 : Computation in C++ (ST6_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -612,6 +639,8 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3SDS6_CPP Func. C++     Computation (ST6_ww3.cpp).
+    !      EXTCDE    Subr. W3SERVMD Program abort.
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -630,6 +659,10 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3SDS6_CPP, ST6_ww3.cpp) since 07-Dec-2026;
+    !       the T6 test output is removed. The possible bugs that are
+    !       kept are documented in ST6_ww3.cpp.
+    !
     !  8. Structure :
     !
     !      See source code.
@@ -637,54 +670,44 @@ CONTAINS
     !  9. Switches :
     !
     !      !/S   Enable subroutine tracing.
-    !      !/T6  Test output for dissipation terms T1 and T2.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: GRAV, TPI
-    USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DDEN, DSII, SIG2, DTH, XFR
-    USE W3GDATMD,  ONLY: SDS6A1, SDS6A2, SDS6P1, SDS6P2, SDS6ET
+    USE W3GDATMD,  ONLY: NK, NSPEC, DSII, SIG2
     USE W3ODATMD,  ONLY: NDSE
-    USE W3SERVMD, ONLY: EXTCDE
-#ifdef W3_T6
-    USE W3TIMEMD,  ONLY: STME21
-    USE W3WDATMD,  ONLY: TIME
-    USE W3ODATMD,  ONLY: NDST
-#endif
+    USE W3SERVMD,  ONLY: EXTCDE
 #ifdef W3_S
     USE W3SERVMD,  ONLY: STRACE
 #endif
     !/
     IMPLICIT NONE
     !/
+    INTERFACE
+      FUNCTION W3SDS6_CPP ( A, CG, WN, GRID, SIG2, DSII, S, D )        &
+           BIND(C, NAME='w3sds6_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST6_GRID
+        REAL(C_FLOAT), INTENT(IN)      :: A(*), CG(*), WN(*), SIG2(*),  &
+             DSII(*)
+        TYPE(ST6_GRID), INTENT(IN)     :: GRID
+        REAL(C_FLOAT), INTENT(OUT)     :: S(*), D(*)
+        INTEGER(C_INT)                 :: W3SDS6_CPP
+      END FUNCTION W3SDS6_CPP
+    END INTERFACE
+    !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
+    !/
     REAL, INTENT(IN)  :: A(NSPEC), CG(NK), WN(NK)
     REAL, INTENT(OUT) :: S(NSPEC), D(NSPEC)
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
+    !/
 #ifdef W3_S
     INTEGER, SAVE     :: IENT = 0
 #endif
-    INTEGER           :: IK, ITH
-    REAL              :: FREQ(NK)     ! frequencies [Hz]
-    REAL              :: DFII(NK)     ! frequency bandwiths [Hz]
-    REAL              :: ANAR(NK)     ! directional narrowness
-    REAL              :: BNT          ! empirical constant for
-    ! wave breaking probability
-    REAL              :: EDENS (NK)   ! spectral density E(f)
-    REAL              :: ETDENS(NK)   ! threshold spec. density ET(f)
-    REAL              :: EXDENS(NK)   ! excess spectral density EX(f)
-    REAL              :: NEXDENS(NK)  ! normalised excess spectral density
-    REAL              :: T1(NK)       ! inherent breaking term
-    REAL              :: T2(NK)       ! forced dissipation term
-    REAL              :: T12(NK)      ! = T1+T2 or combined dissipation
-    REAL              :: ADF(NK), XFAC, EDENSMAX ! temp. variables
-#ifdef W3_T6
-    CHARACTER(LEN=23) :: IDTIME
-#endif
+    TYPE(ST6_GRID)    :: GRID
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -692,78 +715,21 @@ CONTAINS
     CALL STRACE (IENT, 'W3SDS6')
 #endif
     !
-    !/ 0) --- Initialize essential parameters ---------------------------- /
-    IF (.NOT.ALLOCATED(IKN)) THEN
-       IKN = IRANGE(1,NSPEC,NTH)     ! Index vector for elements of 1,
-    !                                ! 2,..., NK such that for example
-    !                                ! SIG(1:NK) = SIG2(IKN).
-      IF (SIZE(IKN).NE.NK) THEN
-         WRITE(NDSE,601) SIZE(IKN), NK
-         CALL EXTCDE(2)
-      END IF
+    ! Dissipation in C++ (former code of this routine)
+    !
+    CALL ST6_GRID_SET ( GRID )
+    IF ( W3SDS6_CPP ( A, CG, WN, GRID, SIG2, DSII(1:NK), S, D )        &
+         .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
     !
-    FREQ    = SIG2(IKN)/TPI
-    ANAR    = 1.0
-    BNT     = 0.035**2
-    T1      = 0.0
-    T2      = 0.0
-    NEXDENS = 0.0
+    RETURN
     !
-    !/ 1) --- Calculate threshold spectral density, spectral density, and
-    !/        the level of exceedence EXDENS(f) -------------------------- /
-    ETDENS  = ( TPI * BNT ) / ( ANAR * CG * WN**3 )
-    EDENS   = SUM(RESHAPE(A,(/ NTH,NK /)),1) * TPI * SIG2(IKN) * DTH / CG  ! E(f)
-    EXDENS  = MAX(0.0,EDENS-ETDENS)
+    ! Formats
     !
-    !/    --- normalise by a generic spectral density -------------------- /
-    IF (SDS6ET) THEN                ! ww3_grid.inp: &SDS6 SDSET = T or F
-      NEXDENS = EXDENS / ETDENS    ! normalise by threshold spectral density
-    ELSE                            ! normalise by spectral density
-      EDENSMAX = MAXVAL(EDENS)*1E-5
-      IF (ALL(EDENS .GT. EDENSMAX)) THEN
-        NEXDENS = EXDENS / EDENS
-      ELSE
-        DO IK = 1,NK
-          IF (EDENS(IK) .GT. EDENSMAX) NEXDENS(IK) = EXDENS(IK) / EDENS(IK)
-        END DO
-      END IF
-    END IF
-    !
-    !/ 2) --- Calculate inherent breaking component T1 ------------------- /
-    T1 = SDS6A1 * ANAR * FREQ * (NEXDENS**SDS6P1)
-    !
-    !/ 3) --- Calculate T2, the dissipation of waves induced by
-    !/        the breaking of longer waves T2 ---------------------------- /
-    ADF    = ANAR * (NEXDENS**SDS6P2)
-    XFAC   = (1.0-1.0/XFR)/(XFR-1.0/XFR)
-    DO IK = 1,NK
-      DFII = DSII/TPI
-      !        IF (IK .GT. 1) DFII(IK) = DFII(IK) * XFAC
-      IF (IK .GT. 1 .AND. IK .LT. NK) DFII(IK) = DFII(IK) * XFAC
-      T2(IK) = SDS6A2 * SUM( ADF(1:IK)*DFII(1:IK) )
-    END DO
-    !
-    !/ 4) --- Sum up dissipation terms and apply to all directions ------- /
-    T12 = -1.0 * ( MAX(0.0,T1)+MAX(0.0,T2) )
-    DO ITH = 1, NTH
-      D(IKN+ITH-1) = T12
-    END DO
-    !
-    S = D * A
-    !
-    !/ 5) --- Diagnostic output (switch !/T6) ---------------------------- /
-#ifdef W3_T6
-    CALL STME21 ( TIME , IDTIME )
-    WRITE (NDST,270) 'T1*E',IDTIME(1:19),(T1*EDENS)
-    WRITE (NDST,270) 'T2*E',IDTIME(1:19),(T2*EDENS)
-    WRITE (NDST,271) SUM(SUM(RESHAPE(S,(/ NTH,NK /)),1)*DDEN/CG)
-    !
-270 FORMAT (' TEST W3SDS6 : ',A,'(',A,')',':',70E11.3)
-271 FORMAT (' TEST W3SDS6 : Total SDS  =',E13.5)
-#endif
-601 FORMAT (' *** WAVEWATCH III ERROR IN W3SDS6 : '/ &
-      '     INDEX ARRAY DIM MISMATCH SIZE(IKN)=',I4,' .NE. NK=',I4)
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN W3SDS6 :'/                 &
+         '     MEMORY ALLOCATION FAILED IN C++ (ST6_ww3.cpp)'/)
     !/
     !/ End of W3SDS6 ----------------------------------------------------- /
     !/
@@ -1470,5 +1436,47 @@ CONTAINS
   !/ ------------------------------------------------------------------- /
   !/
   !/ End of module W3SRC6MD -------------------------------------------- /
+  !/
+  !/ ------------------------------------------------------------------- /
+  !>
+  !> @brief Settings and constants for the C++ computations of W3SPR6,
+  !>  W3SDS6 and W3SWL6.
+  !>
+  !> @param[out] GRID  Settings and constants (St6Grid in ST6_ww3.h).
+  !>
+  !> @author H. L. Tolman  @date 07-Dec-2026
+  !>
+  SUBROUTINE ST6_GRID_SET ( GRID )
+    !/
+    !/    07-Dec-2026 : Origination.                        ( version X.XX )
+    !/
+    USE CONSTANTS, ONLY: TPI, TPIINV
+    USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DTH, XFR, FTE, FTF, FTWN,     &
+         SDS6A1, SDS6A2, SDS6P1, SDS6P2, SDS6ET,        &
+         SWL6B1, SWL6CSTB1
+    !/
+    IMPLICIT NONE
+    !/
+    TYPE(ST6_GRID), INTENT(OUT) :: GRID
+    !/
+    GRID%NK        = NK
+    GRID%NTH       = NTH
+    GRID%NSPEC     = NSPEC
+    GRID%SDS6P1    = SDS6P1
+    GRID%SDS6P2    = SDS6P2
+    GRID%SDS6ET    = MERGE ( 1, 0, SDS6ET )
+    GRID%SWL6CSTB1 = MERGE ( 1, 0, SWL6CSTB1 )
+    GRID%DTH       = DTH
+    GRID%XFR       = XFR
+    GRID%FTE       = FTE
+    GRID%FTF       = FTF
+    GRID%FTWN      = FTWN
+    GRID%SDS6A1    = SDS6A1
+    GRID%SDS6A2    = SDS6A2
+    GRID%SWL6B1    = SWL6B1
+    GRID%TPI       = TPI
+    GRID%TPIINV    = TPIINV
+    !/
+  END SUBROUTINE ST6_GRID_SET
   !/
 END MODULE W3SRC6MD

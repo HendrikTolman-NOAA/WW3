@@ -40,6 +40,7 @@ MODULE W3FLX4MD
   !/    15-Mar-2011 : Implementation of Hwang (2011)
   !/                  parameterization.
   !/    24-Nov_2017 : Modifying CDFAC                     ( Q. Liu)
+  !/    07-Dec-2026 : Computation in C++ (FLX4_ww3.cpp)   ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -71,6 +72,9 @@ MODULE W3FLX4MD
   !
   !  5. Remarks :
   !
+  !     - The computation of W3FLX4 is done in C++ (W3FLX4_CPP,
+  !       FLX4_ww3.cpp, declared in FLX4_ww3.h) since 07-Dec-2026. The
+  !       possible bugs that are kept are documented in FLX4_ww3.cpp.
   !  6. Switches :
   !
   !     !/S  Enable subroutine tracing.
@@ -78,6 +82,7 @@ MODULE W3FLX4MD
   !  7. Source code :
   !/
   !/ ------------------------------------------------------------------- /
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   PUBLIC
   !/
@@ -112,6 +117,7 @@ CONTAINS
     !/                  +-----------------------------------+
     !/
     !/    03-Jul-2006 : Origination.                        ( version 3.09 )
+    !/    07-Dec-2026 : Computation in C++ (FLX4_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -139,6 +145,7 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3FLX4_CPP Func. C++     Computation (FLX4_ww3.cpp).
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -154,6 +161,8 @@ CONTAINS
     !       None.
     !
     !  7. Remarks :
+    !
+    !     - Computed in C++ (W3FLX4_CPP, FLX4_ww3.cpp) since 07-Dec-2026.
     !
     !  8. Structure :
     !
@@ -175,6 +184,16 @@ CONTAINS
     !/
     IMPLICIT NONE
     !/
+    INTERFACE
+      FUNCTION W3FLX4_CPP ( ZWND, U10, U10D, FLX4A0, UST, USTD, Z0,    &
+           CD ) BIND(C, NAME='w3flx4_cpp')
+        IMPORT :: C_INT, C_FLOAT
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: ZWND, U10, U10D, FLX4A0
+        REAL(C_FLOAT), INTENT(OUT)       :: UST, USTD, Z0, CD
+        INTEGER(C_INT)                   :: W3FLX4_CPP
+      END FUNCTION W3FLX4_CPP
+    END INTERFACE
+    !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
     !/
@@ -194,29 +213,16 @@ CONTAINS
     CALL STRACE (IENT, 'W3FLX4')
 #endif
     !
-    ! 1.  Tests ---------------------------------------------------------- *
+    ! 1.-2. Test of the wind height and computation in C++ (former code
+    !       of this routine; UST = 2.026 SQRT(FLX4A0) m/s for U10 greater
+    !       than 50.33 m/s, to prevent the drag coefficient from dropping to
+    !       zero at extreme wind speeds)
     !
-    IF ( ABS(ZWND-10.) .GT. 0.01 ) THEN
+    IF ( W3FLX4_CPP ( ZWND, U10, U10D, FLX4A0, UST, USTD, Z0, CD )     &
+         .NE. 0 ) THEN
       IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) ZWND
       CALL EXTCDE (1)
     END IF
-    !
-    ! 2.  Computation ---------------------------------------------------- *
-    !
-    !     To prevent the drag coefficient from dropping to zero at extreme
-    !     wind speeds, we use a simple modification UST = 2.026 m/s for
-    !     U10 greater than 50.33 m/s.
-    !
-    IF (U10 .GE. 50.33) THEN
-      UST = 2.026 * SQRT(FLX4A0)
-      CD  = (UST/U10)**2
-    ELSE
-      CD  = FLX4A0 * ( 8.058 + 0.967*U10 - 0.016*U10**2 ) * 1E-4
-      UST = U10 * SQRT(CD)
-    END IF
-    !
-    Z0     = ZWND * EXP ( -0.4 / SQRT(CD) )
-    USTD   = U10D
     !
     RETURN
     !

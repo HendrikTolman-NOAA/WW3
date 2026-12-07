@@ -1,23 +1,25 @@
 name: st6_cpp_vs_fortran
 # Checks that the C++ ST6 routines (ST6_ww3.cpp, called from w3src6md.F90 and
 # w3swldmd.F90) give bit-identical results to the original all-Fortran
-# w3src6md.F90 and w3swldmd.F90. The conversion of ST6 is done in two stages;
-# the first stage covers W3SPR6, W3SDS6 and W3SWL6 (W3SIN6 is still in
-# Fortran).
+# w3src6md.F90 and w3swldmd.F90 (W3SPR6, W3SIN6 with LFACTOR and
+# TAU_WAVE_ATMOS, W3SDS6 and W3SWL6).
 #
 # For each regression test using ST6, WW3 is built and run twice from the same checkout:
-#   work_<sw>      : current code (W3SPR6, W3SDS6 and W3SWL6 call the C++
-#                    routines)
+#   work_<sw>      : current code (W3SPR6, W3SIN6, W3SDS6 and W3SWL6 call
+#                    the C++ routines)
 #   work_<sw>_ftn  : same code, but with w3src6md.F90 and w3swldmd.F90
-#                    restored to the all-Fortran version
+#                    restored to the all-Fortran version, compiled with
+#                    -fno-tree-vectorize
 # The native outputs of both runs are then compared with regtests/bin/test.comp
 # (cmp). For ww3_ts1, the 1-D source terms of the point output (W3EXPO in
 # ww3_outp) are compared as well.
 #
-# Compiler flags: both versions of w3src6md.F90 are compiled with the default
-# flags, as W3SIN6 is still Fortran in both (the converted routines use no
-# vectorized intrinsic functions). In the second stage the reference will be
-# compiled without vectorization (as for ST4).
+# Why -fno-tree-vectorize for the reference: with vectorization, gfortran
+# changes the last bit of some results of W3SIN6 and LFACTOR (array
+# expressions over the spectrum), so that the Fortran result depends on the
+# vectorization (compiler version and flags). The C++ code gives the same
+# bits as the Fortran code without vectorization (see ST6_ww3.cpp), also in
+# 20000 random cases of a unit test of W3SIN6 (as for ST4 and NL3).
 on:
   workflow_dispatch:
   pull_request:
@@ -112,10 +114,14 @@ jobs:
           # of an atmospheric model), the swell dissipation W3SWL6 (default
           # SWLB1 > 0) and the Charnock cap (CAP). S6A is ww3_ts1 with SDSET =
           # F, SDSP1 = 2, SDSP2 = 3 and CSTB1 = T, S6B ww3_ts1 with SWLB1 = 0
-          # (no swell dissipation) and SINA0 = 0 (inputs created in the
-          # create-st6-test-variants step). Runs with deliberately perturbed
-          # C++ ST6 code (FP, the dissipation and the swell dissipation times
-          # 1.001) changed the model output files in each test.
+          # (no swell dissipation) and SINA0 = 0 (no negative input; inputs
+          # created in the create-st6-test-variants step). The default SINA0
+          # = 0.09 of the other tests includes the negative input and
+          # TAU_WAVE_ATMOS, and CAP the wind speed cap of the Charnock
+          # parameter (SIN6FLCAP). Runs with deliberately perturbed C++ ST6
+          # code (FP, the dissipation and the swell dissipation times 1.001
+          # in the first stage, the wind input times 1.001 in the second)
+          # changed the model output files in each test.
           # name : work directory suffix, switch : -s option, input : -i
           # option, nml : -N option, outp : point output source terms,
           # ftpdata : input data from the WW3 ftp site.
@@ -170,6 +176,10 @@ jobs:
           if grep -q "_CPP" model/src/w3src6md.F90 model/src/w3swldmd.F90; then
             echo "Reference ST6 files still call C++ routines"; exit 1
           fi
+          # No vectorization of the reference ST6 files (see the header)
+          sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3src6md.F90 w3swldmd.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize)/' model/src/CMakeLists.txt
+          grep -q "w3src6md.F90 w3swldmd.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize" model/src/CMakeLists.txt || \
+            { echo "Compile option of the reference not set"; exit 1; }
           git diff --stat
 
       - name: create-st6-test-variants

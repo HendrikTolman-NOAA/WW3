@@ -42,6 +42,7 @@ MODULE W3SRC6MD
   !/    02-Jan-2025 : Add Charnock parameter and consider ( verison 7.14 )
   !/                  DAIR variable                          (S. Zieger)
   !/    07-Dec-2026 : W3SPR6, W3SDS6 in C++ (ST6_ww3.cpp)  ( version X.XX )
+  !/    07-Dec-2026 : W3SIN6 in C++ (ST6_ww3.cpp)          ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -75,10 +76,7 @@ MODULE W3SRC6MD
   !      W3SPR6    Subr. Public   Integral parameter calculation following !/ST1.
   !      W3SIN6    Subr. Public   Observation-based wind input.
   !      W3SDS6    Subr. Public   Observation-based dissipation.
-  !
-  !      IRANGE    Func. Private  Generate a sequence of integer values.
-  !      LFACTOR   Func. Private  Calculate reduction factor for Sin.
-  !      TAUWINDS  Func. Private  Normal stress calculation for Sin.
+  !      ST6_GRID_SET Subr. Public Settings and constants for C++.
   !     ----------------------------------------------------------------
   !
   !  4. Subroutines and functions used :
@@ -90,18 +88,19 @@ MODULE W3SRC6MD
   !
   !  5. Remarks :
   !
-  !     - The computations of W3SPR6 and W3SDS6 are done in C++
-  !       (W3SPR6_CPP, W3SDS6_CPP, ST6_ww3.cpp, declared in ST6_ww3.h)
-  !       since 07-Dec-2026, as the first stage of the conversion of ST6
-  !       (with W3SWL6 of W3SWLDMD). The settings and constants are passed
-  !       in ST6_GRID (ST6_GRID_SET, also used by W3SWLDMD). The possible
-  !       bugs that are kept are documented in ST6_ww3.cpp.
+  !     - The computations of W3SPR6, W3SIN6 and W3SDS6 are done in C++
+  !       (W3SPR6_CPP, W3SIN6_CPP, W3SDS6_CPP, ST6_ww3.cpp, declared in
+  !       ST6_ww3.h) since 07-Dec-2026 (with W3SWL6 of W3SWLDMD). The
+  !       private routines LFACTOR, TAU_WAVE_ATMOS, IRANGE, RRANGE and
+  !       TAUWINDS and the SAVE arrays of W3SIN6 (IKN, MK10Hz, IK10Hz,
+  !       SIG10Hz, DSII10Hz) are removed; the 10 Hz grid is computed in
+  !       each call. The settings and constants are passed in ST6_GRID
+  !       (ST6_GRID_SET, also used by W3SWLDMD). The possible bugs that
+  !       are kept are documented in ST6_ww3.cpp.
   !
   !  6. Switches :
   !
   !      !/S   Enable subroutine tracing.
-  !      !/T6  Enable test output for wind input subroutines (the test
-  !            output of W3SDS6 is removed with the conversion to C++).
   !
   !  7. Source code :
   !/
@@ -110,26 +109,37 @@ MODULE W3SRC6MD
   USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   PUBLIC  ::  W3SPR6, W3SIN6, W3SDS6, ST6_GRID, ST6_GRID_SET
-  PRIVATE ::  LFACTOR, TAUWINDS, IRANGE, ST6_MEAN
+  PRIVATE ::  ST6_MEAN, ST6_WIND, ST6_SIN_OUT
   !
   !  Dimensions, settings and constants for the C++ computations of W3SPR6,
-  !  W3SDS6 and W3SWL6 (structure St6Grid in ST6_ww3.h)
+  !  W3SIN6, W3SDS6 and W3SWL6 (structure St6Grid in ST6_ww3.h)
   !
   TYPE, BIND(C) :: ST6_GRID
-    INTEGER(C_INT) :: NK, NTH, NSPEC, SDS6P1, SDS6P2, SDS6ET, SWL6CSTB1
+    INTEGER(C_INT) :: NK, NTH, NSPEC, SDS6P1, SDS6P2, SDS6ET, SWL6CSTB1, &
+         SIN6FLCAP
     REAL(C_FLOAT)  :: DTH, XFR, FTE, FTF, FTWN, SDS6A1, SDS6A2, SWL6B1, &
-         TPI, TPIINV
+         TPI, TPIINV, GRAV, DWAT, SIN6A0, SIN6WS, SIN6CHKMIN,          &
+         SIN6CHKINF, SIN6CHKCAP, SIN6CHKSIG
   END TYPE ST6_GRID
   !
   TYPE, BIND(C) :: ST6_MEAN
     REAL(C_FLOAT)  :: EMEAN, FMEAN, WNMEAN, AMAX, FP
   END TYPE ST6_MEAN
-    INTEGER, SAVE :: MK10Hz
-    INTEGER, ALLOCATABLE, SAVE :: IKN(:)
-    REAL, ALLOCATABLE, SAVE :: IK10Hz(:), SIG10Hz(:), DSII10Hz(:)
-#ifdef W3_OMPG || W3_OMPH
-    !$OMP THREADPRIVATE(IKN, MK10Hz, IK10Hz, SIG10Hz, DSII10Hz)
-#endif
+  !
+  !  Wind input and results of W3SIN6 (structures St6Wind and St6WindOutput
+  !  in ST6_ww3.h); NOCONV and the following stresses are the status of
+  !  the iteration of the reduction factor for the warning of W3SIN6
+  !
+  TYPE, BIND(C) :: ST6_WIND
+    REAL(C_FLOAT)  :: UABS, USTAR, USDIR, DAIR
+  END TYPE ST6_WIND
+  !
+  TYPE, BIND(C) :: ST6_SIN_OUT
+    INTEGER(C_INT) :: NOCONV
+    REAL(C_FLOAT)  :: TAUWX, TAUWY, TAUNWX, TAUNWY, CHARN, TAU, TAU_TOT, &
+         ERR, TAUVX, TAUVY, TAU_NND
+  END TYPE ST6_SIN_OUT
+  !
 CONTAINS
   !/ ------------------------------------------------------------------- /
 
@@ -319,7 +329,7 @@ CONTAINS
   !>
   !> @author S. Zieger
   !> @author Q. Liu
-  !> @date   02-Jan-2025
+  !> @date   07-Dec-2026
   !>
   SUBROUTINE W3SIN6 (A, CG, WN2, UABS, USTAR, USDIR, CD, DAIR, &
        TAUWX, TAUWY, TAUNWX, TAUNWY, CHARN, S, D )
@@ -338,6 +348,7 @@ CONTAINS
     !/    26-Jun-2018 : UPROXY Update & UABS                ( version 6.06 )
     !/                                                        (Q. Liu)
     !/    02-Jan-2025 : Consider DAIR a variable            ( version 7.14 )
+    !/    07-Dec-2026 : Computation in C++ (ST6_ww3.cpp)    ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -377,8 +388,9 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      LFACTOR   Subr. W3SRC6MD
-    !      IRANGE    Func. W3SRC6MD
+    !      W3SIN6_CPP Func. C++     Computation (ST6_ww3.cpp).
+    !      STME21    Subr. W3TIMEMD Time string of the warning.
+    !      EXTCDE    Subr. W3SERVMD Program abort.
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -393,33 +405,52 @@ CONTAINS
     !
     !  6. Error messages :
     !
-    !      None.
+    !      A warning is issued to NDST using format 280 if the iteration
+    !      of the reduction factor (former LFACTOR) reaches the upper
+    !      iteration limit. In this case the last approximation is used.
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3SIN6_CPP, ST6_ww3.cpp) since 07-Dec-2026,
+    !       with the former routines LFACTOR, TAU_WAVE_ATMOS and TAUWINDS;
+    !       the T6 test output is removed. The possible bugs that are
+    !       kept are documented in ST6_ww3.cpp.
+    !
     !  8. Structure :
     !
-    !      See comments in source code.
+    !      See source code.
     !
     !  9. Switches :
     !
     !      !/S   Enable subroutine tracing.
-    !      !/T6  Test and diagnostic output for tail reduction.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS, ONLY: DWAT, TPI, GRAV
-    USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DTH, SIG2, DDEN2
-    USE W3GDATMD,  ONLY: SIN6CHKMIN
-    USE W3GDATMD,  ONLY: ECOS, ESIN, SIN6A0, SIN6WS
-    USE W3ODATMD,  ONLY: NDSE
-    USE W3SERVMD, ONLY: EXTCDE
+    USE W3GDATMD,  ONLY: NK, NSPEC, SIG2, DDEN2, ECOS, ESIN
+    USE W3ODATMD,  ONLY: NDSE, NDST
+    USE W3TIMEMD,  ONLY: STME21
+    USE W3WDATMD,  ONLY: TIME
+    USE W3SERVMD,  ONLY: EXTCDE
 #ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
+    USE W3SERVMD,  ONLY: STRACE
 #endif
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      FUNCTION W3SIN6_CPP ( A, CG, WN2, GRID, WIND, SIG2, DDEN2, ECOS,  &
+           ESIN, S, D, OUT ) BIND(C, NAME='w3sin6_cpp')
+        IMPORT :: C_INT, C_FLOAT, ST6_GRID, ST6_WIND, ST6_SIN_OUT
+        REAL(C_FLOAT), INTENT(IN)      :: A(*), CG(*), WN2(*), SIG2(*), &
+             DDEN2(*), ECOS(*), ESIN(*)
+        TYPE(ST6_GRID), INTENT(IN)     :: GRID
+        TYPE(ST6_WIND), INTENT(IN)     :: WIND
+        REAL(C_FLOAT), INTENT(OUT)     :: S(*), D(*)
+        TYPE(ST6_SIN_OUT), INTENT(OUT) :: OUT
+        INTEGER(C_INT)                 :: W3SIN6_CPP
+      END FUNCTION W3SIN6_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -433,132 +464,52 @@ CONTAINS
 #ifdef W3_S
     INTEGER, SAVE          :: IENT = 0
 #endif
-    INTEGER                :: IK, ITH
-    REAL                   :: COSU, SINU, UPROXY
-    REAL, DIMENSION(NSPEC) :: CG2, ECOS2, ESIN2, DSII2
-    REAL, DIMENSION(NK)    :: DSII, SIG, WN
-    REAL                   :: K(NTH,NK), SDENSIG(NTH,NK)           ! 1,2,5)
-    REAL, DIMENSION(NK)    :: ADENSIG, KMAX, ANAR, SQRTBN          ! 1,2,3)
-    REAL, DIMENSION(NSPEC) :: W1, W2, SQRTBN2, CINV2               ! 4,7)
-    REAL, DIMENSION(NK)    :: LFACT, CINV                          ! 5)
+    TYPE(ST6_GRID)         :: GRID
+    TYPE(ST6_WIND)         :: WIND
+    TYPE(ST6_SIN_OUT)      :: OUT
+    CHARACTER(LEN=23)      :: IDTIME
     !/ ------------------------------------------------------------------- /
 #ifdef W3_S
     CALL STRACE (IENT, 'W3SIN6')
 #endif
     !
-    !/ 0) --- set up a basic variables ----------------------------------- /
-    COSU   = COS(USDIR)
-    SINU   = SIN(USDIR)
+    ! Wind input in C++ (former code of this routine and of LFACTOR and
+    ! TAU_WAVE_ATMOS); CD is not used
     !
-    TAUNWX = 0.
-    TAUNWY = 0.
-    TAUWX  = 0.
-    TAUWY  = 0.
-    CHARN  = SIN6CHKMIN
-    !
-    !/    --- scale  friction velocity to wind speed (10m) in
-    !/        the boundary layer ----------------------------------------- /
-    !/    Donelan et al. (2006) used U10 or U_{λ/2} in their S_{in}
-    !/    parameterization. To avoid some disadvantages of using U10 or
-    !/    U_{λ/2}, Rogers et al. (2012) used the following engineering
-    !/    conversion:
-    !/                    UPROXY = SIN6WS * UST
-    !/
-    !/    SIN6WS = 28.0 following Komen et al. (1984)
-    !/    SIN6WS = 32.0 suggested by E. Rogers (2014)
-    !
-    UPROXY = SIN6WS * USTAR        ! Scale wind speed
-    !
-    ECOS2  = ECOS(1:NSPEC)         ! Only indices from 1 to NSPEC
-    ESIN2  = ESIN(1:NSPEC)         ! are requested.
-    !
-    IF (.NOT.ALLOCATED(IKN)) THEN
-      IKN  = IRANGE(1,NSPEC,NTH)   ! Index vector for elements of 1 ... NK
-    !                              ! such that e.g. SIG(1:NK) = SIG2(IKN).
-      IF (SIZE(IKN).NE.NK) THEN
-        WRITE(NDSE,601) SIZE(IKN), NK
-        CALL EXTCDE(2)
-      END IF
-    END IF
-    DSII2  = DDEN2 / DTH / SIG2    ! Frequency bandwidths (int.)  (rad)
-    DSII   = DSII2(IKN)
-    SIG    = SIG2(IKN)
-    WN     = WN2(IKN)
-    CINV2  = WN2 / SIG2            ! inverse phase speed
-    !
-    DO ITH = 1, NTH
-      CG2(IKN+(ITH-1)) = CG       ! Apply CG to all directions.
-    END DO
-    !
-    !/ 1) --- calculate 1d action density spectrum (A(sigma)) and
-    !/        zero-out values less than 1.0E-32 to avoid NaNs when
-    !/        computing directional narrowness in step 4). --------------- /
-    K       = RESHAPE(A,(/ NTH,NK /))
-    ADENSIG = SUM(K,1) * SIG * DTH ! Integrate over directions.
-    !
-    !/ 2) --- calculate normalised directional spectrum K(theta,sigma) --- /
-    KMAX = MAXVAL(K,1)
-    DO IK = 1,NK
-      IF (KMAX(IK).LT.1.0E-34) THEN
-        K(1:NTH,IK) = 1.
-      ELSE
-        K(1:NTH,IK) = K(1:NTH,IK)/KMAX(IK)
-      END IF
-    END DO
-    !
-    !/ 3) --- calculate normalised spectral saturation BN(IK) ------------ /
-    ANAR    = 1.0/( SUM(K,1) * DTH )          ! directional narrowness
-    !
-    SQRTBN  = SQRT( ANAR * ADENSIG * WN**3 )
-    DO ITH  = 1, NTH
-      SQRTBN2(IKN+(ITH-1)) = SQRTBN          ! Calculate SQRTBN for
-    END DO                                    ! the entire spectrum.
-    !
-    !/ 4) --- calculate growth rate GAMMA and S for all directions for
-    !/        following winds (U10/c - 1 is positive; W1) and in 7) for
-    !/        adverse winds (U10/c -1 is negative, W2). W1 and W2
-    !/        complement one another. ------------------------------------ /
-    W1      = MAX( 0., UPROXY * CINV2* ( ECOS2*COSU + ESIN2*SINU ) - 1. )**2
-    !
-    D       = (DAIR / DWAT) * SIG2 * &
-         (2.8 - ( 1. + TANH(10.*SQRTBN2*W1 - 11.) )) *SQRTBN2*W1
-    !
-    S       = D * A
-    !
-    !/ 5) --- calculate reduction factor LFACT using non-directional
-    !         spectral density of the wind input ------------------------- /
-    CINV    = CINV2(IKN)
-    SDENSIG = RESHAPE(S*SIG2/CG2,(/ NTH,NK /))
-    CALL LFACTOR(SDENSIG, CINV, UABS, USTAR, USDIR, DAIR, SIG, DSII, &
-         LFACT, TAUWX, TAUWY, CHARN             )
-    !
-    !/ 6) --- apply reduction (LFACT) to the entire spectrum ------------- /
-    IF (SUM(LFACT) .LT. NK) THEN
-      DO ITH = 1, NTH
-        D(IKN+ITH-1) = D(IKN+ITH-1) * LFACT
-      END DO
-      S = D * A
+    CALL ST6_GRID_SET ( GRID )
+    WIND%UABS  = UABS
+    WIND%USTAR = USTAR
+    WIND%USDIR = USDIR
+    WIND%DAIR  = DAIR
+    IF ( W3SIN6_CPP ( A, CG, WN2, GRID, WIND, SIG2, DDEN2,             &
+         ECOS(1:NSPEC), ESIN(1:NSPEC), S, D, OUT ) .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
     !
-    !/ 7) --- compute negative wind input for adverse winds. negative
-    !/        growth is typically smaller by a factor of ~2.5 (=.28/.11)
-    !/        than those for the favourable winds [Donelan, 2006, Eq. (7)].
-    !/        the factor is adjustable with NAMELIST parameter in
-    !/        ww3_grid.inp: '&SIN6 SINA0 = 0.04 /' ----------------------- /
-    IF (SIN6A0.GT.0.0) THEN
-      W2    = MIN( 0., UPROXY * CINV2* ( ECOS2*COSU + ESIN2*SINU ) - 1. )**2
-      D     = D - ( (DAIR / DWAT) * SIG2 * SIN6A0 *                   &
-           (2.8 - ( 1. + TANH(10.*SQRTBN2*W2 - 11.) )) *SQRTBN2*W2 )
-      S     = D * A
-      !     --- compute negative component of the wave supported stresses
-      !         from negative part of the wind input  ---------------------- /
-      SDENSIG = RESHAPE(S*SIG2/CG2,(/ NTH,NK /))
-      CALL TAU_WAVE_ATMOS(SDENSIG, CINV, SIG, DSII, TAUNWX, TAUNWY )
+    TAUWX  = OUT%TAUWX
+    TAUWY  = OUT%TAUWY
+    TAUNWX = OUT%TAUNWX
+    TAUNWY = OUT%TAUNWY
+    CHARN  = OUT%CHARN
+    !
+    ! Warning of LFACTOR for the iteration limit
+    !
+    IF ( OUT%NOCONV .NE. 0 ) THEN
+      CALL STME21 ( TIME , IDTIME )
+      WRITE (NDST,280) IDTIME(1:19), UABS, OUT%TAU, OUT%TAU_TOT,       &
+           OUT%ERR, OUT%TAUWX, OUT%TAUWY, OUT%TAUVX, OUT%TAUVY,      &
+           OUT%TAU_NND
     END IF
     !
-    !/
-601 FORMAT (' *** WAVEWATCH III ERROR IN W3SIN6 : '/ &
-      '     INDEX ARRAY DIM MISMATCH SIZE(IKN)=',I4,' .NE. NK=',I4)
+    RETURN
+    !
+    ! Formats
+    !
+280 FORMAT (' WARNING LFACTOR (TIME,U10,TAU,TAU_TOT,ERR,TAUW_XY,'  &
+         'TAUV_XY,TAU_SCALAR): ',A,F6.1,2F7.4,E10.3,4F7.4,F7.3  )
+1000 FORMAT (/' *** WAVEWATCH III ERROR IN W3SIN6 :'/                 &
+         '     MEMORY ALLOCATION FAILED IN C++ (ST6_ww3.cpp)'/)
     !/
     !/ End of W3SIN6 ----------------------------------------------------- /
     !/
@@ -737,710 +688,12 @@ CONTAINS
   !/ ------------------------------------------------------------------- /
   !/
 
-  !>
-  !> @brief Numerical approximation for the reduction factor.
-  !>
-  !> @details Numerical approximation for the reduction factor LFACTOR(f)
-  !>  to reduce energy in the high-frequency part of the resolved part
-  !>  of the spectrum to meet the constraint on total stress (TAU).
-  !>  The constraint is TAU <= TAU_TOT (TAU_TOT = TAU_WAV + TAU_VIS),
-  !>  thus the wind input is reduced to match our constraint.
-  !>  This subroutine will compute the charnock parameter
-  !>  CHARN = CHKMIN / SQRT(1-TAU_WAV/TAU_TOT) with CHKMIN being the
-  !>  minimum value. To allow for a reduction of surface drag at high
-  !>  wind speeds a threshold based minimum charnock parameter is
-  !>  optional.
-  !>
-  !> @param[in]  S      Wind input energy density spectrum.
-  !> @param[in]  CINV   Inverse phase speed.
-  !> @param[in]  U10    Wind speed.
-  !> @param[in]  USTAR  Friction velocity.
-  !> @param[in]  USDIR  Wind direction.
-  !> @param[in]  DAIR   Air densiry.
-  !> @param[in]  SIG    Relative frequencies (in rad.).
-  !> @param[in]  DSII   Frequency bandwidths (in rad.).
-  !> @param[out] LFACT  Factor array.
-  !> @param[out] TAUWX  Component of the wave-supported stress.
-  !> @param[out] TAUWY  Component of the wave-supported stress.
-  !> @param[out] CHARN  Charnock parameter.
-  !>
-  !> @author S. Zieger
-  !> @author Q. Liu
-  !> @date   11-Oct-2024
-  !>
-  SUBROUTINE LFACTOR(S, CINV, U10, USTAR, USDIR, DAIR, SIG, DSII, &
-       LFACT, TAUWX, TAUWY, CHARN             )
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |           S. Zieger               |
-    !/                  |           Q. Liu                  |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         02-Dec-2024 |
-    !/                  +-----------------------------------+
-    !/
-    !/    15-Feb-2011 : Implemented following Rogers et al. (2012)
-    !/                                                        (S. Zieger)
-    !/    26-Jun-2018 : UPROXY, DSII10Hz Updates            ( version 6.06 )
-    !/                                                        (Q. Liu   )
-    !/    02-Jan-2025 : Consider DAIR a variable           ( version 7.14 )
-    !
-    !     Rogers et al. (2012) JTECH 29(9), 1329-1346
-    !
-    !  1. Purpose :
-    !
-    !      Numerical approximation for the reduction factor LFACTOR(f) to
-    !      reduce energy in the high-frequency part of the resolved part
-    !      of the spectrum to meet the constraint on total stress (TAU).
-    !      The constraint is TAU <= TAU_TOT (TAU_TOT = TAU_WAV + TAU_VIS),
-    !      thus the wind input is reduced to match our constraint.
-    !
-    !  2. Method :
-    !
-    !     1) If required, extend resolved part of the spectrum to 10Hz using
-    !        an approximation for the spectral slope at the high frequency
-    !        limit: Sin(F) prop. F**(-2) and for E(F) prop. F**(-5).
-    !     2) Calculate stresses:
-    !        total stress:     TAU_TOT  = DAIR * USTAR**2
-    !        viscous stress:   TAU_VIS  = DAIR * Cv * U10**2
-    !        viscous stress (x,y-components):
-    !                          TAUV_X   = TAU_VIS * COS(USDIR)
-    !                          TAUV_Y   = TAU_VIS * SIN(USDIR)
-    !        wave supported stress (x,y-components):    /10Hz
-    !                          TAUW_X,Y = GRAV * DWAT * | [SinX,Y(F)]/C(F) dF
-    !                                                   /
-    !        total stress (input):   TAU  = SQRT( (TAUW_X + TAUV_X)**2
-    !                                     + (TAUW_Y + TAUV_Y)**2 )
-    !     3) If TAU does not meet our constraint reduce the wind input
-    !        using reduction factor:
-    !                          LFACT(F) = MIN(1,exp((1-U/C(F))*RTAU))
-    !        Then alter RTAU and repeat 3) until our constraint is matched.
-    !     4) Charnock parameter after equation (3.47) (Komen el al, 1994):
-    !                            CHKMIN
-    !           CHARN = ---------------------------
-    !                   SQRT( 1.0 - TAU_W/TAU_TOT )
-    !
-    !        OPTIONAL: To allow for a reduction of surface drag at high
-    !        wind speeds a threshold based minimum charnock parameter
-    !        CHKMIN is adopted (Breivik et al, 2022, JGR):
-    !                                                            U-UCAP
-    !           CHKMIN = CHKINF + 0.5(CHKMIN - CHKINF)*(1 - TANH ------)
-    !                                                            DELTA
-    !  3. Parameters :
-    !
-    !     Parameter list
-    !     ----------------------------------------------------------------
-    !      S       R.A. I  Wind input energy density spectrum Sin(sigma,theta)
-    !      CINV    R.A. I  Inverse phase speed                  1/C(sigma)
-    !      U10     Real I  Wind speed (10m)
-    !      USTAR   Real I  Friction velocity
-    !      USDIR   Real I  Wind direction
-    !      DAIR    Real I  Air densiry
-    !      SIG     R.A. I  Relative frequencies [in rad.]
-    !      DSII    R.A. I  Frequency bandwiths [in rad.]
-    !      LFACTOR R.A. O  Factor array                       LFACT(sigma)
-    !      TAUWX-Y Real O  Component of the wave-supported stress
-    !      CHARN   Real O  Charnock parameter
-    !     ----------------------------------------------------------------
-    !
-    !  4. Subroutines used :
-    !
-    !      Name      Type  Scope    Description
-    !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
-    !      IRANGE    Func. Private  Index generator (ie, array addressing)
-    !      TAUWINDS  Func. Private  Normal stress calculation (TAU_NRM)
-    !     ----------------------------------------------------------------
-    !
-    !     ----------------------------------------------------------------
-    !
-    !  5. Error messages :
-    !
-    !      A warning is issued to NDST using format 280 if the iteration
-    !      procedure reaches the upper iteration limit (ITERMAX). In this
-    !      case the last approximation for RTAU is used.
-    !
-    !/
-    USE CONSTANTS, ONLY: GRAV, TPI
-    USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DTH, XFR, ECOS, ESIN
-    USE W3GDATMD,  ONLY: SIN6WS, SIN6CHKMIN, SIN6FLCAP,             &
-                         SIN6CHKCAP, SIN6CHKINF, SIN6CHKSIG
-    USE W3ODATMD,  ONLY: NDST, NDSE, IAPROC, NAPERR
-    USE W3TIMEMD,  ONLY: STME21
-    USE W3WDATMD,  ONLY: TIME
-    USE W3SERVMD, ONLY: EXTCDE
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
-    IMPLICIT NONE
-    !
-    !/ ------ I/O parameters --------------------------------------------- /
-    REAL, INTENT(IN)  :: S(NTH,NK)      ! wind-input source term Sin
-    REAL, INTENT(IN)  :: CINV(NK)       ! inverse phase speed
-    REAL, INTENT(IN)  :: U10            ! wind speed
-    REAL, INTENT(IN)  :: USTAR, USDIR   ! friction velocity & direction
-    REAL, INTENT(IN)  :: DAIR           ! air densiry
-    REAL, INTENT(IN)  :: SIG(NK)        ! relative frequencies
-    REAL, INTENT(IN)  :: DSII(NK)       ! frequency bandwidths
-    REAL, INTENT(OUT) :: LFACT(NK)      ! correction factor
-    REAL, INTENT(OUT) :: TAUWX, TAUWY   ! normal stress components
-    REAL, INTENT(OUT) :: CHARN          ! Charnock parameter
-    !
-    !/    --- local parameters (in order of appearance) ------------------ /
-#ifdef W3_S
-    INTEGER, SAVE     :: IENT = 0
-#endif
-    REAL, PARAMETER   :: FRQMAX  = 10.  ! Upper freq. limit to extrapolate to.
-    INTEGER, PARAMETER:: ITERMAX = 80   ! Maximum number of iterations to
-    ! find numerical solution for LFACT.
-    INTEGER           :: IK, NK10Hz, SIGN_NEW, SIGN_OLD
-    !
-    REAL              :: ECOS2(NSPEC), ESIN2(NSPEC)
-    REAL, ALLOCATABLE :: LF10Hz(:), UCINV10Hz(:), CINV10Hz(:)
-    REAL, ALLOCATABLE :: SDENS10Hz(:), SDENSX10Hz(:), SDENSY10Hz(:)
-    REAL              :: TAU_TOT, TAU, TAU_VIS, TAU_WAV
-    REAL              :: TAUVX, TAUVY, TAUX, TAUY
-    REAL              :: TAU_NND, TAU_INIT(2)
-    REAL              :: CHKMIN
-    REAL              :: UPROXY, RTAU, DRTAU, ERR
-    LOGICAL           :: OVERSHOT, FLGSET10Hz
-    CHARACTER(LEN=23) :: IDTIME
-    !
-    !/ ------------------------------------------------------------------- /
-#ifdef W3_S
-    CALL STRACE (IENT, 'LFACTOR')
-#endif
-    !
-    !/ 0) --- Find the number of frequencies required to extend arrays
-    !/        up to f=10Hz and allocate arrays --------------------------- /
-    !/    ALOG is the same as LOG
-    FLGSET10Hz = .FALSE.
-    NK10Hz = CEILING(ALOG(FRQMAX/(SIG(1)/TPI))/ALOG(XFR))+1
-    NK10Hz = MAX(NK,NK10Hz)
-    !
-    IF (.NOT.ALLOCATED(IK10Hz)) THEN
-      IK10Hz = RRANGE(1,NK10Hz,1)
-      MK10Hz = NK10Hz
-      IF (SIZE(IK10Hz).NE.NK10Hz) THEN
-         WRITE(NDSE,601) SIZE(IK10Hz), NK10Hz
-         CALL EXTCDE(2)
-      END IF
-    END IF
-    IF (.NOT.ALLOCATED(SIG10Hz)) THEN
-      ALLOCATE(SIG10Hz(NK10Hz))
-      FLGSET10Hz = .TRUE.
-    END IF
-    IF (.NOT.ALLOCATED(DSII10Hz)) THEN
-      ALLOCATE(DSII10Hz(NK10Hz))
-      FLGSET10Hz = .TRUE.
-    END IF
-    !
-    ALLOCATE(LF10Hz(NK10Hz))
-    ALLOCATE(CINV10Hz(NK10Hz))
-    ALLOCATE(SDENS10Hz(NK10Hz))
-    ALLOCATE(SDENSX10Hz(NK10Hz))
-    ALLOCATE(SDENSY10Hz(NK10Hz))
-    ALLOCATE(UCINV10Hz(NK10Hz))
-    !
-    ECOS2  = ECOS(1:NSPEC)
-    ESIN2  = ESIN(1:NSPEC)
-    !
-    !/    --- Check array size --- /
-    IF (MK10Hz.NE.NK10Hz) THEN
-      WRITE(NDSE,602) MK10Hz, NK10Hz
-      CALL EXTCDE(3)
-    END IF
-    !
-    !/ 1) --- Either extrapolate arrays up to 10Hz or use discrete spectral
-    !         grid per se. Limit the constraint to the positive part of the
-    !         wind input only. ---------------------------------------------- /
-    IF (NK .LT. NK10Hz) THEN
-      SDENS10Hz(1:NK)         = SUM(S,1) * DTH
-      SDENSX10Hz(1:NK)        = SUM(MAX(0.,S)*RESHAPE(ECOS2,(/NTH,NK/)),1) * DTH
-      SDENSY10Hz(1:NK)        = SUM(MAX(0.,S)*RESHAPE(ESIN2,(/NTH,NK/)),1) * DTH
-      IF (FLGSET10Hz) THEN
-        SIG10Hz               = SIG(1)*XFR**(IK10Hz-1.0)
-        DSII10Hz              = 0.5 * SIG10Hz * (XFR-1.0/XFR)
-        !        The first and last frequency bin:
-        DSII10Hz(1)           = 0.5 * SIG10Hz(1) * (XFR-1.0)
-        DSII10Hz(NK10Hz)      = 0.5 * SIG10Hz(NK10Hz) * (XFR-1.0) / XFR
-      END IF
-      !
-      CINV10Hz(1:NK)          = CINV
-      CINV10Hz(NK+1:NK10Hz)   = SIG10Hz(NK+1:NK10Hz)*0.101978 ! 1/c=sigma/grav
-      !        --- Spectral slope for S_IN(F) is proportional to F**(-2) ------ /
-      SDENS10Hz(NK+1:NK10Hz)  = SDENS10Hz(NK)  * (SIG10Hz(NK)/SIG10Hz(NK+1:NK10Hz))**2
-      SDENSX10Hz(NK+1:NK10Hz) = SDENSX10Hz(NK) * (SIG10Hz(NK)/SIG10Hz(NK+1:NK10Hz))**2
-      SDENSY10hz(NK+1:NK10Hz) = SDENSY10Hz(NK) * (SIG10Hz(NK)/SIG10Hz(NK+1:NK10Hz))**2
-    ELSE
-      IF (FLGSET10Hz) THEN
-        SIG10Hz  = SIG
-        DSII10Hz = DSII
-      END IF
-      CINV10Hz = CINV
-      SDENS10Hz(1:NK)  = SUM(S,1) * DTH
-      SDENSX10Hz(1:NK) = SUM(MAX(0.,S)*RESHAPE(ECOS2,(/NTH,NK/)),1) * DTH
-      SDENSY10Hz(1:NK) = SUM(MAX(0.,S)*RESHAPE(ESIN2,(/NTH,NK/)),1) * DTH
-    END IF
-    !
-    !/ 2) --- Stress calculation ----------------------------------------- /
-    !     --- The total stress ------------------------------------------- /
-    TAU_TOT  = USTAR**2 * DAIR
-    !
-    !     --- The viscous stress and check that it does not exceed
-    !         the total stress. ------------------------------------------ /
-    TAU_VIS  = MAX(0.0, -5.0E-5*U10 + 1.1E-3) * U10**2 * DAIR
-    !     TAU_VIS  = MIN(0.9 * TAU_TOT, TAU_VIS)
-    TAU_VIS  = MIN(0.95 * TAU_TOT, TAU_VIS)
-    !
-    TAUVX    = TAU_VIS * COS(USDIR)
-    TAUVY    = TAU_VIS * SIN(USDIR)
-    !
-    !     --- The wave supported stress. --------------------------------- /
-    TAUWX    = TAUWINDS(SDENSX10Hz,CINV10Hz,DSII10Hz)   ! normal stress (x-component)
-    TAUWY    = TAUWINDS(SDENSY10Hz,CINV10Hz,DSII10Hz)   ! normal stress (y-component)
-    TAU_NND  = TAUWINDS(SDENS10Hz, CINV10Hz,DSII10Hz)   ! normal stress (non-directional)
-    TAU_WAV  = SQRT(TAUWX**2 + TAUWY**2)                ! normal stress (magnitude)
-    TAU_INIT = (/TAUWX,TAUWY/)                          ! unadjusted normal stress components
-    !
-    TAUX     = TAUVX + TAUWX                            ! total stress (x-component)
-    TAUY     = TAUVY + TAUWY                            ! total stress (y-component)
-    TAU      = SQRT(TAUX**2  + TAUY**2)                 ! total stress (magnitude)
-    ERR      = (TAU-TAU_TOT)/TAU_TOT                    ! initial error
-    !
-    !/ 3) --- Find reduced Sin(f) = L(f)*Sin(f) to satisfy our constraint
-    !/        TAU <= TAU_TOT --------------------------------------------- /
-    CALL STME21 ( TIME , IDTIME )
-    LF10Hz = 1.0
-    IK = 0
-    !
-    IF (TAU .GT. TAU_TOT) THEN
-      OVERSHOT    = .FALSE.
-      RTAU        = ERR / 90.
-      DRTAU       = 2.0
-      SIGN_NEW    = INT(SIGN(1.0,ERR))
-
-      UPROXY      = SIN6WS * USTAR
-      UCINV10Hz   = 1.0 - (UPROXY * CINV10Hz)
-      !
-#ifdef W3_T6
-      WRITE (NDST,270) IDTIME, U10
-      WRITE (NDST,271)
-#endif
-      DO IK=1,ITERMAX
-        LF10Hz   = MIN(1.0, EXP(UCINV10Hz * RTAU) )
-        !
-        TAU_NND  = TAUWINDS(SDENS10Hz *LF10Hz,CINV10Hz,DSII10Hz)
-        TAUWX    = TAUWINDS(SDENSX10Hz*LF10Hz,CINV10Hz,DSII10Hz)
-        TAUWY    = TAUWINDS(SDENSY10Hz*LF10Hz,CINV10Hz,DSII10Hz)
-        TAU_WAV  = SQRT(TAUWX**2 + TAUWY**2)
-        !
-        TAUX     = TAUVX + TAUWX
-        TAUY     = TAUVY + TAUWY
-        TAU      = SQRT(TAUX**2 + TAUY**2)
-        ERR      = (TAU-TAU_TOT) / TAU_TOT
-        !
-        SIGN_OLD = SIGN_NEW
-        SIGN_NEW = INT(SIGN(1.0, ERR))
-#ifdef W3_T6
-        WRITE (NDST,272) IK, RTAU, DRTAU, TAU, TAU_TOT, ERR, &
-             TAUWX, TAUWY, TAUVX, TAUVY, TAU_NND
-#endif
-        !
-        !        --- Slow down DRTAU when overshot. -------------------------- /
-        IF (SIGN_NEW .NE. SIGN_OLD) OVERSHOT = .TRUE.
-        IF (OVERSHOT) DRTAU = MAX(0.5*(1.0+DRTAU),1.00010)
-        !
-        RTAU = RTAU * (DRTAU**SIGN_NEW)
-        !
-        IF (ABS(ERR) .LT. 1.54E-4) EXIT
-      END DO
-      !
-      IF (IK .GE. ITERMAX) WRITE (NDST,280) IDTIME(1:19), U10, TAU, &
-           TAU_TOT, ERR, TAUWX, TAUWY, TAUVX, TAUVY,TAU_NND
-    END IF
-    !
-    LFACT(1:NK) = LF10Hz(1:NK)
-    !
-    !/ 4) --- Sea-state depended Charnoc parameter w/ wind speed cap --------- /
-    !
-    CHKMIN = SIN6CHKMIN
-    !
-    IF (SIN6FLCAP) THEN
-      CHKMIN = SIN6CHKINF + 0.5 * (SIN6CHKMIN - SIN6CHKINF) *  &
-             (1.0 - TANH( (U10 - SIN6CHKCAP) / SIN6CHKSIG ))
-    END IF
-    !
-    CHARN = CHKMIN / SQRT(1.0 - MIN(TAU_WAV / TAU_TOT, 0.99))
-    !
-#ifdef W3_T6
-    WRITE (NDST,273) 'Sin ', IDTIME(1:19), SDENS10Hz*TPI
-    WRITE (NDST,273) 'SinR', IDTIME(1:19), SDENS10Hz*LF10Hz*TPI
-    WRITE (NDST,274) 'Sin   ', SUM(SDENS10Hz(1:NK)*DSII)
-    WRITE (NDST,274) 'SinR  ', SUM(SDENS10Hz(1:NK)*LF10Hz(1:NK)*DSII)
-    WRITE (NDST,274) 'SinR/C', TAUWINDS(SDENS10Hz(1:NK)*LFACT,CINV,DSII)
-    !
-270 FORMAT (' TEST W3SIN6 : LFACTOR SUBROUTINE CALCULATING FOR ', &
-         A,'  U10=',F5.1                                       )
-271 FORMAT (' TEST W3SIN6 : IK    RTAU     DRTAU   TAU   TAU_TOT' &
-         '    ERR    TAUW_X TAUW_Y TAUV_X TAUV_Y  TAU1D'       )
-272 FORMAT (' TEST W3SIN6 : ',I2,2F9.5,2F8.5,E10.2,4F7.4,F7.3     )
-273 FORMAT (' TEST W3SIN6 : ',A,'(',A,'):', 70E11.3               )
-#endif
-274 FORMAT (' TEST W3SIN6 : Total ',A,' =', E13.5                  )
-280 FORMAT (' WARNING LFACTOR (TIME,U10,TAU,TAU_TOT,ERR,TAUW_XY,'  &
-         'TAUV_XY,TAU_SCALAR): ',A,F6.1,2F7.4,E10.3,4F7.4,F7.3  )
-601 FORMAT (' *** WAVEWATCH III ERROR IN W3SIN6 LFACTOR: '/ &
-      '     INDEX ARRAY DIM MISMATCH SIZE(IKN)=',I4,' .NE. NK=',I4)
-602 FORMAT (' *** WAVEWATCH III ERROR IN W3SIN6 LFACTOR: '/ &
-      '     ARRAY SIZE MISMATCH MK=',I4,' .NE. NK=',I4)
-    !
-    DEALLOCATE(LF10Hz,CINV10Hz,UCINV10Hz)
-    DEALLOCATE(SDENS10Hz,SDENSX10Hz,SDENSY10Hz)
-    !/
-  END SUBROUTINE LFACTOR
-  !/ ------------------------------------------------------------------- /
-  !/
-
-  !>
-  !> @brief Calculated the stress for the negative part of the input term.
-  !>
-  !> @details Calculated the stress for the negative part of the input term,
-  !>  that is the stress from the waves to the atmosphere. Relevant
-  !>  in the case of opposing winds.
-  !>
-  !> @param[in]  S        Wind-input source term Sin.
-  !> @param[in]  CINV     Inverse phase speed.
-  !> @param[in]  SIG      Relative frequencies.
-  !> @param[in]  DSII     Frequency bandwidths.
-  !> @param[out] TAUNWX   Stress components (wave->atmos).
-  !> @param[out] TAUNWY   Stress components (wave->atmos).
-  !>
-  !> @author S. Zieger
-  !> @author Q. Liu
-  !> @date   26-Jun-2018
-  !>
-  SUBROUTINE TAU_WAVE_ATMOS(S, CINV, SIG, DSII, TAUNWX, TAUNWY )
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |           S. Zieger               |
-    !/                  |           Q. Liu                  |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         26-Jun-2018 |
-    !/                  +-----------------------------------+
-    !/
-    !/    24-Oct-2013 : Origination following LFACTOR
-    !/                                                        (S. Zieger)
-    !/    26-Jun-2018 : Updates on DSII10Hz                 ( version 6.06)
-    !/                                                        (Q. Liu)
-    !
-    !  1. Purpose :
-    !
-    !     Calculated the stress for the negative part of the input term,
-    !     that is the stress from the waves to the atmosphere. Relevant
-    !     in the case of opposing winds.
-    !
-    !  2. Method :
-    !     1) If required, extend resolved part of the spectrum to 10Hz using
-    !        an approximation for the spectral slope at the high frequency
-    !        limit: Sin(F) prop. F**(-2) and for E(F) prop. F**(-5).
-    !     2) Calculate stresses:
-    !        stress components (x,y):      /10Hz
-    !            TAUNW_X,Y = GRAV * DWAT * | [SinX,Y(F)]/C(F) dF
-    !                                      /
-    !  3. Parameters :
-    !
-    !     Parameter list
-    !     ----------------------------------------------------------------
-    !      S        R.A. I  Wind input energy density spectrum
-    !      CINV     R.A. I  Inverse phase speed                 1/C(sigma)
-    !      SIG      R.A. I  Relative frequencies [in rad.]
-    !      DSII     R.A. I  Frequency bandwiths [in rad.]
-    !      TAUNWX-Y Real O  Component of the negative wave-supported stress
-    !     ----------------------------------------------------------------
-    !
-    !  4. Subroutines used :
-    !
-    !      Name      Type  Scope    Description
-    !     ----------------------------------------------------------------
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
-    !      IRANGE    Func. Private  Index generator (ie, array addressing)
-    !      TAUWINDS  Func. Private  Normal stress calculation (TAU_NRM)
-    !     ----------------------------------------------------------------
-    !
-    !  5. Source code :
-    !
-    !/
-    USE CONSTANTS, ONLY: GRAV, TPI
-    USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DTH, XFR, ECOS, ESIN
-    USE W3ODATMD, ONLY: NDSE
-    USE W3SERVMD, ONLY: EXTCDE
-#ifdef W3_S
-    USE W3SERVMD, ONLY: STRACE
-#endif
-    IMPLICIT NONE
-    !
-    !/ ------ I/O parameters --------------------------------------------- /
-    REAL, INTENT(IN)  :: S(NTH,NK)      ! wind-input source term Sin
-    REAL, INTENT(IN)  :: CINV(NK)       ! inverse phase speed
-    REAL, INTENT(IN)  :: SIG(NK)        ! relative frequencies
-    REAL, INTENT(IN)  :: DSII(NK)       ! frequency bandwidths
-    REAL, INTENT(OUT) :: TAUNWX, TAUNWY ! stress components (wave->atmos)
-    !
-    !/    --- local parameters (in order of appearance) ------------------ /
-#ifdef W3_S
-    INTEGER, SAVE     :: IENT = 0
-#endif
-    REAL, PARAMETER   :: FRQMAX  = 10.  ! Upper freq. limit to extrapolate to.
-    INTEGER           :: NK10Hz
-    !
-    REAL              :: ECOS2(NSPEC), ESIN2(NSPEC)
-    REAL, ALLOCATABLE :: SDENSX10Hz(:), SDENSY10Hz(:)
-    REAL, ALLOCATABLE :: CINV10Hz(:), UCINV10Hz(:)
-    LOGICAL           :: FLGSET10Hz
-    !
-    !/ ------------------------------------------------------------------- /
-#ifdef W3_S
-    CALL STRACE (IENT, 'TAU_WAVE_ATMOS')
-#endif
-    !
-    !/ 0) --- Find the number of frequencies required to extend arrays
-    !/        up to f=10Hz and allocate arrays --------------------------- /
-    FLGSET10Hz = .FALSE.
-    NK10Hz = CEILING(ALOG(FRQMAX/(SIG(1)/TPI))/ALOG(XFR))+1
-    NK10Hz = MAX(NK,NK10Hz)
-    !
-    IF (.NOT.ALLOCATED(IK10Hz)) THEN
-      IK10Hz = RRANGE(1,NK10Hz,1)
-      MK10Hz = NK10hz
-      IF (SIZE(IK10Hz).NE.NK10Hz) THEN
-         WRITE(NDSE,601) SIZE(IK10Hz), NK10Hz
-         CALL EXTCDE(2)
-      END IF
-    END IF
-    IF (.NOT.ALLOCATED(SIG10Hz)) THEN
-      ALLOCATE(SIG10Hz(NK10Hz))
-      FLGSET10Hz = .TRUE.
-    END IF
-    IF (.NOT.ALLOCATED(DSII10Hz)) THEN
-      ALLOCATE(DSII10Hz(NK10Hz))
-      FLGSET10Hz = .TRUE.
-    END IF
-    !
-    ALLOCATE(CINV10Hz(NK10Hz))
-    ALLOCATE(SDENSX10Hz(NK10Hz))
-    ALLOCATE(SDENSY10Hz(NK10Hz))
-    ALLOCATE(UCINV10Hz(NK10Hz))
-    !
-    ECOS2  = ECOS(1:NSPEC)
-    ESIN2  = ESIN(1:NSPEC)
-    !
-    !/    --- Check array size --- /
-    IF (MK10Hz.NE.NK10Hz) THEN
-      WRITE(NDSE,602) MK10Hz, NK10Hz
-      CALL EXTCDE(3)
-    END IF
-    !/ 1) --- Either extrapolate arrays up to 10Hz or use discrete spectral
-    !         grid per se. Limit the constraint to the positive part of the
-    !         wind input only. ---------------------------------------------- /
-    IF (NK .LT. NK10Hz) THEN
-      SDENSX10Hz(1:NK)        = SUM(ABS(MIN(0.,S))*RESHAPE(ECOS2,(/NTH,NK/)),1) * DTH
-      SDENSY10Hz(1:NK)        = SUM(ABS(MIN(0.,S))*RESHAPE(ESIN2,(/NTH,NK/)),1) * DTH
-      IF (FLGSET10Hz) THEN
-        SIG10Hz               = SIG(1)*XFR**(IK10Hz-1.0)
-        DSII10Hz              = 0.5 * SIG10Hz * (XFR-1.0/XFR)
-        !        The first and last frequency bin:
-        DSII10Hz(1)           = 0.5 * SIG10Hz(1) * (XFR-1.0)
-        DSII10Hz(NK10Hz)      = 0.5 * SIG10Hz(NK10Hz) * (XFR-1.0) / XFR
-      END IF
-      !
-      CINV10Hz(1:NK)          = CINV
-      CINV10Hz(NK+1:NK10Hz)   = SIG10Hz(NK+1:NK10Hz)*0.101978
-      DSII10Hz                = 0.5 * SIG10Hz * (XFR-1.0/XFR)
-      !        The first and last frequency bin:
-      DSII10Hz(1)             = 0.5 * SIG10Hz(1) * (XFR-1.0)
-      DSII10Hz(NK10Hz)        = 0.5 * SIG10Hz(NK10Hz) * (XFR-1.0) / XFR
-      !
-      !        --- Spectral slope for S_IN(F) is proportional to F**(-2) ------ /
-      SDENSX10Hz(NK+1:NK10Hz) = SDENSX10Hz(NK) * (SIG10Hz(NK)/SIG10Hz(NK+1:NK10Hz))**2
-      SDENSY10hz(NK+1:NK10Hz) = SDENSY10Hz(NK) * (SIG10Hz(NK)/SIG10Hz(NK+1:NK10Hz))**2
-    ELSE
-      IF (FLGSET10Hz) THEN
-        SIG10Hz  = SIG
-        DSII10Hz = DSII
-      END IF
-      CINV10Hz         = CINV
-      SDENSX10Hz(1:NK) = SUM(ABS(MIN(0.,S))*RESHAPE(ECOS2,(/NTH,NK/)),1) * DTH
-      SDENSY10Hz(1:NK) = SUM(ABS(MIN(0.,S))*RESHAPE(ESIN2,(/NTH,NK/)),1) * DTH
-    END IF
-    !
-    !/ 2) --- Stress calculation ----------------------------------------- /
-    !     --- The wave supported stress (waves to atmosphere) ------------ /
-    TAUNWX = TAUWINDS(SDENSX10Hz,CINV10Hz,DSII10Hz)   ! x-component
-    TAUNWY = TAUWINDS(SDENSY10Hz,CINV10Hz,DSII10Hz)   ! y-component
-    !/
-    DEALLOCATE(CINV10Hz,UCINV10Hz)
-    DEALLOCATE(SDENSX10Hz,SDENSY10Hz)
-    !/
-601 FORMAT (' *** WAVEWATCH III ERROR IN W3SIN6 TAU_WAVE_ATMOS : '/ &
-      '     INDEX ARRAY DIM MISMATCH SIZE(IKN)=',I4,' .NE. NK=',I4)
-602 FORMAT (' *** WAVEWATCH III ERROR IN W3SIN6 TAU_WAV_ATMOS : '/ &
-      '     ARRAY SIZE MISMATCH MK=',I4,' .NE. NK=',I4)
-    !/
-  END SUBROUTINE TAU_WAVE_ATMOS
-  !/ ------------------------------------------------------------------- /
-  !/
-
-  !>
-  !> @brief Generate a sequence of linear-spaced integer numbers.
-  !>
-  !> @details Used for instance array addressing (indexing).
-  !>
-  !> @param   X0
-  !> @param   X1
-  !> @param   DX
-  !> @returns IX (I.A.)
-  !>
-  !> @author S. Zieger
-  !> @date   15-Feb-2011
-  !>
-  FUNCTION IRANGE(X0,X1,DX) RESULT(IX)
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |           S. Zieger               |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         15-Feb-2011 |
-    !/                  +-----------------------------------+
-    !/
-    !/    15-Feb-2011 : Origination                         ( version 4.04 )
-    !/                                                        (S. Zieger)
-    !/
-    !  1. Purpose :
-    !         Generate a sequence of linear-spaced integer numbers.
-    !         Used for instance array addressing (indexing).
-    !
-    !/
-    IMPLICIT NONE
-    INTEGER, INTENT(IN)  :: X0, X1, DX
-    INTEGER, ALLOCATABLE :: IX(:)
-    INTEGER              :: N
-    INTEGER              :: I
-    !
-    N = INT(REAL(X1-X0)/REAL(DX))+1
-    ALLOCATE(IX(N))
-    DO I = 1, N
-      IX(I) = X0+ (I-1)*DX
-    END DO
-    !/
-  END FUNCTION IRANGE
-  !/ ------------------------------------------------------------------- /
-  !/
-  !>
-  !> @brief Generate a sequence of linear-spaced integer numbers.
-  !>
-  !> @details Used for instance array addressing (indexing).
-  !>
-  !> @param   X0
-  !> @param   X1
-  !> @param   DX
-  !> @returns IX (R.A.)
-  !>
-  !> @author S. Zieger
-  !> @date   15-Feb-2011
-  !>
-  FUNCTION RRANGE(X0,X1,DX) RESULT(RX)
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |           S. Zieger               |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         15-Feb-2011 |
-    !/                  +-----------------------------------+
-    !/
-    !/    15-Feb-2011 : Origination                         ( version 4.04 )
-    !/                                                        (S. Zieger)
-    !/
-    !  1. Purpose :
-    !         Generate a sequence of linear-spaced numbers.
-    !         Used for instance array addressing (indexing).
-    !
-    !/
-    IMPLICIT NONE
-    INTEGER, INTENT(IN)  :: X0, X1, DX
-    REAL, ALLOCATABLE :: RX(:)
-    INTEGER              :: N
-    INTEGER              :: I
-    !
-    N = INT(REAL(X1-X0)/REAL(DX))+1
-    ALLOCATE(RX(N))
-    DO I = 1, N
-      RX(I) = REAL(X0+ (I-1)*DX)
-    END DO
-    !/
-  END FUNCTION RRANGE
-  !/ ------------------------------------------------------------------- /
-  !/
-
-  !>
-  !> @brief Wind stress (tau) computation from wind-momentum-input.
-  !>
-  !> @verbatim
-  !>      Wind stress (tau) computation from wind-momentum-input
-  !>      function which can be obtained from wind-energy-input (Sin).
-  !>
-  !>                            / FRMAX
-  !>      tau = g * rho_water * | Sin(f)/C(f) df
-  !>                            /
-  !> @endverbatim
-  !>
-  !> @param    SDENSIG    Sin(sigma) in (m2/rad-Hz).
-  !> @param    CINV       Inverse phase speed.
-  !> @param    DSII       Frequency bandwidths in (rad).
-  !> @returns  TAU_WINDS  Wind stress.
-  !>
-  !> @author S. Zieger
-  !> @date   13-Aug-2012
-  !>
-  FUNCTION TAUWINDS(SDENSIG,CINV,DSII) RESULT(TAU_WINDS)
-    !/
-    !/                  +-----------------------------------+
-    !/                  | WAVEWATCH III           NOAA/NCEP |
-    !/                  |           S. Zieger               |
-    !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         13-Aug-2012 |
-    !/                  +-----------------------------------+
-    !/
-    !/    15-Feb-2011 : Origination                         ( version 4.04 )
-    !/                                                        (S. Zieger)
-    !/
-    !  1. Purpose :
-    !      Wind stress (tau) computation from wind-momentum-input
-    !      function which can be obtained from wind-energy-input (Sin).
-    !
-    !                            / FRMAX
-    !      tau = g * rho_water * | Sin(f)/C(f) df
-    !                            /
-    !/
-    USE CONSTANTS, ONLY: GRAV, DWAT    ! gravity, density of water
-    IMPLICIT NONE
-    REAL, INTENT(IN)  :: SDENSIG(:)    ! Sin(sigma) in [m2/rad-Hz]
-    REAL, INTENT(IN)  :: CINV(:)       ! inverse phase speed
-    REAL, INTENT(IN)  :: DSII(:)       ! freq. bandwidths in [radians]
-    REAL              :: TAU_WINDS     ! wind stress
-    !
-    TAU_WINDS = GRAV * DWAT * SUM(SDENSIG*CINV*DSII)
-    !/
-  END FUNCTION TAUWINDS
-  !/ ------------------------------------------------------------------- /
-  !/
   !/ End of module W3SRC6MD -------------------------------------------- /
   !/
   !/ ------------------------------------------------------------------- /
   !>
   !> @brief Settings and constants for the C++ computations of W3SPR6,
-  !>  W3SDS6 and W3SWL6.
+  !>  W3SIN6, W3SDS6 and W3SWL6.
   !>
   !> @param[out] GRID  Settings and constants (St6Grid in ST6_ww3.h).
   !>
@@ -1449,11 +702,13 @@ CONTAINS
   SUBROUTINE ST6_GRID_SET ( GRID )
     !/
     !/    07-Dec-2026 : Origination.                        ( version X.XX )
+    !/    07-Dec-2026 : Settings of W3SIN6.                 ( version X.XX )
     !/
-    USE CONSTANTS, ONLY: TPI, TPIINV
+    USE CONSTANTS, ONLY: TPI, TPIINV, GRAV, DWAT
     USE W3GDATMD,  ONLY: NK, NTH, NSPEC, DTH, XFR, FTE, FTF, FTWN,     &
          SDS6A1, SDS6A2, SDS6P1, SDS6P2, SDS6ET,        &
-         SWL6B1, SWL6CSTB1
+         SWL6B1, SWL6CSTB1, SIN6A0, SIN6WS, SIN6CHKMIN, &
+         SIN6CHKINF, SIN6CHKCAP, SIN6CHKSIG, SIN6FLCAP
     !/
     IMPLICIT NONE
     !/
@@ -1476,6 +731,15 @@ CONTAINS
     GRID%SWL6B1    = SWL6B1
     GRID%TPI       = TPI
     GRID%TPIINV    = TPIINV
+    GRID%SIN6FLCAP = MERGE ( 1, 0, SIN6FLCAP )
+    GRID%GRAV      = GRAV
+    GRID%DWAT      = DWAT
+    GRID%SIN6A0    = SIN6A0
+    GRID%SIN6WS    = SIN6WS
+    GRID%SIN6CHKMIN = SIN6CHKMIN
+    GRID%SIN6CHKINF = SIN6CHKINF
+    GRID%SIN6CHKCAP = SIN6CHKCAP
+    GRID%SIN6CHKSIG = SIN6CHKSIG
     !/
   END SUBROUTINE ST6_GRID_SET
   !/

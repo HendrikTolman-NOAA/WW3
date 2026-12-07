@@ -44,7 +44,8 @@ MODULE W3SRC4MD
   !/    04-Dec-2026 : W3SPR4, W3SIN4, CALC_USTAR in C++    ( version X.XX )
   !/    04-Dec-2026 : INSIN4 and TABU routines in C++      ( version X.XX )
   !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
-  !/    07-Dec-2026 : Tables for a single grid (C++)       ( version X.XX )
+  !/    07-Dec-2026 : Tables for a single grid (C++), all  ( version X.XX )
+  !/                  tables and settings in the table file.
   !/
   !  1. Purpose :
   !
@@ -93,8 +94,9 @@ MODULE W3SRC4MD
   !       tables are stored in the table file st4tab.nc, which replaces
   !       ST4TABUHF2.bin. Since 07-Dec-2026 the C++ code has one set of
   !       tables, for a single grid (WW4 will not include the multi-grid
-  !       approach); with several grids (ww3_multi), all grids use the
-  !       tables of the model definition file read last. The module
+  !       approach), and all tables with their dimensions and settings
+  !       are stored in the table file; with several grids with other ST4
+  !       settings (ww3_multi), the source terms stop. The module
   !       variables TAUT, TAUHFT, TAUHFT2, DELU, DELTAUW, DELUST, DELALP,
   !       DELTAIL and DIKCUMUL and the routines TABU_STRESS, TABU_TAUHF and
   !       TABU_TAUHF2 are removed.
@@ -342,7 +344,7 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IWS(NSPEC)
+    INTEGER                 :: IWS(NSPEC), IERR
     TYPE(ST4_SIN_GRID)      :: GRID
     TYPE(ST4_MEAN)          :: MEAN
     !/
@@ -354,9 +356,9 @@ CONTAINS
     CALL ST4_SIN_GRID_SET ( GRID )
     IWS    = MERGE ( 1, 0, LLWS )
     MEAN   = ST4_MEAN ( 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0. )
-    IF ( W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR,    &
-         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, MEAN )              &
-         .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4' )
+    IERR   = W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR, &
+         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, MEAN )
+    IF ( IERR .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4', IERR )
     EMEAN   = MEAN%EMEAN
     FMEAN   = MEAN%FMEAN
     FMEAN1  = MEAN%FMEAN1
@@ -557,7 +559,7 @@ CONTAINS
     IERR   = W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0, GRID, &
          SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, STRESS, S, &
          D, IWS )
-    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SIN4' )
+    IF ( IERR .GE. 2 ) CALL ST4_TABLES_ERROR ( 'W3SIN4', IERR )
     IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
@@ -605,7 +607,8 @@ CONTAINS
     !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
     !/                  (ST4_tables_ww3.cpp), argument FLTABS
     !/                  replaced by the file name.
-    !/    07-Dec-2026 : Single grid tables (no IGRID)        ( version X.XX )
+    !/    07-Dec-2026 : Single grid tables (no IGRID), all   ( version X.XX )
+    !/                  tables and settings in the table file.
     !
     !  1. Purpose :
     !
@@ -614,10 +617,10 @@ CONTAINS
     !
     !  2. Method :
     !
-    !     The expensive tables (TAUT, TAUHFT, TAUHFT2, DCKI, QBI) are read
-    !     from the table file if it is valid for the settings, otherwise
-    !     they are computed and the file is written. The other tables are
-    !     computed. See ST4_tables_ww3.cpp.
+    !     All tables are read from the table file if it was made with the
+    !     same dimensions, settings and spectral grid (stored in the file),
+    !     otherwise they are computed and the file is written. See
+    !     ST4_tables_ww3.cpp.
     !
     !  3. Parameters :
     !
@@ -723,8 +726,8 @@ CONTAINS
       REASON(I:I) = CREASON(I)
     END DO
     !
-    ! 4.  Messages (RSTATUS: 0 read, 1 missing, 2 other settings,
-    !     3 unreadable, 4 no NetCDF, 5 no table file needed)
+    ! 4.  Messages (RSTATUS: 0 read, 1 missing, 2 other dimensions or
+    !     settings, 3 unreadable, 4 no NetCDF)
     !
     IF ( IAPROC .EQ. NAPOUT ) THEN
       IF ( RSTATUS.GE.1 .AND. RSTATUS.LE.3 .AND. WSTATUS.EQ.0 )        &
@@ -851,12 +854,13 @@ CONTAINS
     REAL, intent(out) :: USTAR, Z0, CHARN
     ! local variables
     TYPE(ST4_SIN_GRID)      :: GRID
+    INTEGER                 :: IERR
     !
     ! Friction velocity in C++ (former code of this routine)
     !
     CALL ST4_SIN_GRID_SET ( GRID )
-    IF ( CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, USTAR, Z0, CHARN )    &
-         .NE. 0 ) CALL ST4_TABLES_ERROR ( 'CALC_USTAR' )
+    IERR   = CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, USTAR, Z0, CHARN )
+    IF ( IERR .NE. 0 ) CALL ST4_TABLES_ERROR ( 'CALC_USTAR', IERR )
     !
     RETURN
   END SUBROUTINE CALC_USTAR
@@ -1059,7 +1063,7 @@ CONTAINS
     IERR   = W3SDS4_CPP ( A, K, CG, USTAR, USDIR, DEPTH, DAIR, DLWMEAN, &
          GRID, SIG(1:NK), DDEN, DSIP(1:NK), ECOS, ESIN, SRHS, DDIAG,   &
          BRLAMBDA, WHITECAP )
-    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SDS4' )
+    IF ( IERR .GE. 2 ) CALL ST4_TABLES_ERROR ( 'W3SDS4', IERR )
     IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
@@ -1217,16 +1221,20 @@ CONTAINS
   !/ ------------------------------------------------------------------- /
   !>
   !> @brief Program abort if the C++ tables are missing or do not match
-  !>  the settings.
+  !>  the settings, or if tables with other settings were stored.
   !>
   !> @param[in] ROUTINE  Name of the calling routine.
+  !> @param[in] IERR     Return code of the C++ routine (2 tables missing
+  !>                     or not consistent, 3 tables with other settings
+  !>                     stored, more than one grid with ST4).
   !>
   !> @author H. L. Tolman  @date 07-Dec-2026
   !>
-  SUBROUTINE ST4_TABLES_ERROR ( ROUTINE )
+  SUBROUTINE ST4_TABLES_ERROR ( ROUTINE, IERR )
     !/
     !/    04-Dec-2026 : Origination.                        ( version X.XX )
-    !/    07-Dec-2026 : Single grid tables (no IGRID)        ( version X.XX )
+    !/    07-Dec-2026 : Single grid tables (no IGRID), more  ( version X.XX )
+    !/                  than one grid with ST4 (IERR = 3).
     !/
     USE W3ODATMD, ONLY: NDSE
     USE W3SERVMD, ONLY: EXTCDE
@@ -1234,13 +1242,22 @@ CONTAINS
     IMPLICIT NONE
     !/
     CHARACTER(LEN=*), INTENT(IN) :: ROUTINE
+    INTEGER, INTENT(IN)          :: IERR
     !/
-    WRITE (NDSE,1000) ROUTINE
+    IF ( IERR .EQ. 3 ) THEN
+      WRITE (NDSE,1001) ROUTINE
+    ELSE
+      WRITE (NDSE,1000) ROUTINE
+    END IF
     CALL EXTCDE ( 1 )
     !
 1000 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' :'/                  &
          '     ST4 TABLES NOT INITIALIZED (INSIN4) OR NOT',          &
-         ' CONSISTENT WITH THE GRID (SINGLE GRID ONLY)'/)
+         ' CONSISTENT WITH THE GRID'/)
+1001 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' :'/                  &
+         '     MODEL DEFINITION FILES WITH DIFFERENT ST4 SETTINGS',  &
+         ' WERE READ'/                                               &
+         '     THE ST4 TABLES ARE FOR A SINGLE GRID ONLY'/)
     !/
   END SUBROUTINE ST4_TABLES_ERROR
 

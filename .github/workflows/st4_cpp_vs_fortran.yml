@@ -12,10 +12,10 @@ name: st4_cpp_vs_fortran
 #   work_<sw>_ftn  : same code, but with w3src4md.F90, w3gdatmd.F90 and
 #                    w3iogrmd.F90 restored to the all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
-# The model definition files differ (the C++ version has no tables). The
-# tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file st4tab.nc
-# are compared bitwise (cmp) with the tables of the Fortran model definition
-# file, dumped with a small Fortran program linked to the Fortran build. For
+# The model definition files differ (the C++ version has no tables). All
+# tables of the table file st4tab.nc are compared bitwise (cmp) with the
+# tables of the Fortran model definition file, dumped with a small Fortran
+# program linked to the Fortran build. For
 # ww3_ts1, the 1-D source terms of the point output (W3EXPO in ww3_outp) are
 # compared as well.
 #
@@ -128,9 +128,9 @@ jobs:
           # covering the three breaking options of W3SDS4 (default, T500,
           # T700), the cumulative effect, the tail stress of W3SIN4 from the
           # tables TAUHFT2 (default) and TAUHFT (T707) and integrated (CAP,
-          # T713, no table file), the Charnock coefficient of CAPCHNK (CAP),
-          # DCKI and QBI in the table file (T500) and the field
-          # outputs. ST4_STAB3 and ST4_FLX5 are ww3_ts1 with the STAB3 switch
+          # T713, no stress tables in the table file), the Charnock
+          # coefficient of CAPCHNK (CAP), the tables DCKI and QBI (T500) and
+          # CUMULW (default), and the field outputs. ST4_STAB3 and ST4_FLX5 are ww3_ts1 with the STAB3 switch
           # and with FLX5 instead of FLX0, NML1 ww3_ts1 with Z0MAX = 0.002,
           # SDSDTH = 180 and SDSCUM = 0.4 (TABU_STRESS and TABU_TAUHF with
           # ZZ0MAX, saturation over the full circle, no CUMULW), and NML2
@@ -268,12 +268,14 @@ jobs:
 
       - name: compare-tables
         run: |
-          # Tables TAUT, TAUHFT, TAUHFT2, DCKI and QBI of the table file of
-          # the C++ run against the tables of the model definition file of the
-          # Fortran run (dumped with the Fortran build). The table file has
-          # only the tables used by the settings; the other tables must not be
-          # used by the Fortran run either (not allocated, or zero for DCKI
-          # and QBI). The raw dumps are in Fortran order in both cases.
+          # All tables of the table file of the C++ run (TAUT, TAUHFT,
+          # TAUHFT2, SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI, CUMULW,
+          # DIKCUMUL and the increments) against the tables of the model
+          # definition file of the Fortran run (dumped with the Fortran build).
+          # The stress tables are only in the file if they are used; then they
+          # must not be used by the Fortran run either (not allocated). The
+          # raw dumps are in Fortran order in both cases; the scalars are
+          # compared as bit patterns (hexadecimal).
           source ${GITHUB_WORKSPACE}/spack/share/spack/setup-env.sh
           spack env activate ww3-gnu
           export LD_LIBRARY_PATH="/home/runner/work/WW3/WW3/spack/var/spack/environments/ww3-gnu/.spack-env/view/:$LD_LIBRARY_PATH"
@@ -290,7 +292,8 @@ jobs:
             use w3adatmd, only: w3naux, w3seta
             use w3wdatmd, only: w3ndat, w3setw
             use w3iogrmd, only: w3iogr
-            use w3src4md, only: taut, tauhft, tauhft2
+            use w3src4md, only: taut, tauhft, tauhft2, dikcumul, delu,     &
+                 deltauw, delust, delalp, deltail
             implicit none
             call w3nmod(1,6,6); call w3setg(1,6,6)
             call w3ndat(6,6); call w3setw(1,6,6)
@@ -306,41 +309,76 @@ jobs:
             open(31, file='tauhft2.ref', access='stream', status='replace')
             if (allocated(tauhft2)) write(31) tauhft2
             close(31)
+            open(31, file='satindices.ref', access='stream', status='replace')
+            write(31) satindices
+            close(31)
+            open(31, file='satweights.ref', access='stream', status='replace')
+            write(31) satweights
+            close(31)
+            open(31, file='iktab.ref', access='stream', status='replace')
+            write(31) iktab
+            close(31)
             open(31, file='dcki.ref', access='stream', status='replace')
             write(31) dcki
             close(31)
             open(31, file='qbi.ref', access='stream', status='replace')
             write(31) qbi
             close(31)
-            open(31, file='breaking.ref', status='replace')
-            write(31,*) merge(1, 0, ssdsbck .gt. 0.)
+            open(31, file='cumulw.ref', access='stream', status='replace')
+            write(31) cumulw
+            close(31)
+            ! Scalars as bit patterns; the increments only where they are set
+            open(31, file='scalars.ref', status='replace')
+            write(31,'(A,1X,Z8.8)') 'dikcumul', dikcumul
+            if (allocated(taut)) then
+              write(31,'(A,1X,Z8.8)') 'delu', transfer(delu, 0)
+              write(31,'(A,1X,Z8.8)') 'deltauw', transfer(deltauw, 0)
+              write(31,'(A,1X,Z8.8)') 'delust', transfer(delust, 0)
+              write(31,'(A,1X,Z8.8)') 'delalp', transfer(delalp, 0)
+            end if
+            if (allocated(tauhft2)) write(31,'(A,1X,Z8.8)') 'deltail', transfer(deltail, 0)
             close(31)
           end program dump_ref
           F90EOF
           cat > dump_cpp.c << 'CEOF'
-          /* Variables of the table file as raw floats (empty file if absent) */
+          /* Variables of the table file as raw values (empty file if absent);
+             with -s the scalars as bit patterns */
           #include <netcdf.h>
           #include <stdio.h>
           #include <stdlib.h>
+          #include <string.h>
           int main(int argc, char **argv) {
             int nc, v, nd, dims[NC_MAX_VAR_DIMS];
+            nc_type type;
             if (nc_open(argv[1], NC_NOWRITE, &nc) != NC_NOERR) return 1;
-            for (int a = 2; a < argc; ++a) {
+            int scalars = argc > 2 && strcmp(argv[2], "-s") == 0;
+            FILE *s = scalars ? fopen("scalars.cpp", "w") : NULL;
+            for (int a = scalars ? 3 : 2; a < argc; ++a) {
               char out[256];
               snprintf(out, sizeof out, "%s.cpp", argv[a]);
-              FILE *f = fopen(out, "wb");
+              FILE *f = scalars ? NULL : fopen(out, "wb");
               if (nc_inq_varid(nc, argv[a], &v) == NC_NOERR) {
                 size_t n = 1, l;
                 nc_inq_varndims(nc, v, &nd);
                 nc_inq_vardimid(nc, v, dims);
+                nc_inq_vartype(nc, v, &type);
                 for (int i = 0; i < nd; ++i) { nc_inq_dimlen(nc, dims[i], &l); n *= l; }
-                float *x = malloc(n * sizeof *x);
-                if (nc_get_var_float(nc, v, x) != NC_NOERR) return 1;
-                fwrite(x, sizeof *x, n, f);
+                void *x = malloc(n * 4);
+                int st = type == NC_INT ? nc_get_var_int(nc, v, x)
+                                        : nc_get_var_float(nc, v, x);
+                if (st != NC_NOERR) return 1;
+                if (scalars) {
+                  unsigned int bits;
+                  memcpy(&bits, x, 4);
+                  fprintf(s, "%s %08X\n", argv[a], bits);
+                } else {
+                  fwrite(x, 4, n, f);
+                }
                 free(x);
               }
-              fclose(f);
+              if (f) fclose(f);
             }
+            if (s) fclose(s);
             return nc_close(nc);
           }
           CEOF
@@ -351,25 +389,23 @@ jobs:
           cp ${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}_ftn/mod_def.ww3 .
           ./dump_ref
           file=${GITHUB_WORKSPACE}/ww3/regtests/$tst/work_${sw}/st4tab.nc
-          ndiff=0
-          if [ -f $file ]; then
-            ./dump_cpp $file taut tauhft tauhft2 dcki qbi
-          else
-            echo "No table file (no tables used)"
-            for v in taut tauhft tauhft2 dcki qbi; do : > $v.cpp; done
+          if [ ! -f $file ]; then
+            echo "Table file missing" | tee -a $GITHUB_STEP_SUMMARY; exit 1
           fi
-          for v in taut tauhft tauhft2 dcki qbi; do
-            if [ -s $v.cpp ]; then
+          ./dump_cpp $file taut tauhft tauhft2 satindices satweights iktab dcki qbi cumulw
+          ndiff=0
+          for v in taut tauhft tauhft2 satindices satweights iktab dcki qbi cumulw; do
+            if [ -s $v.cpp ] || [ -s $v.ref ]; then
               if cmp -s $v.ref $v.cpp; then echo "$v is identical"; else echo "$v is different"; ndiff=$((ndiff+1)); fi
-            elif [ $v = dcki -o $v = qbi ]; then
-              # DCKI and QBI are only stored for SSDSBCK > 0 (zero otherwise)
-              if [ "$(cat breaking.ref | tr -d ' ')" = "0" ]; then echo "$v not stored (SSDSBCK = 0)"; else echo "$v missing"; ndiff=$((ndiff+1)); fi
-            elif [ -s $v.ref ]; then
-              echo "$v missing"; ndiff=$((ndiff+1))
             else
               echo "$v not used"
             fi
           done
+          # Scalars: those of the Fortran run (the increments only where set)
+          ./dump_cpp $file -s dikcumul delu deltauw delust delalp deltail
+          while read name bits; do
+            if grep -qx "$name $bits" scalars.cpp; then echo "$name is identical"; else echo "$name is different"; ndiff=$((ndiff+1)); fi
+          done < scalars.ref
           echo "### $tst $sw tables: $ndiff different or missing" >> $GITHUB_STEP_SUMMARY
           if [ "$ndiff" -ne 0 ]; then
             echo "C++ and Fortran ST4 tables differ"; exit 1

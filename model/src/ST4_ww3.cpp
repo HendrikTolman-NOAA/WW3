@@ -83,8 +83,10 @@
  * - The tables TAUT, TAUHFT and TAUHFT2 and their increments are those of
  *   ST4_tables_ww3.cpp (single grid, empty if not used); FWTABLE of
  *   CONSTANTS is passed in. The C interfaces return 2 and the Fortran code
- *   stops the program if the tables are missing or do not match
- *   the settings (SINTAILPAR(1), TTAUWSHELTER and the table dimensions).
+ *   stops the program if the tables are missing or do not match the
+ *   settings (SINTAILPAR(1), TTAUWSHELTER and the table dimensions), and 3
+ *   if tables with other settings were stored (more than one grid with ST4,
+ *   see ST4_tables_ww3.cpp).
  * - The STAB3 switch is passed in as a setting. With FLX5, section 5 of
  *   W3SPR4 (W3FLX5) is done by the Fortran code.
  * - The logical array LLWS is passed as an integer array (0 or 1).
@@ -101,9 +103,8 @@
  * - The tables are allocated and stored by the C++ code, and the expensive
  *   tables are stored in a table file that replaces the tables in the model
  *   definition file and the file ST4TABUHF2.bin of TABU_TAUHF2
- *   (ST4_tables_ww3.cpp, build_grid_tables). compute_insin4 computes DCKI
- *   and QBI only if they are not read from the table file, and
- *   compute_tab_increments gives the increments for tables that are read.
+ *   (ST4_tables_ww3.cpp, build_tables), with all tables, DIKCUMUL and the
+ *   increments (compute_tab_increments) in the table file.
  * - WAVNU2 of W3DISPMD is translated as a local function (only the
  *   arguments of INSIN4: EPS = 1e-7, NMAX = 15); the group velocity and the
  *   convergence flag are not computed, as INSIN4 does not use them. The work
@@ -116,7 +117,8 @@
  * Changes from the Fortran code of W3SDS4:
  * - The lookup tables of INSIN4 (SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
  *   CUMULW) are those of ST4_tables_ww3.cpp (single grid); the C
- *   interface returns 2 if they are missing or have other dimensions.
+ *   interface returns 2 if they are missing or have other dimensions, and 3
+ *   if tables with other settings were stored.
  * - The settings of the IG1 switch (first frequency IK1) and the output
  *   flags FLOGRD(5,7) and FLOGRD(5,8) are passed in; the S and T switch code
  *   is removed, as for the other converted source terms.
@@ -2193,15 +2195,13 @@ void compute_tabu_tauhf2(const float sigmax, const St4TabGrid &grid,
  * section 1 are called by build_grid_tables, ST4_tables_ww3.cpp): (2.a) the
  * indices and weights for the integration of the saturation over the
  * directions, (2.b) for SSDSBCK > 0 the upper indices of the frequency windows
- * IKTAB for the depths 1 to NDTAB m and, if requested, the tabulated
+ * IKTAB for the depths 1 to NDTAB m and the tabulated
  * dissipation DCKI and breaking probability QBI of Filipot and Ardhuin (2012)
  * (otherwise IKTAB = 1 and DCKI = QBI = 0), and (3) for SSDSC(3) < 0 the
  * weights of the cumulative effect CUMULW (otherwise 0).
  * @param grid Settings and constants.
  * @param bins Frequencies and directions.
  * @param[out] tables Tables to fill.
- * @param breaking False if DCKI and QBI are not computed for SSDSBCK > 0
- * (read from the table file by the caller).
  * @return DIKCUMUL, the difference in frequency bands of the cumulative
  * effect (0 if SSDSC(3) >= 0).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
@@ -2209,19 +2209,17 @@ void compute_tabu_tauhf2(const float sigmax, const St4TabGrid &grid,
  * @author Code Heritage: Converted from WW3 INSIN4 (w3src4md.F90) by F.
  * Ardhuin.
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
-                   const St4InitTables &tables, const bool breaking) {
+                   const St4InitTables &tables) {
   // 2.a Indices and weights for the saturation
   saturation_indices(grid, bins, tables);
   // 2.b Precomputes QBI and DCKI (TEST 500)
   if (grid.ssdsbck > 0) {
     std::ranges::fill(tables.iktab, 0);
     window_indices(grid, bins, tables.iktab);
-    if (breaking) {
-      breaking_tables(grid, tables.dcki, tables.qbi);
-    }
+    breaking_tables(grid, tables.dcki, tables.qbi);
   } else {
     std::ranges::fill(tables.iktab, 1);
     std::ranges::fill(tables.dcki, 0.0F);
@@ -2245,7 +2243,7 @@ int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
  * @details The increments as set by TABU_STRESS (DELU, DELTAUW), TABU_TAUHF
  * (DELUST, DELALP) and TABU_TAUHF2 (DELTAIL), with the same expressions as
  * compute_tabu_stress, compute_tabu_tauhf and compute_tabu_tauhf2. Used when
- * the tables are read from the table file.
+ * the tables are built (build_tables of ST4_tables_ww3.cpp).
  * @param grid Settings and constants.
  * @return The increments.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
@@ -2253,7 +2251,7 @@ int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
  * @author Code Heritage: Converted from WW3 TABU_STRESS, TABU_TAUHF and
  * TABU_TAUHF2 (w3src4md.F90) by F. Ardhuin.
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 St4TabIncrements compute_tab_increments(const St4TabGrid &grid) noexcept {
   const float alpham = kAlphaFactor * grid.aalpha;
@@ -2290,6 +2288,9 @@ namespace {
 
 /// Return code of the C interfaces for missing or inconsistent tables.
 constexpr int kNoTables = 2;
+/// Return code of the C interfaces if tables with other settings were stored
+/// (more than one grid with ST4, see ST4_tables_ww3.cpp).
+constexpr int kTablesConflict = 3;
 
 // --- sds_tables -------------------------------------------------------------
 /**
@@ -2391,7 +2392,8 @@ extern "C" {
  * @param[out] BRLAMBDA Breaking crest length (NSPEC).
  * @param[out] WHITECAP Whitecap parameters (4).
  * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
- * the tables are missing or have other dimensions.
+ * the tables are missing or have other dimensions, 3 if tables with
+ * other settings were stored (more than one grid with ST4).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-03
@@ -2407,6 +2409,9 @@ int w3sds4_cpp(const float *const A, const float *const K,
                float *const WHITECAP) noexcept {
   const St4SdsGrid &grid = *GRID;
   ww4_st4::St4SdsTables tables;
+  if (ww4_st4::tables_conflict()) {
+    return kTablesConflict;
+  }
   if (!sds_tables(grid, tables)) {
     return kNoTables;
   }
@@ -2456,7 +2461,8 @@ int w3sds4_cpp(const float *const A, const float *const K,
  * @param[out] Z0 Roughness length.
  * @param[out] CHARN Charnock coefficient.
  * @return 0 on success, 2 if the tables are missing or do not
- * match the settings.
+ * match the settings, 3 if tables with other settings were stored (more than
+ * one grid with ST4).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
@@ -2466,6 +2472,9 @@ int calc_ustar_cpp(const float WINDSPEED, const float TAUW,
                    const St4SinGrid *const GRID, float *const USTAR,
                    float *const Z0, float *const CHARN) noexcept {
   ww4_st4::St4SinTables tables;
+  if (ww4_st4::tables_conflict()) {
+    return kTablesConflict;
+  }
   if (!sin_tables(*GRID, {}, tables)) {
     return kNoTables;
   }
@@ -2501,7 +2510,8 @@ int calc_ustar_cpp(const float WINDSPEED, const float TAUW,
  * @param ESIN Sine of the direction of each bin (NSPEC).
  * @param[in,out] MEAN Results (ST4_MEAN).
  * @return 0 on success, 2 if the tables are missing or do not
- * match the settings.
+ * match the settings, 3 if tables with other settings were stored (more than
+ * one grid with ST4).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
@@ -2517,6 +2527,9 @@ int w3spr4_cpp(const float *const A, const float *const CG,
                St4MeanParameters *const MEAN) noexcept {
   const St4SinGrid &grid = *GRID;
   ww4_st4::St4SinTables tables;
+  if (ww4_st4::tables_conflict()) {
+    return kTablesConflict;
+  }
   if (!sin_tables(grid, {}, tables)) {
     return kNoTables;
   }
@@ -2574,7 +2587,8 @@ int w3spr4_cpp(const float *const A, const float *const CG,
  * @param[out] D Diagonal term (NSPEC).
  * @param[out] LLWS Wind sea flags, 0 or 1 (NSPEC).
  * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
- * the tables are missing or do not match the settings.
+ * the tables are missing or do not match the settings, 3 if tables
+ * with other settings were stored (more than one grid with ST4).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
@@ -2591,6 +2605,9 @@ int w3sin4_cpp(const float *const A, const float *const CG,
                float *const S, float *const D, int *const LLWS) noexcept {
   const St4SinGrid &grid = *GRID;
   ww4_st4::St4SinTables tables;
+  if (ww4_st4::tables_conflict()) {
+    return kTablesConflict;
+  }
   if (!sin_tables(grid,
                   std::span<const float>(
                       FWTABLE, static_cast<std::size_t>(grid.sizefwtable) + 1),

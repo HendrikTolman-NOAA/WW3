@@ -193,7 +193,9 @@ CONTAINS
     !/    19-Jul-2021 : Momentum and air density support    ( version 7.14 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
     !/    04-Dec-2026 : ST4 tables no longer stored, table  ( version X.XX )
-    !/                  file st4tab.FILEXT.nc (INSIN4).
+    !/                  file (INSIN4).
+    !/    07-Dec-2026 : ST4 table file st4tab.nc (single    ( version X.XX )
+    !/                  grid).
     !/
     !/    Copyright 2009-2013 National Weather Service (NWS),
     !/       National Oceanic and Atmospheric Administration.  All rights
@@ -1538,7 +1540,7 @@ CONTAINS
     IF ( WRITE ) THEN
       ! Tables of the grid in C++ with the table file (since 04-Dec-2026
       ! the tables are not stored in the model definition file)
-      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.'//FILEXT(:IEXT)//'.nc' )
+      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.nc' )
       WRITE (NDSM)                                           &
            ZZWND, AALPHA, ZZ0MAX, BBETA, SSINTHP, ZZALP,     &
            TTAUWSHELTER, SSWELLFPAR, SSWELLF, SSINBR,        &
@@ -1582,8 +1584,8 @@ CONTAINS
            SSDSPBK, SSDSBINT, FFXPM, FFXFM, FFXFA,           &
            SSDSHCK, SINTAILPAR, CAPCHNK
       IF (IERR.NE.0) CALL EXTIOF(NDSE,IERR,'W3IOGR','mod_def.'//FILEXT(:IEXT),51)
-      ! Tables of the grid in C++ with the table file
-      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.'//FILEXT(:IEXT)//'.nc' )
+      ! Tables in C++ with the table file (single grid)
+      CALL INSIN4 ( FNMPRE(:IPRE)//'st4tab.nc' )
     END IF
 #endif
     !

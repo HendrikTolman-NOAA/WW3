@@ -11,8 +11,8 @@
  * W3SDS4 of the WAVEWATCH III (WW3) Fortran module w3src4md.F90 for one
  * spatial point, and of the initialization INSIN4 with the tables of
  * TABU_STRESS, TABU_TAUHF and TABU_TAUHF2, and their C-compatible interfaces
- * called from w3src4md.F90. The tables are owned by the C++ code, one set
- * for each grid (ST4_tables_ww3.h); the C interfaces take the grid number.
+ * called from w3src4md.F90. The tables are owned by the C++ code, for a
+ * single grid (ST4_tables_ww3.h).
  * The spectra are wave action density spectra N(k,theta), stored as 1-D
  * arrays in Fortran order. The method, the changes from the Fortran code, the
  * possible bugs that are kept and the references are described in ST4_ww3.cpp.
@@ -33,7 +33,7 @@
  * TABU_TAUHF2) by F. Ardhuin, H. L. Tolman, F. Leckler and L. Romero, and
  * w3dispmd.F90 (WAVNU2) by H. L. Tolman.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 
 #ifndef WW4_ST4_WW3_H
@@ -446,16 +446,15 @@ struct St4InitTables {
  * @param grid Settings and constants.
  * @param bins Frequencies and directions.
  * @param[out] tables Tables to fill.
- * @param breaking False if DCKI and QBI are not computed (read from file).
  * @return DIKCUMUL, the difference in frequency bands of the cumulative
  * effect (0 if SSDSC(3) >= 0).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
-                   const St4InitTables &tables, bool breaking);
+                   const St4InitTables &tables);
 
 // --- compute_tab_increments -------------------------------------------------
 /**
@@ -465,7 +464,7 @@ int compute_insin4(const St4TabGrid &grid, const St4InitBins &bins,
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
 St4TabIncrements compute_tab_increments(const St4TabGrid &grid) noexcept;
 
@@ -566,19 +565,19 @@ extern "C" {
  * @param DSIP Frequency bandwidths DSIP(1:NK).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
- * @param IGRID Grid number of the tables (ST4_tables_ww3.h).
  * @param[out] SRHS Source term (NSPEC).
  * @param[out] DDIAG Diagonal term (NSPEC).
  * @param[out] BRLAMBDA Breaking crest length (NSPEC).
  * @param[out] WHITECAP Whitecap parameters (4).
  * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
- * the tables of the grid are missing or have other dimensions.
+ * the tables are missing or have other dimensions, 3 if tables with
+ * other settings were stored (more than one grid with ST4).
  */
 int w3sds4_cpp(const float *A, const float *K, const float *CG, float USTAR,
                float USDIR, float DEPTH, float DAIR, float DLWMEAN,
                const St4SdsGrid *GRID, const float *SIG, const float *DDEN,
                const float *DSIP, const float *ECOS, const float *ESIN,
-               int IGRID, float *SRHS, float *DDIAG, float *BRLAMBDA,
+               float *SRHS, float *DDIAG, float *BRLAMBDA,
                float *WHITECAP) noexcept;
 
 /**
@@ -587,15 +586,15 @@ int w3sds4_cpp(const float *A, const float *K, const float *CG, float USTAR,
  * @param WINDSPEED Wind speed.
  * @param TAUW Wave-supported stress.
  * @param GRID Settings and constants (ST4_SIN_GRID).
- * @param IGRID Grid number of the tables (ST4_tables_ww3.h).
  * @param[out] USTAR Friction velocity.
  * @param[out] Z0 Roughness length.
  * @param[out] CHARN Charnock coefficient.
- * @return 0 on success, 2 if the tables of the grid are missing or do not
- * match the settings.
+ * @return 0 on success, 2 if the tables are missing or do not
+ * match the settings, 3 if tables with other settings were stored (more than
+ * one grid with ST4).
  */
 int calc_ustar_cpp(float WINDSPEED, float TAUW, const St4SinGrid *GRID,
-                   int IGRID, float *USTAR, float *Z0, float *CHARN) noexcept;
+                   float *USTAR, float *Z0, float *CHARN) noexcept;
 
 /**
  * @brief Fortran interface to ww4_st4::compute_w3spr4, bound in
@@ -615,16 +614,16 @@ int calc_ustar_cpp(float WINDSPEED, float TAUW, const St4SinGrid *GRID,
  * @param DDEN Integration factors (NK).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
- * @param IGRID Grid number of the tables (ST4_tables_ww3.h).
  * @param[in,out] MEAN Results (ST4_MEAN).
- * @return 0 on success, 2 if the tables of the grid are missing or do not
- * match the settings.
+ * @return 0 on success, 2 if the tables are missing or do not
+ * match the settings, 3 if tables with other settings were stored (more than
+ * one grid with ST4).
  */
 int w3spr4_cpp(const float *A, const float *CG, const float *WN,
                const int *LLWS, float U, float UDIR, float TAUWX, float TAUWY,
                float USTAR, float USDIR, const St4SinGrid *GRID,
                const float *SIG, const float *DDEN, const float *ECOS,
-               const float *ESIN, int IGRID, St4MeanParameters *MEAN) noexcept;
+               const float *ESIN, St4MeanParameters *MEAN) noexcept;
 
 /**
  * @brief Fortran interface to ww4_st4::compute_w3sin4, bound in
@@ -646,20 +645,20 @@ int w3spr4_cpp(const float *A, const float *CG, const float *WN,
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
  * @param FWTABLE Friction factor table FWTABLE(0:SIZEFWTABLE).
- * @param IGRID Grid number of the tables (ST4_tables_ww3.h).
  * @param[out] STRESS Wave-supported stresses (ST4_STRESS).
  * @param[out] S Source term (NSPEC).
  * @param[out] D Diagonal term (NSPEC).
  * @param[out] LLWS Wind sea flags, 0 or 1 (NSPEC).
  * @return 0 on success, 1 if the work arrays could not be allocated, 2 if
- * the tables of the grid are missing or do not match the settings.
+ * the tables are missing or do not match the settings, 3 if tables
+ * with other settings were stored (more than one grid with ST4).
  */
 int w3sin4_cpp(const float *A, const float *CG, const float *K, float U,
                float USTAR, float DRAT, float AS, float USDIR, float Z0,
                const St4SinGrid *GRID, const float *SIG, const float *SIG2,
                const float *DDEN, const float *DDEN2, const float *ECOS,
-               const float *ESIN, const float *FWTABLE, int IGRID,
-               St4Stress *STRESS, float *S, float *D, int *LLWS) noexcept;
+               const float *ESIN, const float *FWTABLE, St4Stress *STRESS,
+               float *S, float *D, int *LLWS) noexcept;
 
 } // extern "C"
 

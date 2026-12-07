@@ -44,6 +44,8 @@ MODULE W3SRC4MD
   !/    04-Dec-2026 : W3SPR4, W3SIN4, CALC_USTAR in C++    ( version X.XX )
   !/    04-Dec-2026 : INSIN4 and TABU routines in C++      ( version X.XX )
   !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
+  !/    07-Dec-2026 : Tables for a single grid (C++), all  ( version X.XX )
+  !/                  tables and settings in the table file.
   !/
   !  1. Purpose :
   !
@@ -87,10 +89,14 @@ MODULE W3SRC4MD
   !       and of INSIN4 and the TABU routines (third stage).
   !     - Since 04-Dec-2026 (fourth stage), the tables of ST4 (TAUT,
   !       TAUHFT, TAUHFT2, SATINDICES, SATWEIGHTS, IKTAB, DCKI, QBI,
-  !       CUMULW) are owned by the C++ code, one set for each grid
-  !       (ST4_tables_ww3.cpp). They are no longer stored in the model
-  !       definition file; the expensive tables are stored in the table
-  !       file st4tab.<ext>.nc, which replaces ST4TABUHF2.bin. The module
+  !       CUMULW) are owned by the C++ code (ST4_tables_ww3.cpp). They are
+  !       no longer stored in the model definition file; the expensive
+  !       tables are stored in the table file st4tab.nc, which replaces
+  !       ST4TABUHF2.bin. Since 07-Dec-2026 the C++ code has one set of
+  !       tables, for a single grid (WW4 will not include the multi-grid
+  !       approach), and all tables with their dimensions and settings
+  !       are stored in the table file; with several grids with other ST4
+  !       settings (ww3_multi), the source terms stop. The module
   !       variables TAUT, TAUHFT, TAUHFT2, DELU, DELTAUW, DELUST, DELALP,
   !       DELTAIL and DIKCUMUL and the routines TABU_STRESS, TABU_TAUHF and
   !       TABU_TAUHF2 are removed.
@@ -228,6 +234,7 @@ CONTAINS
     !/    22-Jun-2021 : Add FLX5 to use stresses with the ST( version 7.14 )
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/    04-Dec-2026 : Table TAUT of the grid in C++        ( version X.XX )
+    !/    07-Dec-2026 : Single grid table (no IGRID)         ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -283,8 +290,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SPR4_CPP, ST4_ww3.cpp) since 04-Dec-2026;
-    !       with FLX5, section 5 (W3FLX5) is done here. The table TAUT of
-    !       the grid IGRID is owned by the C++ code (ST4_tables_ww3.cpp).
+    !       with FLX5, section 5 (W3FLX5) is done here. The table TAUT is
+    !       owned by the C++ code (ST4_tables_ww3.cpp, single grid).
     !
     !  8. Structure :
     !
@@ -297,7 +304,7 @@ CONTAINS
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS, IGRID
+    USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS
     !
 #ifdef W3_FLX5
     USE W3FLX5MD
@@ -307,7 +314,7 @@ CONTAINS
     !/
     INTERFACE
       FUNCTION W3SPR4_CPP ( A, CG, WN, LLWS, U, UDIR, TAUWX, TAUWY,    &
-           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, IGRID, MEAN )    &
+           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, MEAN )           &
            BIND(C, NAME='w3spr4_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID, ST4_MEAN
         REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), WN(*), SIG(*), &
@@ -316,7 +323,6 @@ CONTAINS
         REAL(C_FLOAT), VALUE, INTENT(IN) :: U, UDIR, TAUWX, TAUWY,      &
              USTAR, USDIR
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         TYPE(ST4_MEAN), INTENT(INOUT)    :: MEAN
         INTEGER(C_INT)                   :: W3SPR4_CPP
       END FUNCTION W3SPR4_CPP
@@ -338,7 +344,7 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IWS(NSPEC)
+    INTEGER                 :: IWS(NSPEC), IERR
     TYPE(ST4_SIN_GRID)      :: GRID
     TYPE(ST4_MEAN)          :: MEAN
     !/
@@ -350,9 +356,9 @@ CONTAINS
     CALL ST4_SIN_GRID_SET ( GRID )
     IWS    = MERGE ( 1, 0, LLWS )
     MEAN   = ST4_MEAN ( 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0. )
-    IF ( W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR,    &
-         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, IGRID, MEAN )       &
-         .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4' )
+    IERR   = W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR, &
+         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, MEAN )
+    IF ( IERR .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4', IERR )
     EMEAN   = MEAN%EMEAN
     FMEAN   = MEAN%FMEAN
     FMEAN1  = MEAN%FMEAN1
@@ -434,6 +440,7 @@ CONTAINS
     !/    05-Dec-2013 : Cleaning up the ICE input           ( version 4.16 )
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/    04-Dec-2026 : Tables of the grid in C++            ( version X.XX )
+    !/    07-Dec-2026 : Single grid tables (no IGRID)        ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -487,8 +494,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SIN4_CPP, ST4_ww3.cpp) since 04-Dec-2026,
-    !       with the tables TAUHFT and TAUHFT2 of the grid IGRID owned by
-    !       the C++ code (ST4_tables_ww3.cpp). The possible bugs that are
+    !       with the tables TAUHFT and TAUHFT2 owned by the C++ code
+    !       (ST4_tables_ww3.cpp, single grid). The possible bugs that are
     !       kept are documented in ST4_ww3.cpp.
     !
     !  8. Structure :
@@ -503,8 +510,7 @@ CONTAINS
     !
     !/ ------------------------------------------------------------------- /
     USE CONSTANTS, ONLY: FWTABLE
-    USE W3GDATMD, ONLY: NK, NSPEC, DDEN, SIG, SIG2, ESIN, ECOS, DDEN2, &
-         IGRID
+    USE W3GDATMD, ONLY: NK, NSPEC, DDEN, SIG, SIG2, ESIN, ECOS, DDEN2
     USE W3ODATMD, ONLY: NDSE
     USE W3SERVMD, ONLY: EXTCDE
     !
@@ -512,15 +518,14 @@ CONTAINS
     !/
     INTERFACE
       FUNCTION W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0,   &
-           GRID, SIG, SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, IGRID,   &
-           STRESS, S, D, LLWS ) BIND(C, NAME='w3sin4_cpp')
+           GRID, SIG, SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, STRESS,  &
+           S, D, LLWS ) BIND(C, NAME='w3sin4_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID, ST4_STRESS
         REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), K(*), SIG(*),  &
              SIG2(*), DDEN(*), DDEN2(*), ECOS(*), ESIN(*), FWTABLE(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: U, USTAR, DRAT, AS, USDIR,  &
              Z0
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         TYPE(ST4_STRESS), INTENT(OUT)    :: STRESS
         REAL(C_FLOAT), INTENT(OUT)       :: S(*), D(*)
         INTEGER(C_INT), INTENT(OUT)      :: LLWS(*)
@@ -552,9 +557,9 @@ CONTAINS
     !
     CALL ST4_SIN_GRID_SET ( GRID )
     IERR   = W3SIN4_CPP ( A, CG, K, U, USTAR, DRAT, AS, USDIR, Z0, GRID, &
-         SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, IGRID,     &
-         STRESS, S, D, IWS )
-    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SIN4' )
+         SIG(1:NK), SIG2, DDEN, DDEN2, ECOS, ESIN, FWTABLE, STRESS, S, &
+         D, IWS )
+    IF ( IERR .GE. 2 ) CALL ST4_TABLES_ERROR ( 'W3SIN4', IERR )
     IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
@@ -578,14 +583,14 @@ CONTAINS
   !/ ------------------------------------------------------------------- /
 
   !>
-  !> @brief Initialization for source term routine: the tables of the
-  !>  grid in C++, with the table file.
+  !> @brief Initialization for source term routine: the tables in C++
+  !>  (single grid), with the table file.
   !>
   !> @param[in] FNAME  Name of the table file.
   !>
   !> @author F. Ardhuin
   !> @author H. L. Tolman
-  !> @date   04-Dec-2026
+  !> @date   07-Dec-2026
   !>
   SUBROUTINE INSIN4 ( FNAME )
     !/
@@ -594,7 +599,7 @@ CONTAINS
     !/                  |                         SHOM      |
     !/                  |            F. Ardhuin             |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         04-Dec-2026 |
+    !/                  | Last update :         07-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    30-Aug-2010 : Origination.                        ( version 3.14-Ifremer )
@@ -602,18 +607,20 @@ CONTAINS
     !/    04-Dec-2026 : Tables owned by C++, table file      ( version X.XX )
     !/                  (ST4_tables_ww3.cpp), argument FLTABS
     !/                  replaced by the file name.
+    !/    07-Dec-2026 : Single grid tables (no IGRID), all   ( version X.XX )
+    !/                  tables and settings in the table file.
     !
     !  1. Purpose :
     !
-    !     Initialization for source term routine: builds the tables of the
-    !     present grid IGRID in C++.
+    !     Initialization for source term routine: builds the tables in
+    !     C++ (single grid, replacing earlier tables).
     !
     !  2. Method :
     !
-    !     The expensive tables (TAUT, TAUHFT, TAUHFT2, DCKI, QBI) are read
-    !     from the table file if it is valid for the settings, otherwise
-    !     they are computed and the file is written. The other tables are
-    !     computed. See ST4_tables_ww3.cpp.
+    !     All tables are read from the table file if it was made with the
+    !     same dimensions, settings and spectral grid (stored in the file),
+    !     otherwise they are computed and the file is written. See
+    !     ST4_tables_ww3.cpp.
     !
     !  3. Parameters :
     !
@@ -660,20 +667,19 @@ CONTAINS
     !
     !/ ------------------------------------------------------------------- /
     USE W3GDATMD,  ONLY: SIG, DSIP, NK, NTH, TTAUWSHELTER, TH, ECOS,   &
-         SINTAILPAR, IGRID
+         SINTAILPAR
     USE W3ODATMD,  ONLY: NDSE, NDSO, IAPROC, NAPOUT, NAPERR
     USE W3SERVMD,  ONLY: EXTCDE
     !/
     IMPLICIT NONE
     !/
     INTERFACE
-      FUNCTION ST4_TABLES_INIT_CPP ( IGRID, GRID, SIGMAX, STRESS,      &
-           SHELTER, SIG, TH, DSIP, ECOS, FNAME, LFNAME, RSTATUS,       &
-           WSTATUS, REASON, LREASON )                                  &
-           BIND(C, NAME='st4_tables_init_cpp')
+      FUNCTION ST4_TABLES_INIT_CPP ( GRID, SIGMAX, STRESS, SHELTER,    &
+           SIG, TH, DSIP, ECOS, FNAME, LFNAME, RSTATUS, WSTATUS,       &
+           REASON, LREASON ) BIND(C, NAME='st4_tables_init_cpp')
         IMPORT :: C_INT, C_FLOAT, C_CHAR, ST4_TAB_GRID
-        INTEGER(C_INT), VALUE, INTENT(IN)  :: IGRID, STRESS, SHELTER,  &
-             LFNAME, LREASON
+        INTEGER(C_INT), VALUE, INTENT(IN)  :: STRESS, SHELTER, LFNAME, &
+             LREASON
         TYPE(ST4_TAB_GRID), INTENT(IN)     :: GRID
         REAL(C_FLOAT), VALUE, INTENT(IN)   :: SIGMAX
         REAL(C_FLOAT), INTENT(IN)          :: SIG(*), TH(*), DSIP(*),   &
@@ -709,7 +715,7 @@ CONTAINS
       CNAME(I) = FNAME(I:I)
     END DO
     CALL ST4_TAB_GRID_SET ( GRID )
-    IF ( ST4_TABLES_INIT_CPP ( IGRID, GRID, SIG(NK),                   &
+    IF ( ST4_TABLES_INIT_CPP ( GRID, SIG(NK),                          &
          MERGE(1,0,SINTAILPAR(1).GT.0.5), MERGE(1,0,TTAUWSHELTER.GT.0),&
          SIG(1:NK), TH(1:NTH), DSIP(1:NK), ECOS, CNAME, LNAME,         &
          RSTATUS, WSTATUS, CREASON, LREASON ) .NE. 0 ) THEN
@@ -720,8 +726,8 @@ CONTAINS
       REASON(I:I) = CREASON(I)
     END DO
     !
-    ! 4.  Messages (RSTATUS: 0 read, 1 missing, 2 other settings,
-    !     3 unreadable, 4 no NetCDF, 5 no table file needed)
+    ! 4.  Messages (RSTATUS: 0 read, 1 missing, 2 other dimensions or
+    !     settings, 3 unreadable, 4 no NetCDF)
     !
     IF ( IAPROC .EQ. NAPOUT ) THEN
       IF ( RSTATUS.GE.1 .AND. RSTATUS.LE.3 .AND. WSTATUS.EQ.0 )        &
@@ -781,6 +787,7 @@ CONTAINS
     !/                  Charnock coefficient and surface drag (UK Met Office).
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/    04-Dec-2026 : Table TAUT of the grid in C++        ( version X.XX )
+    !/    07-Dec-2026 : Single grid table (no IGRID)         ( version X.XX )
     !
     !  1. Purpose :
     !
@@ -817,8 +824,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (CALC_USTAR_CPP, ST4_ww3.cpp) since
-    !       04-Dec-2026, with the table TAUT of the grid IGRID owned by
-    !       the C++ code (ST4_tables_ww3.cpp).
+    !       04-Dec-2026, with the table TAUT owned by the C++ code
+    !       (ST4_tables_ww3.cpp, single grid).
     !
     !  8. Structure :
     !
@@ -830,17 +837,14 @@ CONTAINS
     !
     ! 10. Source code :
     !-----------------------------------------------------------------------------!
-    USE W3GDATMD, ONLY: IGRID
-    !
     IMPLICIT NONE
     !/
     INTERFACE
-      FUNCTION CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, IGRID, USTAR,   &
-           Z0, CHARN ) BIND(C, NAME='calc_ustar_cpp')
+      FUNCTION CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, USTAR, Z0,      &
+           CHARN ) BIND(C, NAME='calc_ustar_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID
         REAL(C_FLOAT), VALUE, INTENT(IN) :: WINDSPEED, TAUW
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
-        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         REAL(C_FLOAT), INTENT(OUT)       :: USTAR, Z0, CHARN
         INTEGER(C_INT)                   :: CALC_USTAR_CPP
       END FUNCTION CALC_USTAR_CPP
@@ -850,12 +854,13 @@ CONTAINS
     REAL, intent(out) :: USTAR, Z0, CHARN
     ! local variables
     TYPE(ST4_SIN_GRID)      :: GRID
+    INTEGER                 :: IERR
     !
     ! Friction velocity in C++ (former code of this routine)
     !
     CALL ST4_SIN_GRID_SET ( GRID )
-    IF ( CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, IGRID, USTAR, Z0,     &
-         CHARN ) .NE. 0 ) CALL ST4_TABLES_ERROR ( 'CALC_USTAR' )
+    IERR   = CALC_USTAR_CPP ( WINDSPEED, TAUW, GRID, USTAR, Z0, CHARN )
+    IF ( IERR .NE. 0 ) CALL ST4_TABLES_ERROR ( 'CALC_USTAR', IERR )
     !
     RETURN
   END SUBROUTINE CALC_USTAR
@@ -909,6 +914,7 @@ CONTAINS
     !/    01-Mar-2023 : Clean up of SDS4                   ( version 7.xx )
     !/    03-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/    04-Dec-2026 : Tables of the grid in C++            ( version X.XX )
+    !/    07-Dec-2026 : Single grid tables (no IGRID)        ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -956,8 +962,8 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SDS4_CPP, ST4_ww3.cpp) since 03-Dec-2026,
-    !       with the lookup tables of INSIN4 of the grid IGRID owned by the
-    !       C++ code since 04-Dec-2026 (ST4_tables_ww3.cpp). The possible
+    !       with the lookup tables of INSIN4 owned by the C++ code since
+    !       04-Dec-2026 (ST4_tables_ww3.cpp, single grid). The possible
     !       bugs that are kept are documented in ST4_ww3.cpp.
     !
     !  8. Structure :
@@ -975,7 +981,7 @@ CONTAINS
     USE W3GDATMD, ONLY: NSPEC, NTH, NK, SSDSBR, SSDSBT, DDEN,      &
          SSDSC, SIG, SSDSP, ECOS, ESIN, DTH, AAIRGB,       &
          SSDSDTH, SSDSBM, AAIRCMIN, NKHS, NKD, NDTAB,      &
-         DSIP, SSDSBRF1, XFR, IGRID
+         DSIP, SSDSBRF1, XFR
 #ifdef W3_IG1
     USE W3GDATMD, ONLY: IGPARS
 #endif
@@ -986,15 +992,14 @@ CONTAINS
     !/
     INTERFACE
       FUNCTION W3SDS4_CPP ( A, K, CG, USTAR, USDIR, DEPTH, DAIR,       &
-           DLWMEAN, GRID, SIG, DDEN, DSIP, ECOS, ESIN, IGRID, SRHS,    &
-           DDIAG, BRLAMBDA, WHITECAP ) BIND(C, NAME='w3sds4_cpp')
+           DLWMEAN, GRID, SIG, DDEN, DSIP, ECOS, ESIN, SRHS, DDIAG,    &
+           BRLAMBDA, WHITECAP ) BIND(C, NAME='w3sds4_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SDS_GRID
         REAL(C_FLOAT), INTENT(IN)        :: A(*), K(*), CG(*), SIG(*),  &
              DDEN(*), DSIP(*), ECOS(*), ESIN(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: USTAR, USDIR, DEPTH, DAIR,  &
              DLWMEAN
         TYPE(ST4_SDS_GRID), INTENT(IN)   :: GRID
-        INTEGER(C_INT), VALUE, INTENT(IN):: IGRID
         REAL(C_FLOAT), INTENT(INOUT)     :: SRHS(*), DDIAG(*),          &
              BRLAMBDA(*), WHITECAP(*)
         INTEGER(C_INT)                   :: W3SDS4_CPP
@@ -1056,9 +1061,9 @@ CONTAINS
     ! 2.  Dissipation in C++ (sections 0 to 4 of the former code)
     !
     IERR   = W3SDS4_CPP ( A, K, CG, USTAR, USDIR, DEPTH, DAIR, DLWMEAN, &
-         GRID, SIG(1:NK), DDEN, DSIP(1:NK), ECOS, ESIN, IGRID, SRHS,   &
-         DDIAG, BRLAMBDA, WHITECAP )
-    IF ( IERR .EQ. 2 ) CALL ST4_TABLES_ERROR ( 'W3SDS4' )
+         GRID, SIG(1:NK), DDEN, DSIP(1:NK), ECOS, ESIN, SRHS, DDIAG,   &
+         BRLAMBDA, WHITECAP )
+    IF ( IERR .GE. 2 ) CALL ST4_TABLES_ERROR ( 'W3SDS4', IERR )
     IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1000)
       CALL EXTCDE ( 1 )
@@ -1215,31 +1220,44 @@ CONTAINS
   END SUBROUTINE ST4_TAB_GRID_SET
   !/ ------------------------------------------------------------------- /
   !>
-  !> @brief Program abort if the C++ tables of the present grid are missing
-  !>  or do not match the settings.
+  !> @brief Program abort if the C++ tables are missing or do not match
+  !>  the settings, or if tables with other settings were stored.
   !>
   !> @param[in] ROUTINE  Name of the calling routine.
+  !> @param[in] IERR     Return code of the C++ routine (2 tables missing
+  !>                     or not consistent, 3 tables with other settings
+  !>                     stored, more than one grid with ST4).
   !>
-  !> @author H. L. Tolman  @date 04-Dec-2026
+  !> @author H. L. Tolman  @date 07-Dec-2026
   !>
-  SUBROUTINE ST4_TABLES_ERROR ( ROUTINE )
+  SUBROUTINE ST4_TABLES_ERROR ( ROUTINE, IERR )
     !/
     !/    04-Dec-2026 : Origination.                        ( version X.XX )
+    !/    07-Dec-2026 : Single grid tables (no IGRID), more  ( version X.XX )
+    !/                  than one grid with ST4 (IERR = 3).
     !/
-    USE W3GDATMD, ONLY: IGRID
     USE W3ODATMD, ONLY: NDSE
     USE W3SERVMD, ONLY: EXTCDE
     !/
     IMPLICIT NONE
     !/
     CHARACTER(LEN=*), INTENT(IN) :: ROUTINE
+    INTEGER, INTENT(IN)          :: IERR
     !/
-    WRITE (NDSE,1000) ROUTINE, IGRID
+    IF ( IERR .EQ. 3 ) THEN
+      WRITE (NDSE,1001) ROUTINE
+    ELSE
+      WRITE (NDSE,1000) ROUTINE
+    END IF
     CALL EXTCDE ( 1 )
     !
 1000 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' :'/                  &
-         '     ST4 TABLES OF GRID',I4,' NOT INITIALIZED (INSIN4)',   &
-         ' OR NOT CONSISTENT'/)
+         '     ST4 TABLES NOT INITIALIZED (INSIN4) OR NOT',          &
+         ' CONSISTENT WITH THE GRID'/)
+1001 FORMAT (/' *** WAVEWATCH III ERROR IN ',A,' :'/                  &
+         '     MODEL DEFINITION FILES WITH DIFFERENT ST4 SETTINGS',  &
+         ' WERE READ'/                                               &
+         '     THE ST4 TABLES ARE FOR A SINGLE GRID ONLY'/)
     !/
   END SUBROUTINE ST4_TABLES_ERROR
 

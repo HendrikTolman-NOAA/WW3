@@ -235,6 +235,7 @@ CONTAINS
     !/    04-Dec-2026 : Computation in C++ (ST4_ww3.cpp)   ( version X.XX )
     !/    04-Dec-2026 : Table TAUT of the grid in C++        ( version X.XX )
     !/    07-Dec-2026 : Single grid table (no IGRID)         ( version X.XX )
+    !/    07-Dec-2026 : FLX5 in C++ (FLX5_ww3.cpp)          ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -276,7 +277,7 @@ CONTAINS
     !  4. Subroutines used :
     !
     !       W3SPR4_CPP  Computation in C++ (ST4_ww3.cpp).
-    !       W3FLX5      Stresses of the atmosphere (FLX5 switch).
+    !       W3FLX5_HEIGHT_ERROR  Program abort for ZWND (FLX5 switch).
     !       ST4_TABLES_ERROR  Program abort without tables.
     !
     !  5. Called by :
@@ -290,8 +291,9 @@ CONTAINS
     !  7. Remarks :
     !
     !     - Computed in C++ (W3SPR4_CPP, ST4_ww3.cpp) since 04-Dec-2026;
-    !       with FLX5, section 5 (W3FLX5) is done here. The table TAUT is
-    !       owned by the C++ code (ST4_tables_ww3.cpp, single grid).
+    !       with FLX5, section 5 (W3FLX5) is also done in C++ since
+    !       07-Dec-2026 (FLX5_ww3.cpp). The table TAUT is owned by the C++
+    !       code (ST4_tables_ww3.cpp, single grid).
     !
     !  8. Structure :
     !
@@ -307,21 +309,21 @@ CONTAINS
     USE W3GDATMD, ONLY: NK, NTH, NSPEC, SIG, DDEN, ESIN, ECOS
     !
 #ifdef W3_FLX5
-    USE W3FLX5MD
+    USE W3FLX5MD, ONLY: W3FLX5_HEIGHT_ERROR
     USE W3GDATMD, ONLY: ZZWND
 #endif
     IMPLICIT NONE
     !/
     INTERFACE
       FUNCTION W3SPR4_CPP ( A, CG, WN, LLWS, U, UDIR, TAUWX, TAUWY,    &
-           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, MEAN )           &
-           BIND(C, NAME='w3spr4_cpp')
+           USTAR, USDIR, GRID, SIG, DDEN, ECOS, ESIN, TAUA, TAUADIR,   &
+           DAIR, MEAN ) BIND(C, NAME='w3spr4_cpp')
         IMPORT :: C_INT, C_FLOAT, ST4_SIN_GRID, ST4_MEAN
         REAL(C_FLOAT), INTENT(IN)        :: A(*), CG(*), WN(*), SIG(*), &
              DDEN(*), ECOS(*), ESIN(*)
         INTEGER(C_INT), INTENT(IN)       :: LLWS(*)
         REAL(C_FLOAT), VALUE, INTENT(IN) :: U, UDIR, TAUWX, TAUWY,      &
-             USTAR, USDIR
+             USTAR, USDIR, TAUA, TAUADIR, DAIR
         TYPE(ST4_SIN_GRID), INTENT(IN)   :: GRID
         TYPE(ST4_MEAN), INTENT(INOUT)    :: MEAN
         INTEGER(C_INT)                   :: W3SPR4_CPP
@@ -345,19 +347,32 @@ CONTAINS
     !/ Local parameters
     !/
     INTEGER                 :: IWS(NSPEC), IERR
+    REAL                    :: STRESS, STRESSDIR, DENSITY
     TYPE(ST4_SIN_GRID)      :: GRID
     TYPE(ST4_MEAN)          :: MEAN
     !/
     !/ ------------------------------------------------------------------- /
     !/
-    ! 1.-5. Mean parameters, and without FLX5 Cd and z0 (CALC_USTAR), in
-    !       C++ (sections 1 to 5 of the former code)
+    ! 1.-5. Mean parameters, Cd and z0 (CALC_USTAR, or W3FLX5 with FLX5),
+    !       in C++ (sections 1 to 5 of the former code)
     !
     CALL ST4_SIN_GRID_SET ( GRID )
     IWS    = MERGE ( 1, 0, LLWS )
     MEAN   = ST4_MEAN ( 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0. )
+    STRESS    = 0.
+    STRESSDIR = 0.
+    DENSITY   = 0.
+#ifdef W3_FLX5
+    STRESS    = TAUA
+    STRESSDIR = TAUADIR
+    DENSITY   = DAIR
+#endif
     IERR   = W3SPR4_CPP ( A, CG, WN, IWS, U, UDIR, TAUWX, TAUWY, USTAR, &
-         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, MEAN )
+         USDIR, GRID, SIG(1:NK), DDEN, ECOS, ESIN, STRESS, STRESSDIR,  &
+         DENSITY, MEAN )
+#ifdef W3_FLX5
+    IF ( IERR .EQ. 4 ) CALL W3FLX5_HEIGHT_ERROR ( ZZWND )
+#endif
     IF ( IERR .NE. 0 ) CALL ST4_TABLES_ERROR ( 'W3SPR4', IERR )
     EMEAN   = MEAN%EMEAN
     FMEAN   = MEAN%FMEAN
@@ -367,18 +382,10 @@ CONTAINS
     FMEANWS = MEAN%FMEANWS
     DLWMEAN = MEAN%DLWMEAN
     USTAR   = MEAN%USTAR
-    !
-    ! 5.  Cd and z0 ----------------------------------------------- *
-    !
-#ifdef W3_FLX5
-    CALL W3FLX5 ( ZZWND, U, UDIR, TAUA, TAUADIR, DAIR,  &
-         USTAR, USDIR, Z0, CD, CHARN )
-#else
     USDIR   = MEAN%USDIR
     CD      = MEAN%CD
     Z0      = MEAN%Z0
     CHARN   = MEAN%CHARN
-#endif
     !
     RETURN
     !/

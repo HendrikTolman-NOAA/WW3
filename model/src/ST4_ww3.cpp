@@ -36,7 +36,8 @@
  * the quasi-linear theory of Janssen (1991) for the wind speed and the
  * wave-supported stress, interpolated in the table TAUT or solved with
  * Newton iterations (with the optional Charnock coefficient of CAPCHNK). With
- * the FLX5 switch the stress of the atmosphere is used (W3FLX5, Fortran).
+ * the FLX5 switch the stress of the atmosphere is used (W3FLX5,
+ * FLX5_ww3.cpp).
  *
  * Method of the initialization (INSIN4 and the TABU routines): the tables
  * of the friction velocity TAUT(TAUW, U10) (TABU_STRESS, Newton iterations
@@ -87,8 +88,11 @@
  *   settings (SINTAILPAR(1), TTAUWSHELTER and the table dimensions), and 3
  *   if tables with other settings were stored (more than one grid with ST4,
  *   see ST4_tables_ww3.cpp).
- * - The STAB3 switch is passed in as a setting. With FLX5, section 5 of
- *   W3SPR4 (W3FLX5) is done by the Fortran code.
+ * - The STAB3 and FLX5 switches are passed in as settings. With FLX5,
+ *   section 5 of W3SPR4 calls the C++ version of W3FLX5 (FLX5_ww3.cpp,
+ *   since 07-Dec-2026) with the stress and the air density of the
+ *   atmosphere; w3spr4_cpp returns 4 for a wind height other than 10 m, and
+ *   the Fortran code writes the message of W3FLX5 and stops the program.
  * - The logical array LLWS is passed as an integer array (0 or 1).
  * - The S and T switch code is removed. The variables that are computed but
  *   not used are not computed: FACLN1 and FACLN2 of W3SIN4, and OMEGA,
@@ -281,6 +285,7 @@
 
 // Local
 #include "ST4_ww3.h"
+#include "FLX5_ww3.h"
 #include "ST4_tables_ww3.h"
 
 // System
@@ -1441,8 +1446,9 @@ St4Ustar compute_calc_ustar(const float windspeed, const float tauw,
  * and the mean direction of the long waves, (2) integrals over frequencies,
  * (3) the parametric tail, (4) the mean parameters, and (5) without FLX5 the
  * friction velocity, roughness length and Charnock coefficient of
- * compute_calc_ustar, the drag coefficient and the stress direction. With
- * FLX5 section 5 is done by the Fortran code (W3FLX5).
+ * compute_calc_ustar, the drag coefficient and the stress direction, with
+ * FLX5 those of ww4_flx5::compute_w3flx5 (FLX5_ww3.cpp) from the stress of
+ * the atmosphere.
  * @param action_density Action density A(ith, ik) (size nspec).
  * @param group_velocity Group velocities (size nk).
  * @param wavenumber Wavenumbers (size nk).
@@ -1452,15 +1458,17 @@ St4Ustar compute_calc_ustar(const float windspeed, const float tauw,
  * @param bins Frequencies and directions.
  * @param tables Table TAUT and its increments (used if SINTAILPAR(1) > 0.5;
  * the other tables are not used).
- * @param[in,out] mean Results; cd, z0 and charn are not changed with FLX5.
+ * @param[in,out] mean Results.
+ * @return False if FLX5 is used with a wind height other than 10 m (the
+ * friction velocity, direction, cd, z0 and charn are then not set).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WW3 W3SPR4 (w3src4md.F90) by F.
  * Ardhuin and H. L. Tolman.
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-04
+ * @date Last update: 2026-12-07
  */
-void compute_w3spr4(const std::span<const float> action_density,
+bool compute_w3spr4(const std::span<const float> action_density,
                     const std::span<const float> group_velocity,
                     const std::span<const float> wavenumber,
                     const std::span<const int> llws, const St4Wind &wind,
@@ -1550,8 +1558,32 @@ void compute_w3spr4(const std::span<const float> action_density,
   mean.wnmean = wnmean;
   mean.amax = amax;
   mean.fmeanws = fmeanws;
-  // 5. Cd and z0 (with FLX5 in the Fortran code)
-  if (grid.flx5 == 0) {
+  // 5. Cd and z0
+  if (grid.flx5 != 0) {
+    // Stresses of the atmosphere (W3FLX5, FLX5_ww3.cpp)
+    if (!ww4_flx5::valid_wind_height(grid.zzwnd)) {
+      return false;
+    }
+    const ww4_flx5::Flx5Result f = ww4_flx5::compute_w3flx5(
+        ww4_flx5::Flx5Input{
+            .wind_height = grid.zzwnd,
+            .wind_speed = wind.u,
+            .wind_direction = wind.udir,
+            .stress = wind.taua,
+            .stress_direction = wind.tauadir,
+            .air_density = wind.dair,
+        },
+        ww4_flx5::Flx5Constants{
+            .kappa = grid.kappa,
+            .gravity = grid.grav,
+            .air_viscosity = grid.nu_air,
+        });
+    mean.ustar = f.friction_velocity;
+    mean.usdir = f.direction;
+    mean.z0 = f.roughness;
+    mean.cd = f.drag;
+    mean.charn = f.charnock;
+  } else {
     const float tauw =
         std::sqrt((wind.tauwx * wind.tauwx) + (wind.tauwy * wind.tauwy));
     const St4Ustar u = compute_calc_ustar(wind.u, tauw, grid, tables);
@@ -1563,6 +1595,7 @@ void compute_w3spr4(const std::span<const float> action_density,
     mean.cd = ratio * ratio;
     mean.usdir = wind.udir;
   }
+  return true;
 }
 
 // --- compute_w3sin4 ---------------------------------------------------------
@@ -2291,6 +2324,8 @@ constexpr int kNoTables = 2;
 /// Return code of the C interfaces if tables with other settings were stored
 /// (more than one grid with ST4, see ST4_tables_ww3.cpp).
 constexpr int kTablesConflict = 3;
+/// Return code of w3spr4_cpp for FLX5 with a wind height other than 10 m.
+constexpr int kFlx5WindHeight = 4;
 
 // --- sds_tables -------------------------------------------------------------
 /**
@@ -2508,10 +2543,13 @@ int calc_ustar_cpp(const float WINDSPEED, const float TAUW,
  * @param DDEN Integration factors (NK).
  * @param ECOS Cosine of the direction of each bin (NSPEC).
  * @param ESIN Sine of the direction of each bin (NSPEC).
+ * @param TAUA Stress of the atmosphere (FLX5, otherwise not used).
+ * @param TAUADIR Direction of the stress (FLX5, otherwise not used).
+ * @param DAIR Air density (FLX5, otherwise not used).
  * @param[in,out] MEAN Results (ST4_MEAN).
  * @return 0 on success, 2 if the tables are missing or do not
  * match the settings, 3 if tables with other settings were stored (more than
- * one grid with ST4).
+ * one grid with ST4), 4 if FLX5 is used with a wind height other than 10 m.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-04
@@ -2523,8 +2561,8 @@ int w3spr4_cpp(const float *const A, const float *const CG,
                const float USTAR, const float USDIR,
                const St4SinGrid *const GRID, const float *const SIG,
                const float *const DDEN, const float *const ECOS,
-               const float *const ESIN,
-               St4MeanParameters *const MEAN) noexcept {
+               const float *const ESIN, const float TAUA, const float TAUADIR,
+               const float DAIR, St4MeanParameters *const MEAN) noexcept {
   const St4SinGrid &grid = *GRID;
   ww4_st4::St4SinTables tables;
   if (ww4_st4::tables_conflict()) {
@@ -2542,6 +2580,9 @@ int w3spr4_cpp(const float *const A, const float *const CG,
       .tauwy = TAUWY,
       .ustar = USTAR,
       .usdir = USDIR,
+      .taua = TAUA,
+      .tauadir = TAUADIR,
+      .dair = DAIR,
   };
   const ww4_st4::St4SinBins bins{
       .sig = std::span<const float>(SIG, nk),
@@ -2551,10 +2592,12 @@ int w3spr4_cpp(const float *const A, const float *const CG,
       .ecos = std::span<const float>(ECOS, nspec),
       .esin = std::span<const float>(ESIN, nspec),
   };
-  ww4_st4::compute_w3spr4(
-      std::span<const float>(A, nspec), std::span<const float>(CG, nk),
-      std::span<const float>(WN, nk), std::span<const int>(LLWS, nspec), wind,
-      grid, bins, tables, *MEAN);
+  if (!ww4_st4::compute_w3spr4(
+          std::span<const float>(A, nspec), std::span<const float>(CG, nk),
+          std::span<const float>(WN, nk), std::span<const int>(LLWS, nspec),
+          wind, grid, bins, tables, *MEAN)) {
+    return kFlx5WindHeight;
+  }
   return 0;
 }
 

@@ -32,6 +32,7 @@ MODULE W3FLX3MD
   !/    05-Jul-2006 : Origination.                        ( version 3.09 )
   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
   !/    20-Apr-2010 : Fix INTENT of UST.                ( version 3.14.1 )
+  !/    07-Dec-2026 : Computation in C++ (FLX3_ww3.cpp)   ( version X.XX )
   !/
   !/    Copyright 2009-2010 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -61,6 +62,9 @@ MODULE W3FLX3MD
   !
   !  5. Remarks :
   !
+  !     - The computation of W3FLX3 is done in C++ (W3FLX3_CPP,
+  !       FLX3_ww3.cpp, declared in FLX3_ww3.h) since 07-Dec-2026. The
+  !       possible bugs that are kept are documented in FLX3_ww3.cpp.
   !     - Originally used with source term !/ST2.
   !
   !  6. Switches :
@@ -70,6 +74,7 @@ MODULE W3FLX3MD
   !  7. Source code :
   !/
   !/ ------------------------------------------------------------------- /
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   PUBLIC
   !/
 CONTAINS
@@ -106,6 +111,7 @@ CONTAINS
     !/    10-Jan-2014 : Add max on division by UST          ( version 4.18 )
     !/                  (This was already done for W3FLX2 on 16 Sep 2011)
     !/    10-Jan-2014 : Add a min value for FP              ( version 4.18 )
+    !/    07-Dec-2026 : Computation in C++ (FLX3_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -133,6 +139,7 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3FLX3_CPP Subr. C++     Computation (FLX3_ww3.cpp).
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -149,6 +156,8 @@ CONTAINS
     !
     !  7. Remarks :
     !
+    !     - Computed in C++ (W3FLX3_CPP, FLX3_ww3.cpp) since 07-Dec-2026.
+    !
     !  8. Structure :
     !
     !     See source code.
@@ -160,15 +169,27 @@ CONTAINS
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS
+    USE CONSTANTS, ONLY: TPI, GRAV
     USE W3GDATMD, ONLY: NITTIN, CINXSI, CD_MAX, CAP_ID
-    USE W3ODATMD, ONLY: NDSE, IAPROC, NAPERR
 #ifdef W3_S
     USE W3SERVMD, ONLY: STRACE
 #endif
     USE W3DISPMD, ONLY: DSIE, N1MAX, EWN1
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      SUBROUTINE W3FLX3_CPP ( ZWIND, DEPTH, FP, U, UDIR, UST, USTD, Z0, &
+           CD, NITTIN, CINXSI, CD_MAX, CAP_ID, TPI, GRAV, EWN1, DSIE,  &
+           N1MAX ) BIND(C, NAME='w3flx3_cpp')
+        IMPORT :: C_INT, C_FLOAT
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: ZWIND, DEPTH, FP, U, UDIR,  &
+             CINXSI, CD_MAX, TPI, GRAV, DSIE
+        INTEGER(C_INT), VALUE, INTENT(IN):: NITTIN, CAP_ID, N1MAX
+        REAL(C_FLOAT), INTENT(INOUT)     :: UST, USTD, Z0, CD
+        REAL(C_FLOAT), INTENT(IN)        :: EWN1(*)
+      END SUBROUTINE W3FLX3_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -180,12 +201,9 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: I1, ITT
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
-    REAL                    :: SQRTH, SIX, R1, WNP, CP, UNZ, ALPHA, &
-         RDCH, AFP
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -193,50 +211,11 @@ CONTAINS
     CALL STRACE (IENT, 'W3FLX3')
 #endif
     !
-    ! 1.  Peak phase velocity -------------------------------------------- *
+    ! 1.-3. Peak phase velocity, itterative stress computation and cap in
+    !       C++ (former code of this routine)
     !
-    ! ----- start of inlined and reduced WAVNU1 -----
-    !
-    AFP    = TPI * MAX ( FP, 0.001)
-    !
-    SQRTH  = SQRT ( DEPTH )
-    SIX    = AFP * SQRTH
-    I1     = INT ( SIX / DSIE )
-    IF (I1.LE.N1MAX) THEN
-      R1 = SIX/DSIE - REAL(I1)
-      WNP    = ( (1.-R1)*EWN1(I1) + R1*EWN1(I1+1) ) / DEPTH
-    ELSE
-      WNP    = AFP * AFP / GRAV
-    END IF
-    !
-    ! -----  end of inlined and reduced WAVNU1  -----
-    !
-    CP     = AFP / WNP
-    !
-    ! 2.  Itterative stress computation ---------------------------------- *
-    !
-    UNZ    = MAX ( 0.01 , U )
-    USTD   = UDIR
-    !
-    DO ITT=1, NITTIN
-      ALPHA  = 0.57 / ( CP / MAX (UST,0.0001) )**(1.5)
-      RDCH   = MAX ( 0. ,                                           &
-           LOG ( ( ZWIND * GRAV) / ( CINXSI * SQRT(ALPHA) * UNZ**2) ) )
-      CD     = 0.001 * ( 0.021 + 10.4 / (RDCH**1.23+1.85) )
-      UST    = SQRT(CD) * UNZ
-      Z0    = ZWIND * EXP ( -0.4 / SQRT(CD) )
-    END DO
-    !
-    ! 3.  Apply limit to drag coefficient -------------------------------- *
-    !
-    IF ( CAP_ID .EQ. 0 ) THEN
-      CD     = MIN ( CD_MAX, CD )
-    ELSE
-      CD     = CD_MAX * TANH ( CD / CD_MAX )
-    END IF
-    !
-    UST    = SQRT(CD) * UNZ
-    Z0     = ZWIND * EXP ( -0.4 / SQRT(CD) )
+    CALL W3FLX3_CPP ( ZWIND, DEPTH, FP, U, UDIR, UST, USTD, Z0, CD,    &
+         NITTIN, CINXSI, CD_MAX, CAP_ID, TPI, GRAV, EWN1, DSIE, N1MAX )
     !
     RETURN
     !

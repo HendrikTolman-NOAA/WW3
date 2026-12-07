@@ -29,6 +29,7 @@ MODULE W3FLX1MD
   !/
   !/    03-Jul-2006 : Origination.                        ( version 3.09 )
   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
+  !/    07-Dec-2026 : Computation in C++ (FLX1_ww3.cpp)   ( version X.XX )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -57,6 +58,9 @@ MODULE W3FLX1MD
   !
   !  5. Remarks :
   !
+  !     - The computation of W3FLX1 is done in C++ (W3FLX1_CPP,
+  !       FLX1_ww3.cpp, declared in FLX1_ww3.h) since 07-Dec-2026. The
+  !       possible bugs that are kept are documented in FLX1_ww3.cpp.
   !     - Originally used with source term !/ST1.
   !
   !  6. Switches :
@@ -66,6 +70,7 @@ MODULE W3FLX1MD
   !  7. Source code :
   !/
   !/ ------------------------------------------------------------------- /
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   PUBLIC
   !/
@@ -95,6 +100,7 @@ CONTAINS
     !/                  +-----------------------------------+
     !/
     !/    03-Jul-2006 : Origination.                        ( version 3.09 )
+    !/    07-Dec-2026 : Computation in C++ (FLX1_ww3.cpp)   ( version X.XX )
     !/
     !  1. Purpose :
     !
@@ -119,6 +125,7 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
+    !      W3FLX1_CPP Func. C++     Computation (FLX1_ww3.cpp).
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -134,6 +141,8 @@ CONTAINS
     !       None.
     !
     !  7. Remarks :
+    !
+    !     - Computed in C++ (W3FLX1_CPP, FLX1_ww3.cpp) since 07-Dec-2026.
     !
     !  8. Structure :
     !
@@ -154,6 +163,16 @@ CONTAINS
     !/
     IMPLICIT NONE
     !/
+    INTERFACE
+      FUNCTION W3FLX1_CPP ( ZWND, U10, U10D, UST, USTD, Z0, CD )      &
+           BIND(C, NAME='w3flx1_cpp')
+        IMPORT :: C_INT, C_FLOAT
+        REAL(C_FLOAT), VALUE, INTENT(IN) :: ZWND, U10, U10D
+        REAL(C_FLOAT), INTENT(OUT)       :: UST, USTD, Z0, CD
+        INTEGER(C_INT)                   :: W3FLX1_CPP
+      END FUNCTION W3FLX1_CPP
+    END INTERFACE
+    !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
     !/
@@ -173,19 +192,13 @@ CONTAINS
     CALL STRACE (IENT, 'W3FLX1')
 #endif
     !
-    ! 1.  Tests ---------------------------------------------------------- *
+    ! 1.-2. Test of the wind height and computation in C++ (former code
+    !       of this routine)
     !
-    IF ( ABS(ZWND-10.) .GT. 0.01 ) THEN
+    IF ( W3FLX1_CPP ( ZWND, U10, U10D, UST, USTD, Z0, CD ) .NE. 0 ) THEN
       IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,1000) ZWND
       CALL EXTCDE (1)
     END IF
-    !
-    ! 2.  Computation ---------------------------------------------------- *
-    !
-    CD     = 0.001 * (0.8+0.065*U10)
-    Z0     = ZWND * EXP ( -0.4 / SQRT(CD) )
-    UST    = U10 * SQRT(CD)
-    USTD   = U10D
     !
     RETURN
     !

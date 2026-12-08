@@ -13,10 +13,9 @@
  * interfaces called from w3src2md.F90. The spectra are wave action density
  * spectra N(k,theta), stored as 1-D arrays in Fortran order. The table is
  * owned by the C++ code. The method, the spectrum layout, the changes from
- * the Fortran code, the possible bugs that are kept and the references are
- * described in ST2_ww3.cpp. The structures and the extern "C" wrappers keep
- * the WW3 Fortran names (A, CG, FPI, CDSA0, ...) for easy cross-referencing
- * with w3src2md.F90.
+ * the Fortran code and the references are described in ST2_ww3.cpp. The
+ * structures and the extern "C" wrappers keep the WW3 Fortran names (A, CG,
+ * FPI, CDSA0, ...) for easy cross-referencing with w3src2md.F90.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National

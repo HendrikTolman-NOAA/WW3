@@ -27,7 +27,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sln1md.F90 (W3SLN1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 #ifndef WW4_LN1_WW3_H
@@ -43,7 +43,8 @@ namespace ww4_ln1 {
 /**
  * @brief Computes the LN1 linear wind input source term (W3SLN1).
  * @details Linear wind input of Cavaleri and Malanotte-Rizzoli (1981) with the
- * low-frequency filter of Tolman (1992), see LN1_ww3.cpp.
+ * low-frequency filter of Tolman (1992), see LN1_ww3.cpp (including the bug
+ * fix for u_* = 0).
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).
  * @param[in] cutoff_frequency Cut-off frequency sigma_hf in the integration
  * (rad/s) (FHIGH).
@@ -68,7 +69,7 @@ namespace ww4_ln1 {
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Jules (Agentic AI), Kiro (Agentic AI/SI)
  * @date Initial: 2026-08-14
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-08
  */
 void compute_w3sln1(std::span<const float> wavenumber, float cutoff_frequency,
                     float friction_velocity, float wind_direction,

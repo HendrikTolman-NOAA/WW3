@@ -58,6 +58,7 @@ Architect high-performance, memory-safe systems that balance four competing goal
 * **Tags:** Strictly use `@brief`, `@details`, `@param`, `@return`, and `@pre` / `@post` for contracts.
 * **Tags:** Strictly use `@author` and `@date` to document the time history of files. Use year month and date, not just the year.
 * **Headers:** Follow the Rule of Zero, Rule of Three, or Rule of Five. Group `#include` directives logically (Local, Library, System).
+* **Include guards:** Use `#pragma once` (directly after the file header comment) instead of `#ifndef`/`#define`/`#endif` include guards, as in WW4. The clang-tidy check `portability-avoid-pragma-once` is disabled for this reason. Lint headers through the `.cpp` files that include them (clang-tidy reports `#pragma once in main file` when a header is linted on its own).
 * **Namespaces:** Wrap all library code in a clearly defined namespace (no `using namespace std;` in headers).
 
 **2.3 for Python**

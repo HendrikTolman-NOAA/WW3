@@ -70,7 +70,7 @@ struct LocusParameters {
   float midpoint_y;           ///< y-component of the locus midpoint (KMIDY).
   float depth;                ///< Water depth (Q_DEPTH).
   float gravity;              ///< Acceleration of gravity (Q_GRAV).
-  float sqrt_gravity;         ///< sqrt(g) of module m_constants (SQRTG).
+  float sqrt_gravity;         ///< sqrt(Q_GRAV) (SQRTG).
   int dispersion;             ///< 1 deep water, 2 finite depth (IQ_DISP).
 };
 
@@ -254,15 +254,17 @@ void compute_z_steps(std::span<const float> x, std::span<float> dx) noexcept;
  * @param w3x x-component of the third wavenumber.
  * @param w3y y-component of the third wavenumber.
  * @param depth Water depth h.
+ * @param gravity Acceleration of gravity of the Xnl library (Q_GRAV).
  * @return The coupling coefficient.
  * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 [[nodiscard]] float compute_xc_hh(float w1x, float w1y, float w2x, float w2y,
-                                  float w3x, float w3y, float depth) noexcept;
+                                  float w3x, float w3y, float depth,
+                                  float gravity) noexcept;
 
 // --- compute_x_cple ---------------------------------------------------------
 /**

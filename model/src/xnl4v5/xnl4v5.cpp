@@ -91,7 +91,7 @@
  * Q_STACK, Q_SETVERSION, Q_DSCALE, Q_CHKCONS) of the Xnl library by G. Ph.
  * van Vledder, as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -133,9 +133,6 @@ constexpr float kSymmetryTolerance = 0.01F;
 constexpr float kHalfCircleDeg = 180.0F;
 /// Factor of MLOCUS = 1.3 NLOCUS0 (Q_ALLOCATE).
 constexpr float kMlocusFactor = 1.3F;
-/// Gravity of the former module m_constants, used for SQRTG (see
-/// xnl4v5_physics.h: g = 9.81 there, Q_GRAV elsewhere).
-constexpr float kConstantsGravity = 9.81F;
 /// Length of the trace of a message (CHARACTER(LEN=256) in Q_ERROR).
 constexpr std::size_t kTraceLength = 256;
 
@@ -195,11 +192,11 @@ StackFrame::~StackFrame() { stack_.pop_back(); }
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from INIT_CONSTANTS of mod_constants.f90.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-08
  */
 Xnl::Xnl()
     : pi_(4.0F * std::atan(1.0F)), dera_(pi_ / kHalfCircleDeg),
-      rade_(kHalfCircleDeg / pi_), sqrtg_(std::sqrt(kConstantsGravity)) {}
+      rade_(kHalfCircleDeg / pi_) {}
 
 // --- Xnl::print -------------------------------------------------------------
 /**
@@ -267,7 +264,7 @@ void Xnl::error(const char type, const std::string_view name,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XNL_INIT by G. Ph. van Vledder.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-02
+ * @date Last update: 2026-12-08
  */
 // Kept as one function, as XNL_INIT, for the comparison with the Fortran code
 // NOLINTNEXTLINE(readability-function-cognitive-complexity)
@@ -279,6 +276,7 @@ int Xnl::init(const InitInput &input) {
 
   // physical quantities and settings
   q_grav_ = input.gravity;
+  sqrtg_ = std::sqrt(q_grav_);
   config_.qf_tail = input.tail_power;
   iq_type_ = input.iquad;
   config_.iq_prt = 0;

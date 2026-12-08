@@ -42,12 +42,6 @@
  * symmetry axis. They are passed in a LocusParameters structure.
  *
  * Kept as in the WW3 code (please review):
- * - Possible bug: two different values of g are used. The deep water locus
- *   functions (X_FLOCUS, X_LOCUS1, X_LOCUS2 with IQ_DISP = 1) use sqrt(g) of
- *   module m_constants (g = 9.81), while the deep water branch of X_COSK and
- *   the dispersion relation X_DISPER (also used by the finite depth locus
- *   functions) use the gravity of the Xnl library (9.806 in WW3). XC_HH uses
- *   g = 9.81 internally, while XC_WEBB uses the gravity passed to it.
  * - X_CPLE returns an undefined value for IQ_CPLE = 3 and 4 in the Fortran
  *   code (no coefficient for these values, while Q_CHKCONFIG accepts 3). The
  *   C++ code returns zero.
@@ -97,7 +91,7 @@
  * Z_CMPCG, Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source
  * term.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -128,10 +122,6 @@ constexpr float kHyperbolicLimit = 20.0F;
 
 /// Argument used by TANZ and COSZ above kHyperbolicLimit (XC_HH).
 constexpr float kHyperbolicCap = 25.0F;
-
-/// Acceleration of gravity used inside XC_HH (9.81, while the Xnl library uses
-/// 9.806 in WW3; possible bug, see compute_xc_hh).
-constexpr float kGravityHh = 9.81F;
 
 /// Constant pi / 4 of XC_HH (DATA statement).
 constexpr float kQuarterPiHh = 0.785398163F;
@@ -218,6 +208,7 @@ struct HhInput {
  * can differ in the last bit.
  * @param in Wavenumbers and signs of the permutation.
  * @param depth Water depth h.
+ * @param gravity Acceleration of gravity of the Xnl library (Q_GRAV).
  * @param add_epsilon Add eps to the denominator of T1 (first block).
  * @return The partial coefficient and the radian frequencies.
  * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
@@ -225,11 +216,11 @@ struct HhInput {
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XC_HH by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
-HhTerm hh_term(const HhInput &in, const float depth,
+HhTerm hh_term(const HhInput &in, const float depth, const float gravity,
                const bool add_epsilon) noexcept {
-  const float g = kGravityHh;
+  const float g = gravity;
   const float gsq = g * g;
   const float k1x = in.s1 * in.k1x0;
   const float k1y = in.s1 * in.k1y0;
@@ -403,11 +394,6 @@ float compute_x_disper(const float wavenumber, const float depth,
  * Finite depth: (k_z^2 - k^2 - |p|^2) / (2 k |p|), with k_z the wavenumber
  * of the radian frequency q + sigma(k). Limited to [-1, 1]. The power x**4
  * gives the same result as gfortran at all optimization levels, (x^2)^2.
- *
- * Possible bug in the WW3 code, reproduced here: the deep water branch uses
- * the gravity of the Xnl library (Q_GRAV, 9.806 in WW3), while the deep water
- * branches of the other locus functions (X_FLOCUS, X_LOCUS1, X_LOCUS2) use
- * sqrt(g) of module m_constants (g = 9.81). To be reviewed before use in WW4.
  * @param wavenumber Wavenumber k along the symmetry axis of the locus.
  * @param locus Parameters of the locus.
  * @return The cosine.
@@ -416,7 +402,7 @@ float compute_x_disper(const float wavenumber, const float depth,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_COSK by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_x_cosk(const float wavenumber,
                      const LocusParameters &locus) noexcept {
@@ -424,7 +410,6 @@ float compute_x_cosk(const float wavenumber,
   const float pmag = locus.difference_magnitude;
   float value = 0.0F;
   if (locus.dispersion == 1) {
-    // Q_GRAV (9.806 in WW3), not SQRTG, possible bug (see @details)
     const float qq = locus.frequency_difference / std::sqrt(locus.gravity);
     const float base = qq + std::sqrt(k);
     const float base_sq = base * base;
@@ -448,12 +433,8 @@ float compute_x_cosk(const float wavenumber,
  * @details z = q + sigma(k2) - sigma(k2 + p). The radian frequencies are
  * stored in double precision and the sum is computed in double precision,
  * as in the Fortran code. Deep water uses sigma = sqrt(g) (|k|^2)^(1/4) via
- * powf(|k|^2, 0.25), as gfortran does.
- *
- * Possible bug in the WW3 code, reproduced here: the deep water branch uses
- * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
- * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
- * WW3). To be reviewed before use in WW4.
+ * powf(|k|^2, 0.25), as gfortran does. sqrt(g) is that of the gravity of
+ * the Xnl library (Q_GRAV).
  * @param kx x-component of the wavenumber k2.
  * @param ky y-component of the wavenumber k2.
  * @param locus Parameters of the locus.
@@ -463,7 +444,7 @@ float compute_x_cosk(const float wavenumber,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_FLOCUS by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_x_flocus(const float kx, const float ky,
                        const LocusParameters &locus) noexcept {
@@ -474,7 +455,6 @@ float compute_x_flocus(const float kx, const float ky,
   double w2 = 0.0;
   double w4 = 0.0;
   if (locus.dispersion == 1) {
-    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = static_cast<double>(locus.sqrt_gravity *
                              std::pow((kx * kx) + (ky * ky), 0.25F));
     w4 = static_cast<double>(locus.sqrt_gravity *
@@ -496,12 +476,8 @@ float compute_x_flocus(const float kx, const float ky,
 // --- compute_x_locus1 -------------------------------------------------------
 /**
  * @brief Locus function along the symmetry axis (X_LOCUS1).
- * @details z = q + sigma(k2) - sigma(|k2 - |p||).
- *
- * Possible bug in the WW3 code, reproduced here: the deep water branch uses
- * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
- * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
- * WW3). To be reviewed before use in WW4.
+ * @details z = q + sigma(k2) - sigma(|k2 - |p||), with the gravity of the
+ * Xnl library (Q_GRAV).
  * @param wavenumber Magnitude of the wavenumber k2 on the symmetry axis.
  * @param locus Parameters of the locus.
  * @return The locus function, or -1 for an invalid dispersion type.
@@ -510,7 +486,7 @@ float compute_x_flocus(const float kx, const float ky,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_LOCUS1 by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_x_locus1(const float wavenumber,
                        const LocusParameters &locus) noexcept {
@@ -519,7 +495,6 @@ float compute_x_locus1(const float wavenumber,
   float w2 = 0.0F;
   float w4 = 0.0F;
   if (locus.dispersion == 1) {
-    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = locus.sqrt_gravity * std::sqrt(k2);
     w4 = locus.sqrt_gravity * std::sqrt(k4);
   } else if (locus.dispersion == 2) {
@@ -535,12 +510,8 @@ float compute_x_locus1(const float wavenumber,
 /**
  * @brief Locus function perpendicular to the symmetry axis (X_LOCUS2).
  * @details k2 = k_mid + lambda (-p_y, p_x), k4 = k2 + p, and
- * z = q + sigma(k2) - sigma(k4).
- *
- * Possible bug in the WW3 code, reproduced here: the deep water branch uses
- * sqrt(g) of module m_constants (SQRTG, g = 9.81), while the finite depth
- * branch (X_DISPER) uses the gravity of the Xnl library (Q_GRAV, 9.806 in
- * WW3). To be reviewed before use in WW4.
+ * z = q + sigma(k2) - sigma(k4), with the gravity of the Xnl library
+ * (Q_GRAV).
  * @param lambda Distance from the midpoint, in units of |p|.
  * @param locus Parameters of the locus.
  * @return The locus function, or -1 for an invalid dispersion type.
@@ -549,7 +520,7 @@ float compute_x_locus1(const float wavenumber,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_LOCUS2 by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_x_locus2(const float lambda,
                        const LocusParameters &locus) noexcept {
@@ -562,7 +533,6 @@ float compute_x_locus2(const float lambda,
   float w2 = 0.0F;
   float w4 = 0.0F;
   if (locus.dispersion == 1) {
-    // SQRTG of m_constants (g = 9.81), possible bug (see @details)
     w2 = locus.sqrt_gravity * std::sqrt(kk2m);
     w4 = locus.sqrt_gravity * std::sqrt(kk4m);
   } else if (locus.dispersion == 2) {
@@ -709,10 +679,8 @@ float compute_xc_webb(const float k1x, const float k1y, const float k2x,
  * @details Sum of three partial coefficients for cyclic permutations of the
  * three wavenumbers with signs (+, +, -), (+, -, +) and (-, +, +) (hh_term),
  * squared and scaled with the frequencies of the last permutation, as in the
- * Fortran code. XC_HH uses g = 9.81 internally, while the other functions use
- * the gravity of the Xnl library (9.806 in WW3), a possible bug in the WW3 code
- * that is reproduced here (to be reviewed before use in WW4). The fourth
- * wavenumber of the Fortran argument list is not used and is omitted.
+ * Fortran code. The fourth wavenumber of the Fortran argument list is not
+ * used and is omitted.
  * @param w1x x-component of the first wavenumber.
  * @param w1y y-component of the first wavenumber.
  * @param w2x x-component of the second wavenumber.
@@ -720,18 +688,19 @@ float compute_xc_webb(const float k1x, const float k1y, const float k2x,
  * @param w3x x-component of the third wavenumber.
  * @param w3y y-component of the third wavenumber.
  * @param depth Water depth h.
+ * @param gravity Acceleration of gravity of the Xnl library (Q_GRAV).
  * @return The coupling coefficient.
  * @author Main Author(s): Gerbrant Ph. van Vledder (Xnl library), Aldgisl
  * (AI Persona) and Hendrik L. Tolman (C++ translation)
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl XC_HH by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_xc_hh(const float w1x, const float w1y, const float w2x,
                     const float w2y, const float w3x, const float w3y,
-                    const float depth) noexcept {
-  const float gsq = kGravityHh * kGravityHh;
+                    const float depth, const float gravity) noexcept {
+  const float gsq = gravity * gravity;
   const HhTerm term1 = hh_term(
       HhInput{
           .k1x0 = w1x,
@@ -744,7 +713,7 @@ float compute_xc_hh(const float w1x, const float w1y, const float w2x,
           .s2 = 1.0F,
           .s3 = -1.0F,
       },
-      depth, true);
+      depth, gravity, true);
   const HhTerm term2 = hh_term(
       HhInput{
           .k1x0 = w2x,
@@ -757,7 +726,7 @@ float compute_xc_hh(const float w1x, const float w1y, const float w2x,
           .s2 = -1.0F,
           .s3 = 1.0F,
       },
-      depth, false);
+      depth, gravity, false);
   const HhTerm term3 = hh_term(
       HhInput{
           .k1x0 = w3x,
@@ -770,7 +739,7 @@ float compute_xc_hh(const float w1x, const float w1y, const float w2x,
           .s2 = 1.0F,
           .s3 = 1.0F,
       },
-      depth, false);
+      depth, gravity, false);
   const float stot =
       (term1.coefficient + term2.coefficient) + term3.coefficient;
   const float om1 = term3.omega1;
@@ -806,7 +775,7 @@ float compute_xc_hh(const float w1x, const float w1y, const float w2x,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl X_CPLE by G. Ph. van Vledder.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 float compute_x_cple(const float k1x, const float k1y, const float k2x,
                      const float k2y, const float k3x, const float k3y,
@@ -818,7 +787,7 @@ float compute_x_cple(const float k1x, const float k1y, const float k2x,
   if (coupling == 2) {
     // XC_HH is called with (k4, k3, k2), as in the Fortran code
     return compute_xc_hh(k4x, k4y, k3x, k3y, k2x, k2y, // NOLINT
-                         depth);
+                         depth, gravity);
   }
   return 0.0F;
 }

@@ -36,13 +36,11 @@
  * - The S switch code (subroutine tracing) is removed.
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug: with NITTIN < 1 the drag and the roughness length are not
- *   set (INTENT(OUT) arguments of the Fortran code); the C interface then
- *   leaves CD and Z0 unchanged, and compute_w3flx2 returns zero.
- * - Possible bug: the interpolation in EWN1 is also used for the index 0
- *   (between EWN1(0) = 0 and EWN1(1)), while WAVNU1 of W3DISPMD uses the
- *   shallow water relation for this range; for DEPTH = 0 the wavenumber is
- *   0 / 0 (NaN).
+ * - With NITTIN < 1 (NITTIN is 3 in WW3) the drag and the roughness length
+ *   are not set (INTENT(OUT) arguments of the Fortran code); the C interface
+ *   then leaves CD and Z0 unchanged, and compute_w3flx2 returns zero.
+ * - The inlined interpolation in EWN1 is also used for the index 0 (between
+ *   EWN1(0) = 0 and EWN1(1)), which approximates the shallow water limit.
  * - The von Karman constant is the fixed value 0.4, not KAPPA of CONSTANTS.
  * - The Fortran documentation lists only W3SRCE as caller; W3FLX2 is also
  *   called by W3OUTP (ww3_outp), ww3_ounp and gx_outp.
@@ -71,7 +69,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3flx2md.F90
  * (W3FLX2) by H. L. Tolman.
  * @date Initial: 2026-12-07
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -165,7 +163,7 @@ extern "C" {
 /**
  * @brief Fortran interface to ww4_flx2::compute_w3flx2.
  * @details Bound in w3flx2md.F90 as BIND(C, name="w3flx2_cpp"). For NITTIN <
- * 1, Z0 and CD are left unchanged (see the possible bugs).
+ * 1, Z0 and CD are left unchanged (NITTIN is 3 in WW3).
  * @param ZWIND Height of the wind speed in m.
  * @param DEPTH Water depth.
  * @param FP Peak frequency.

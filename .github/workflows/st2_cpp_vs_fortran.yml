@@ -9,6 +9,11 @@ name: st2_cpp_vs_fortran
 #                    version (default compiler flags: gfortran does not use the
 #                    vector math functions in w3src2md.F90, so no -fno-tree-vectorize
 #                    is needed, unlike NL3)
+# Bug fixes of w3src2md.F90 that are submitted to the WW3 develop branch are
+# applied to the reference with the patches in .github/reference-fixes/st2/
+# (in the order of their names), as the C++ code includes them. When a fix is
+# in develop and merged into this branch, FORTRAN_REF can be moved and the
+# patch removed.
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
 # For ww3_ts1, the source terms of the point output (W3EXPO in ww3_outp, which
 # calls W3SPR2, W3SIN2 and W3SDS2) are compared as well.
@@ -21,6 +26,7 @@ on:
       - 'model/src/ST2_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/st2_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/st2/**'
   push:
     paths:
       - 'model/src/w3src2md.F90'
@@ -28,6 +34,7 @@ on:
       - 'model/src/ST2_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/st2_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/st2/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -137,6 +144,12 @@ jobs:
           if grep -q "_CPP" model/src/w3src2md.F90; then
             echo "Reference w3src2md.F90 still calls C++ routines"; exit 1
           fi
+          # Bug fixes submitted to develop (see the header)
+          for p in ${GITHUB_WORKSPACE}/ww3/.github/reference-fixes/st2/*.patch; do
+            [ -e "$p" ] || continue
+            echo "Applying $(basename $p)"
+            git apply "$p"
+          done
           git diff --stat
 
       - name: run-cpp-and-fortran

@@ -52,11 +52,6 @@
  *   automatic arrays of the Fortran code would stop the program as well).
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - W3SIN2 and W3SPR2 make the input peak frequency nondimensional as
- *   FPI u_* / g with FPI in rad/s, and W3SDS2 as FPI TPIINV u_* / g with FPI
- *   in Hz, as intended (confirmed by H. L. Tolman, 2026-12-08). The manual
- *   gives f u_* / g with f in Hz for the input term, which is an error of the
- *   manual, not of the code.
  * - Possible bug: W3SDS2 has no lower limit for the frequency index IKHW of
  *   the mixing scale;
  if XFH FPI is below about SIG(1) / sqrt(XFR), IKHW is 0
@@ -398,8 +393,7 @@ St2MeanParameters compute_w3spr2(const std::span<const float> action_density,
   m.fmean = grid.tpiinv * m.emean / std::max(kMinMoment, m.fmean);
   const float wnratio = m.emean / std::max(kMinMoment, m.wnmean);
   m.wnmean = wnratio * wnratio;
-  // 4. Estimate peak frequency from FPI (FPI in rad/s, see the file
-  // description)
+  // 4. Estimate peak frequency from FPI (FPI in rad/s)
   const float fpistr =
       std::max(grid.fpimin, input_peak_frequency * ust / grid.grav);
   m.fp = peak_fit(fpistr) / ust * grid.grav;
@@ -498,7 +492,7 @@ void swell_filter(const std::span<const float> action_density, const float fpi,
                   const std::span<float> source_term,
                   const std::span<float> diagonal_term) noexcept {
   const auto nth = static_cast<std::size_t>(grid.nth);
-  // FPI in rad/s (see the file description)
+  // FPI in rad/s
   const float ustar = wind.speed * std::sqrt(wind.drag);
   const float fpistr = std::max(grid.fpimin, fpi * ustar / grid.grav);
   const float fp1str = peak_fit(fpistr);

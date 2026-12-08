@@ -7,9 +7,7 @@
  * @brief Implementation of the single-point Tolman and Chalikov (ST2) source
  * term routines for WAVEWATCH IV (WW4).
  * @details Translation of W3SPR2, W3SIN2, W3SDS2 and INPTAB with its embedded
- * function W3BETA of w3src2md.F90 (declarations in ST2_ww3.h). The possible
- * bugs that are kept are also marked with a "Possible bug" comment at the
- * corresponding lines below.
+ * function W3BETA of w3src2md.F90 (declarations in ST2_ww3.h).
  *
  * Method: Tolman and Chalikov (1996) input and dissipation source terms. The
  * wind input S_in = beta sigma N uses the wind-wave interaction parameter
@@ -52,11 +50,6 @@
  *   automatic arrays of the Fortran code would stop the program as well).
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug: W3SDS2 has no lower limit for the frequency index IKHW of
- *   the mixing scale;
- if XFH FPI is below about SIG(1) / sqrt(XFR), IKHW is 0
- *   or negative and the arrays are addressed out of bounds (in the Fortran
- *   code and in the C++ code). This cannot occur with the default settings.
  * - The tail of the integrals for FPI in W3SIN2 uses the energy tail factors
  *   FTE and FTTR, although the integrand is weighted with sigma^-2 and
  *   sigma^-3 (an approximation rather than an error).
@@ -607,8 +600,8 @@ float mixing_scale(const std::span<const float> action_density,
   const int nk = grid.nk;
   const auto nth = static_cast<std::size_t>(grid.nth);
   const float fhw = grid.xfh * fpi;
-  float xhw = grid.facti2 + (grid.facti1 * std::log(fhw));
-  // Possible bug (kept): no lower limit of IKHW (see the file description).
+  // Lower limit 0.5, so that IKHW >= 1
+  float xhw = std::max(0.5F, grid.facti2 + (grid.facti1 * std::log(fhw)));
   // INT truncates the shifted index (as the Fortran code, not a rounding)
   const float xhw_shifted = xhw + 0.5F;
   const int ikhw = std::min(nk, static_cast<int>(xhw_shifted));

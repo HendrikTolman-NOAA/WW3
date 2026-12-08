@@ -27,11 +27,10 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sln1md.F90 (W3SLN1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_LN1_WW3_H
-#define WW4_LN1_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -116,5 +115,3 @@ void w3sln1_cpp(const float *K, float fhigh, float ustar, float usdir, float *S,
                 float grav) noexcept;
 
 } // extern "C"
-
-#endif // WW4_LN1_WW3_H

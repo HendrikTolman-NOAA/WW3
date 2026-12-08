@@ -30,11 +30,10 @@
  * (W3SPR6, W3SIN6, W3SDS6) by S. Zieger and Q. Liu, and w3swldmd.F90 (W3SWL6)
  * by H. L. Tolman and S. Zieger.
  * @date Initial: 2026-12-07
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_ST6_WW3_H
-#define WW4_ST6_WW3_H
+#pragma once
 
 // System
 #include <span>
@@ -314,5 +313,3 @@ int w3sin6_cpp(const float *A, const float *CG, const float *WN2,
                float *S, float *D, St6WindOutput *OUT) noexcept;
 
 } // extern "C"
-
-#endif // WW4_ST6_WW3_H

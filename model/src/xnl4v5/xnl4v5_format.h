@@ -19,11 +19,10 @@
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_FORMAT_H
-#define XNL4V5_FORMAT_H
+#pragma once
 
 // System
 #include <initializer_list>
@@ -154,5 +153,3 @@ using ListItem = std::variant<std::string_view, int>;
 [[nodiscard]] std::string list_directed(std::initializer_list<ListItem> items);
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_FORMAT_H

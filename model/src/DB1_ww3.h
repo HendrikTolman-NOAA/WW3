@@ -29,11 +29,10 @@
  * w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik L. Tolman, with
  * contributions by A. Roland.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_DB1_WW3_H
-#define WW4_DB1_WW3_H
+#pragma once
 
 // System
 #include <optional>
@@ -110,5 +109,3 @@ int w3sdb1_cpp(const float *A, float depth, float emean, float fmean,
                float sdbc2, int fdonly) noexcept;
 
 } // extern "C"
-
-#endif // WW4_DB1_WW3_H

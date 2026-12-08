@@ -31,11 +31,10 @@
  * (W3SPR2, W3SIN2, W3SDS2, INPTAB, W3BETA) by Hendrik L. Tolman and D.
  * Chalikov.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_ST2_WW3_H
-#define WW4_ST2_WW3_H
+#pragma once
 
 // System
 #include <span>
@@ -368,5 +367,3 @@ int w3sds2_cpp(const float *A, const float *CG, const float *K, float FPI,
                float *D) noexcept;
 
 } // extern "C"
-
-#endif // WW4_ST2_WW3_H

@@ -43,11 +43,10 @@
  * Z_INTP1, Z_POLYAREA, Y_GAULEG), as included in WAVEWATCH III (WW3) for the
  * NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_GRID_H
-#define XNL4V5_GRID_H
+#pragma once
 
 // Local
 #include "xnl4v5_quad.h"
@@ -153,5 +152,3 @@ enum class GridError : std::uint8_t {
     std::span<const float> direction_deg, const QuadArrays &quad) noexcept;
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_GRID_H

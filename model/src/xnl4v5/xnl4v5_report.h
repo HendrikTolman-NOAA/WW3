@@ -31,11 +31,10 @@
  * @author Main Author(s): Aldgisl (AI Persona) and Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_REPORT_H
-#define XNL4V5_REPORT_H
+#pragma once
 
 // System
 #include <cstdint>
@@ -155,5 +154,3 @@ private:
 };
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_REPORT_H

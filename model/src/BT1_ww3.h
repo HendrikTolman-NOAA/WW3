@@ -27,11 +27,10 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt1md.F90 (W3SBT1) by Hendrik L. Tolman.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_BT1_WW3_H
-#define WW4_BT1_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -103,5 +102,3 @@ void w3sbt1_cpp(const float *A, const float *CG, const float *WN, float depth,
                 float sbtc1) noexcept;
 
 } // extern "C"
-
-#endif // WW4_BT1_WW3_H

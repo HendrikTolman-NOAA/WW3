@@ -25,11 +25,10 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3flx3md.F90
  * (W3FLX3) by H. L. Tolman.
  * @date Initial: 2026-12-07
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_FLX3_WW3_H
-#define WW4_FLX3_WW3_H
+#pragma once
 
 // Local
 #include "FLX2_ww3.h"
@@ -116,5 +115,3 @@ void w3flx3_cpp(float ZWIND, float DEPTH, float FP, float U, float UDIR,
                 const float *EWN1, float DSIE, int N1MAX) noexcept;
 
 } // extern "C"
-
-#endif // WW4_FLX3_WW3_H

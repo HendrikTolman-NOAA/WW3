@@ -287,7 +287,7 @@ CONTAINS
     USE W3SRC4MD, ONLY: INSIN4
 #endif
 #ifdef W3_NL1
-    USE W3SNL1MD, ONLY: INSNL1, INSNLGQM
+    USE W3SNL1MD, ONLY: INSNL1
 #endif
 #ifdef W3_NL2
     USE W3SNL2MD, ONLY: INSNL2
@@ -1775,7 +1775,9 @@ CONTAINS
       IF (IQTPE.GT.0) THEN
         CALL INSNL1 ( IGRD )
       ELSE
-        CALL INSNLGQM
+        ! The GQM option of NL1 (IQTYPE <= 0) is removed
+        IF ( IAPROC .EQ. NAPERR ) WRITE (NDSE,909) IQTPE
+        CALL EXTCDE ( 25 )
       END IF
     END IF
 #endif
@@ -2040,6 +2042,11 @@ CONTAINS
          '               EXPECTED :',A/                      &
          , 5(A,/) /)
     !               '     CHECK CONSISTENCY OF SWITCHES IN PROGRAMS'/)
+#ifdef W3_NL1
+909 FORMAT (/' *** WAVEWATCH III ERROR IN W3IOGR :'/         &
+         '     GQM FOR NL1 (IQTYPE =',I3,') IS NOT AVAILABLE'/ &
+         '     USE IQTYPE > 0 (DIA) IN THE SNL1 NAMELIST'/)
+#endif
     !
 #ifdef W3_T
 9000 FORMAT (' TEST W3IOGR : INXOUT = ',A,', WRITE = ',L1,   &

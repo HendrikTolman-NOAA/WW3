@@ -28,11 +28,10 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3snl1md.F90 (W3SNL1, INSNL1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_NL1_WW3_H
-#define WW4_NL1_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -732,5 +731,3 @@ void insnl1_cpp(int nk, int nth, float dth, float xfr, float lam, float tpiinv,
                 float *swg8) noexcept;
 
 } // extern "C"
-
-#endif // WW4_NL1_WW3_H

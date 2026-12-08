@@ -33,11 +33,10 @@
  * TABU_TAUHF2) by F. Ardhuin, H. L. Tolman, F. Leckler and L. Romero, and
  * w3dispmd.F90 (WAVNU2) by H. L. Tolman.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_ST4_WW3_H
-#define WW4_ST4_WW3_H
+#pragma once
 
 // System
 #include <array>
@@ -671,5 +670,3 @@ int w3sin4_cpp(const float *A, const float *CG, const float *K, float U,
                float *S, float *D, int *LLWS) noexcept;
 
 } // extern "C"
-
-#endif // WW4_ST4_WW3_H

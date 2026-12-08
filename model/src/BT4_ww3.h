@@ -29,11 +29,10 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sbt4md.F90 (W3SBT4, INSBT4 and TABU_ERF) by F. Ardhuin and J. Lepesqueur.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_BT4_WW3_H
-#define WW4_BT4_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -187,5 +186,3 @@ void w3sbt4_cpp(const float *A, const float *CG, const float *WN, float depth,
                 float delxerf, float grav, float sed_sg) noexcept;
 
 } // extern "C"
-
-#endif // WW4_BT4_WW3_H

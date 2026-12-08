@@ -27,11 +27,10 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3src1md.F90 (W3SPR1, W3SIN1, W3SDS1) by Hendrik L. Tolman.
  * @date Initial: 2026-11-18
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_ST1_WW3_H
-#define WW4_ST1_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -241,5 +240,3 @@ void w3spr1_cpp(const float *A, const float *cg, const float *wn,
                 float *wnmean, float *amax) noexcept;
 
 } // extern "C"
-
-#endif // WW4_ST1_WW3_H

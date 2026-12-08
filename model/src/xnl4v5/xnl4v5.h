@@ -45,11 +45,10 @@
  * Q_SETVERSION, Q_STACK, Q_SUMMARY, Q_XNL4V4) of the Xnl library by G. Ph.
  * van Vledder, as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_H
-#define XNL4V5_H
+#pragma once
 
 // Local
 #include "xnl4v5_config.h"
@@ -348,5 +347,3 @@ private:
 };
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_H

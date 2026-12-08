@@ -39,11 +39,10 @@
  * Vledder: mod_xnl4v5.f90 (Q_SETCONFIG, Q_CHKCONFIG and part of XNL_INIT),
  * as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_CONFIG_H
-#define XNL4V5_CONFIG_H
+#pragma once
 
 // System
 #include <array>
@@ -187,5 +186,3 @@ struct ConfigMessage {
 [[nodiscard]] int compute_klocus(const XnlConfig &config) noexcept;
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_CONFIG_H

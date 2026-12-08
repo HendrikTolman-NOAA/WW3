@@ -29,11 +29,10 @@
  * w3str1md.F90 (W3STR1) by A. J. van der Westhuysen, with contributions by A.
  * Roland, based on the SWAN code by M. Zijlema.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_TR1_WW3_H
-#define WW4_TR1_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -116,5 +115,3 @@ void w3str1_cpp(const float *A, const float *CG, const float *WN, float depth,
                 const float *dden, float fte, float ftf, float grav) noexcept;
 
 } // extern "C"
-
-#endif // WW4_TR1_WW3_H

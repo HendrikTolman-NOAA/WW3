@@ -28,11 +28,10 @@
  * WAVEWATCH III (WW3) w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik
  * L. Tolman, with contributions by A. Roland.
  * @date Initial: 2026-11-20
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_DB2_WW3_H
-#define WW4_DB2_WW3_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -114,5 +113,3 @@ int w3sdb2_cpp(const float *A, const float *CG, float depth, float emean,
                const float *dden, float sdbc1) noexcept;
 
 } // extern "C"
-
-#endif // WW4_DB2_WW3_H

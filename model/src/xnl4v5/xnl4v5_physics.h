@@ -44,11 +44,10 @@
  * Z_CMPCG, Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source
  * term.
  * @date Initial: 2026-11-26
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_PHYSICS_H
-#define XNL4V5_PHYSICS_H
+#pragma once
 
 // System
 #include <span>
@@ -292,5 +291,3 @@ void compute_z_steps(std::span<const float> x, std::span<float> dx) noexcept;
                                    float gravity) noexcept;
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_PHYSICS_H

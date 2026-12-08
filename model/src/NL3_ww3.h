@@ -30,11 +30,10 @@
  * (W3SNL3, EXPAND, EXPND2, INSNL3, MINLAM, MAXLAM) and w3dispmd.F90 (WAVNU2)
  * by Hendrik L. Tolman.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_NL3_WW3_H
-#define WW4_NL3_WW3_H
+#pragma once
 
 // System
 #include <array>
@@ -317,5 +316,3 @@ int insnl3_cpp(const Nl3Setup *SETUP, const float *SNLL, const float *SNLM,
                float *QST6, Nl3Error *ERR) noexcept;
 
 } // extern "C"
-
-#endif // WW4_NL3_WW3_H

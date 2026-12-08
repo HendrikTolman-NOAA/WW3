@@ -35,11 +35,10 @@
  * CUMULW), the tables in the model definition file (w3iogrmd.F90) and the
  * file ST4TABUHF2.bin of TABU_TAUHF2 (w3src4md.F90) by F. Ardhuin.
  * @date Initial: 2026-12-04
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_ST4_TABLES_WW3_H
-#define WW4_ST4_TABLES_WW3_H
+#pragma once
 
 // Local
 #include "ST4_ww3.h"
@@ -257,5 +256,3 @@ int st4_tables_init_cpp(const St4TabGrid *GRID, float SIGMAX, int STRESS,
                         int LREASON) noexcept;
 
 } // extern "C"
-
-#endif // WW4_ST4_TABLES_WW3_H

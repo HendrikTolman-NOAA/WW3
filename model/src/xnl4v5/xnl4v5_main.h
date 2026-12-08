@@ -42,11 +42,10 @@
  * Vledder: mod_xnl4v5.f90 (Q_DSCALE, Q_CHKCONS) and serv_xnl4v5.f90
  * (Z_STEPS), as included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_MAIN_H
-#define XNL4V5_MAIN_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -126,5 +125,3 @@ compute_q_chkcons(std::span<const float> transfer,
                   const ConservationGrid &grid) noexcept;
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_MAIN_H

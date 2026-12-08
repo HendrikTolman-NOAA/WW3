@@ -33,11 +33,10 @@
  * Q_ALLOCATE of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), as included
  * in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_QUAD_H
-#define XNL4V5_QUAD_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -144,5 +143,3 @@ private:
 };
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_QUAD_H

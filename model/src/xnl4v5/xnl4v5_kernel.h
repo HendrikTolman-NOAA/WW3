@@ -43,11 +43,10 @@
  * (Z_CMPCG, Z_WNUMB), as included in WAVEWATCH III (WW3) for the NL2 source
  * term (w3snl2md.F90 by Hendrik L. Tolman and G. Ph. van Vledder).
  * @date Initial: 2026-11-25
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef XNL4V5_KERNEL_H
-#define XNL4V5_KERNEL_H
+#pragma once
 
 // System
 #include <cstddef>
@@ -163,5 +162,3 @@ enum class KernelStatus : std::uint8_t {
     std::span<float> transfer, std::span<float> diagonal) noexcept;
 
 } // namespace xnl4v5
-
-#endif // XNL4V5_KERNEL_H

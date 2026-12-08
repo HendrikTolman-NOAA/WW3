@@ -31,11 +31,10 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snl2md.F90
  * (INSNL2, W3SNL2) by Hendrik L. Tolman and Gerbrant Ph. van Vledder.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
-#ifndef WW4_NL2_WW3_H
-#define WW4_NL2_WW3_H
+#pragma once
 
 // Library
 #include "xnl4v5.h"
@@ -216,5 +215,3 @@ int nl2_output_get_cpp(int index, char *line, int line_length) noexcept;
 void nl2_report_clear_cpp() noexcept;
 
 } // extern "C"
-
-#endif // WW4_NL2_WW3_H

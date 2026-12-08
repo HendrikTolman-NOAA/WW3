@@ -56,7 +56,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sln1md.F90 (W3SLN1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -82,6 +82,10 @@ constexpr float kMaxFilterFrequencyRatio = 2.0F;
 
 /// Lower limit on sigma / sigma_filt below which the filter G is set to zero.
 constexpr float kMinFrequencyRatio = 0.5F;
+
+/// Lower limit of u_* in the Pierson-Moskowitz frequency of the filter only,
+/// to avoid a division by zero for u_* = 0.
+constexpr float kMinFrictionVelocity = 1.0E-6F;
 
 // --- compute_w3sln1 ---------------------------------------------------------
 /**
@@ -121,7 +125,7 @@ constexpr float kMinFrequencyRatio = 0.5F;
  * @author Contributors: Jules (Agentic AI), Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WW3 W3SLN1 by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-11-19
+ * @date Last update: 2026-12-08
  */
 void compute_w3sln1(
     const std::span<const float> wavenumber, const float cutoff_frequency,
@@ -153,7 +157,8 @@ void compute_w3sln1(
   const float amplitude =
       linear_input_coefficient * (friction_velocity_sq * friction_velocity_sq);
   const float pm_frequency =
-      (pm_frequency_factor * gravity) / (kWindSpeedRatio * friction_velocity);
+      (pm_frequency_factor * gravity) /
+      (kWindSpeedRatio * std::max(kMinFrictionVelocity, friction_velocity));
   const float cutoff_frequency_limited =
       high_frequency_factor *
       std::min(radian_frequency[num_wavenumbers - 1], cutoff_frequency);

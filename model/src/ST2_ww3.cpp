@@ -52,14 +52,6 @@
  *   automatic arrays of the Fortran code would stop the program as well).
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug: in W3SIN2 the fractions RD1 and RD2 of the bilinear
- *   interpolation of beta are computed before the table indices are limited.
- *   For C_lambda < DDRAG (5e-4) the drag index 0 is set to 1 while RD2 stays
- *   C_lambda / DDRAG, so that beta is taken at C_lambda + DDRAG (one table
- *   increment too high). For C_lambda > DRAGMX (0.01) and for nondimensional
- *   frequencies beyond +-SIGAMX (40), the limited index with the unlimited
- *   fraction gives a sawtooth between the last two table entries instead of
- *   the value at the edge. C_lambda < 5e-4 occurs for long waves.
  * - Possible bug: W3SIN2 and W3SPR2 make the input peak frequency
  *   nondimensional as FPI u_* / g with FPI in rad/s, while the manual
  *   (f u_* / g with f in Hz) and W3SDS2 (FPI TPIINV u_* / g) use Hz. The fit
@@ -109,7 +101,7 @@
  * (W3SPR2, W3SIN2, W3SDS2, INPTAB, W3BETA) by Hendrik L. Tolman and D.
  * Chalikov.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -435,15 +427,21 @@ namespace {
  */
 float interpolate_beta(const BetaTable &table, const float oma,
                        const float clam) noexcept {
-  int ioma = static_cast<int>(oma / table.dsiga()) +
-             std::min(0, static_cast<int>(std::copysign(1.1F, oma)));
-  int icl = static_cast<int>(clam / table.ddrag());
-  // Possible bug (kept): the fractions are computed before the indices are
-  // limited (see the file description)
-  const float rd1 = (oma / table.dsiga()) - static_cast<float>(ioma);
-  const float rd2 = (clam / table.ddrag()) - static_cast<float>(icl);
+  // Table coordinates limited to the table (edge values outside)
+  const float xoma =
+      std::max(-static_cast<float>(BetaTable::kNrSiga),
+               std::min(static_cast<float>(BetaTable::kNrSiga + 1),
+                        oma / table.dsiga()));
+  const float xcl =
+      std::max(1.F, std::min(static_cast<float>(BetaTable::kNrDrag + 1),
+                             clam / table.ddrag()));
+  int ioma = static_cast<int>(xoma) +
+             std::min(0, static_cast<int>(std::copysign(1.1F, xoma)));
+  int icl = static_cast<int>(xcl);
   ioma = std::max(-BetaTable::kNrSiga, std::min(BetaTable::kNrSiga, ioma));
   icl = std::max(1, std::min(BetaTable::kNrDrag, icl));
+  const float rd1 = xoma - static_cast<float>(ioma);
+  const float rd2 = xcl - static_cast<float>(icl);
   return ((1.F - rd1) * (1.F - rd2) * table.at(ioma, icl)) +
          (rd1 * (1.F - rd2) * table.at(ioma + 1, icl)) +
          ((1.F - rd1) * rd2 * table.at(ioma, icl + 1)) +

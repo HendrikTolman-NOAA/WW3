@@ -52,15 +52,11 @@
  *   automatic arrays of the Fortran code would stop the program as well).
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug: W3SIN2 and W3SPR2 make the input peak frequency
- *   nondimensional as FPI u_* / g with FPI in rad/s, while the manual
- *   (f u_* / g with f in Hz) and W3SDS2 (FPI TPIINV u_* / g) use Hz. The fit
- *   for the peak frequency (3.6e-4 + 0.92 f - 6.3e-10 f^-3) and the limit
- *   FPIMIN are thus applied to a value 2 pi larger in W3SIN2 and W3SPR2. To
- *   be checked against Tolman and Chalikov (1996).
- * - Possible bug: W3SPR2 limits the nondimensional input peak frequency with
- *   the constant 0.008 instead of FPIMIN (0.009 by default, used by W3SIN2 and
- *   W3SDS2).
+ * - W3SIN2 and W3SPR2 make the input peak frequency nondimensional as
+ *   FPI u_* / g with FPI in rad/s, and W3SDS2 as FPI TPIINV u_* / g with FPI
+ *   in Hz, as intended (confirmed by H. L. Tolman, 2026-12-08). The manual
+ *   gives f u_* / g with f in Hz for the input term, which is an error of the
+ *   manual, not of the code.
  * - Possible bug: W3SDS2 has no lower limit for the frequency index IKHW of
  *   the mixing scale;
  if XFH FPI is below about SIG(1) / sqrt(XFR), IKHW is 0
@@ -135,9 +131,6 @@ constexpr float kFitA = 3.6E-4F;
 constexpr float kFitB = 0.92F;
 /// Factor of the inverse cube of the fit for the peak frequency.
 constexpr float kFitC = 6.3E-10F;
-/// Lower limit of the nondimensional FPI in W3SPR2 (see the file
-/// description).
-constexpr float kFpiStarMin = 0.008F;
 /// Lower limit of USTAR in W3SPR2.
 constexpr float kUstarMin = 0.0001F;
 /// Lower limit of the denominators of the mean parameters.
@@ -405,10 +398,10 @@ St2MeanParameters compute_w3spr2(const std::span<const float> action_density,
   m.fmean = grid.tpiinv * m.emean / std::max(kMinMoment, m.fmean);
   const float wnratio = m.emean / std::max(kMinMoment, m.wnmean);
   m.wnmean = wnratio * wnratio;
-  // 4. Estimate peak frequency from FPI. Possible bug (kept): the limit
-  // 0.008 instead of FPIMIN, and FPI in rad/s (see the file description)
+  // 4. Estimate peak frequency from FPI (FPI in rad/s, see the file
+  // description)
   const float fpistr =
-      std::max(kFpiStarMin, input_peak_frequency * ust / grid.grav);
+      std::max(grid.fpimin, input_peak_frequency * ust / grid.grav);
   m.fp = peak_fit(fpistr) / ust * grid.grav;
   m.fp = m.fp * grid.tpiinv;
   return m;
@@ -505,7 +498,7 @@ void swell_filter(const std::span<const float> action_density, const float fpi,
                   const std::span<float> source_term,
                   const std::span<float> diagonal_term) noexcept {
   const auto nth = static_cast<std::size_t>(grid.nth);
-  // Possible bug (kept): FPI in rad/s (see the file description)
+  // FPI in rad/s (see the file description)
   const float ustar = wind.speed * std::sqrt(wind.drag);
   const float fpistr = std::max(grid.fpimin, fpi * ustar / grid.grav);
   const float fp1str = peak_fit(fpistr);

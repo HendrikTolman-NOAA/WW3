@@ -43,8 +43,7 @@ namespace ww4_ln1 {
 /**
  * @brief Computes the LN1 linear wind input source term (W3SLN1).
  * @details Linear wind input of Cavaleri and Malanotte-Rizzoli (1981) with the
- * low-frequency filter of Tolman (1992), see LN1_ww3.cpp (including the bug
- * fix for u_* = 0).
+ * low-frequency filter of Tolman (1992), see LN1_ww3.cpp.
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).
  * @param[in] cutoff_frequency Cut-off frequency sigma_hf in the integration
  * (rad/s) (FHIGH).

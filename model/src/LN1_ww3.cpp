@@ -28,23 +28,6 @@
  * frequency and sigma_hf the cut-off frequency of the prognostic part of the
  * spectrum.
  *
- * Bug fix (2026-12-08, also in the WW3 develop branch): u_* is limited to
- * 1E-6 m/s (kMinFrictionVelocity) in the Pierson-Moskowitz part
- * alpha_PM g / (28 u_*) of the filter frequency only. The amplitude uses the
- * actual u_*, so that the source term remains zero for u_* = 0.
- * - In WW3 and in the earlier C++ code, u_* = 0 divided by zero (a floating
- *   point exception in debug builds, which trap division by zero for the
- *   whole program, including this C++ code).
- * - The earlier C++ code also differed from the Fortran code for u_* = 0
- *   with alpha_PM = 0 (FSPM, allowed by the namelist): 0 / 0 gave NaN, and
- *   std::max returned the NaN where the MAX of gfortran returns the other
- *   argument, so that the source term was NaN instead of zero.
- * - Results are otherwise unchanged: as alpha_hf <= 1, alpha_hf min(sigma_nk,
- *   sigma_hf) <= sigma_nk, and the filter frequency remains 2 sigma_nk for
- *   all u_* < 1E-6 m/s, provided that 1E-6 <= alpha_PM g / (56 sigma_nk)
- *   (about 2.8E-3 m/s for alpha_PM = 1 and sigma_nk at 10 Hz). For alpha_PM
- *   = 0 the Pierson-Moskowitz part is zero with or without the limit.
- *
  * Output spectrum: the source term is a wave action density source term
  * S_ln(k,theta) on the same (k,theta) spectral grid as the action density
  * spectrum N(k,theta) = F(k,theta) / sigma used internally by WW3, where
@@ -100,8 +83,8 @@ constexpr float kMaxFilterFrequencyRatio = 2.0F;
 /// Lower limit on sigma / sigma_filt below which the filter G is set to zero.
 constexpr float kMinFrequencyRatio = 0.5F;
 
-/// Lower limit of u_* in the Pierson-Moskowitz frequency of the filter only
-/// (USTMIN of W3SLN1 in the WW3 develop branch), see the file description.
+/// Lower limit of u_* in the Pierson-Moskowitz frequency of the filter only,
+/// to avoid a division by zero for u_* = 0.
 constexpr float kMinFrictionVelocity = 1.0E-6F;
 
 // --- compute_w3sln1 ---------------------------------------------------------
@@ -111,9 +94,7 @@ constexpr float kMinFrictionVelocity = 1.0E-6F;
  * for low frequencies as in Tolman (1992), see file description. The source
  * term is the product of a directional factor max[0, cos(theta - theta_w)]^4
  * and a frequency dependent factor C_ln u_*^4 k^-1 G. The order of operations
- * matches the Fortran original so results are reproducible. u_* is limited
- * to 1E-6 m/s in the Pierson-Moskowitz frequency of the filter only (bug fix
- * for u_* = 0, see the file description).
+ * matches the Fortran original so results are reproducible.
  * @param[in] wavenumber Wavenumber k of each frequency band (size nk).
  * @param[in] cutoff_frequency Cut-off frequency sigma_hf in the integration
  * (rad/s) (FHIGH).
@@ -175,7 +156,6 @@ void compute_w3sln1(
   const float friction_velocity_sq = friction_velocity * friction_velocity;
   const float amplitude =
       linear_input_coefficient * (friction_velocity_sq * friction_velocity_sq);
-  // Bug fix: no division by zero for u_* = 0 (see the file description)
   const float pm_frequency =
       (pm_frequency_factor * gravity) /
       (kWindSpeedRatio * std::max(kMinFrictionVelocity, friction_velocity));

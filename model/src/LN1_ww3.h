@@ -27,7 +27,7 @@
  * @author Code Heritage: Converted and adapted from WAVEWATCH III (WW3)
  * w3sln1md.F90 (W3SLN1) by Hendrik L. Tolman.
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-08
+ * @date Last update: 2026-12-03
  */
 
 #ifndef WW4_LN1_WW3_H
@@ -68,7 +68,7 @@ namespace ww4_ln1 {
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Jules (Agentic AI), Kiro (Agentic AI/SI)
  * @date Initial: 2026-08-14
- * @date Last update: 2026-12-08
+ * @date Last update: 2026-11-19
  */
 void compute_w3sln1(std::span<const float> wavenumber, float cutoff_frequency,
                     float friction_velocity, float wind_direction,

@@ -9,9 +9,9 @@
  * @details Declares the C++20 version of W3FLX5 of the WAVEWATCH III (WW3)
  * Fortran module w3flx5md.F90 for one spatial point, and its C-compatible
  * interface called from w3flx5md.F90. It is also called directly by the C++
- * version of W3SPR4 (ST4_ww3.cpp). The method, the changes from the Fortran
- * code and the possible bugs that are kept are described in FLX5_ww3.cpp.
- * This is a separate unit for now; it may become a service routine of WW4.
+ * version of W3SPR4 (ST4_ww3.cpp). The method and the changes from the
+ * Fortran code are described in FLX5_ww3.cpp. This is a separate unit for
+ * now; it may become a service routine of WW4.
  *
  * @copyright © 2026 National Weather Service, National Oceanic and Atmospheric
  * Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National

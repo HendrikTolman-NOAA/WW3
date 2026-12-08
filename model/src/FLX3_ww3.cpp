@@ -27,9 +27,9 @@
  * - The S switch code (subroutine tracing) is removed.
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - The possible bugs of FLX2 (FLX2_ww3.cpp). With NITTIN < 1, the Fortran
- *   code caps the drag CD that is not set (INTENT(OUT)); the C interface
- *   then caps the input value of CD, as the Fortran code does in practice.
+ * - With NITTIN < 1 (NITTIN is 3 in WW3), the Fortran code caps the drag CD
+ *   that is not set (INTENT(OUT)); the C interface then caps the input value
+ *   of CD, as the Fortran code does in practice.
  * - The von Karman constant is the fixed value 0.4, not KAPPA of CONSTANTS.
  *
  * Floating point: as FLX2 (FLX2_ww3.cpp); MIN(CD_MAX, Cd) is evaluated as
@@ -53,7 +53,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3flx3md.F90
  * (W3FLX3) by H. L. Tolman.
  * @date Initial: 2026-12-07
- * @date Last update: 2026-12-07
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -141,7 +141,7 @@ extern "C" {
 /**
  * @brief Fortran interface to ww4_flx3::compute_w3flx3.
  * @details Bound in w3flx3md.F90 as BIND(C, name="w3flx3_cpp"). For NITTIN <
- * 1, the input value of CD is capped (see the possible bugs).
+ * 1, the input value of CD is capped (NITTIN is 3 in WW3).
  * @param ZWIND Height of the wind speed in m.
  * @param DEPTH Water depth.
  * @param FP Peak frequency.
@@ -195,7 +195,7 @@ void w3flx3_cpp(const float ZWIND, const float DEPTH, const float FP,
           .last = N1MAX,
       });
   if (NITTIN < 1) {
-    r.drag = *CD; // not set by the iterations (see the possible bugs)
+    r.drag = *CD; // not set by the iterations (NITTIN is 3 in WW3)
   }
   r = ww4_flx3::apply_cap(r, ZWIND, U,
                           ww4_flx3::Flx3Cap{.type = CAP_ID, .maximum = CD_MAX});

@@ -87,7 +87,7 @@ struct XnlGridSettings {
   int iq_err;     ///< Number of errors before the computation (IQ_ERR).
   float q_depth;  ///< Water depth (Q_DEPTH).
   float q_grav;   ///< Acceleration of gravity of the Xnl library (Q_GRAV).
-  float sqrtg;    ///< sqrt(g) of module m_constants (SQRTG).
+  float sqrtg;    ///< sqrt(Q_GRAV) (SQRTG).
   float pi;       ///< pi of module m_constants (PI).
   float dera;     ///< Degrees to radians of module m_constants (DERA).
   float rade;     ///< Radians to degrees of module m_constants (RADE).

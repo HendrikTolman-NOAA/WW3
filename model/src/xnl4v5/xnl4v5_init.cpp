@@ -50,7 +50,11 @@
  *   effect in WW3, which always uses the full circle (IQ_GRID = 3). This
  *   also overwrites the key SECTOR of the configuration file.
  * - The wavenumber step above the grid (Q_SK(NKQ)) is the constant SK_MAX =
- *   50, which the Fortran code describes as "maximum wave number".
+ *   50, which the Fortran code describes as "maximum wave number". It only
+ *   sets the fraction of the wavenumber index of locus points beyond the
+ *   grid; the kernel uses the last wavenumber for both neighbours of these
+ *   points, so that the value has no effect on the result (apart from
+ *   rounding).
  * - For IQ_GRID other than 1 to 3 (rejected by XNL_INIT and Q_CHKCONFIG),
  *   the direction indices are undefined in the Fortran code. The C++ code
  *   sets them to zero.
@@ -84,7 +88,7 @@
  * Vledder: mod_xnl4v5.f90 (Q_INIT), as included in WAVEWATCH III (WW3) for
  * the NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -105,7 +109,7 @@ namespace {
 /// Threshold for a straight locus, |q| (EPS_Q).
 constexpr float kEpsQ = 0.001F;
 
-/// Wavenumber step above the grid (SK_MAX, "maximum wave number").
+/// Wavenumber step above the grid (SK_MAX), see the file description.
 constexpr float kSkMax = 50.0F;
 
 /// Offset of the largest wavenumber position (WK_MAX = NKQ + 0.9999).
@@ -172,8 +176,7 @@ void wavenumber_grid(const XnlInitSettings &settings, const InitArrays &arrays,
         compute_z_cmpcg(arrays.radian_frequency[ikq], depth, gravity);
   }
 
-  // Steps above each wavenumber, Q_SK(0:NKQ). Possible bug: the step above
-  // the grid is SK_MAX = 50, described as "maximum wave number"
+  // Steps above each wavenumber, Q_SK(0:NKQ), with SK_MAX above the grid
   arrays.step_above[0] = arrays.wavenumber[0];
   for (std::size_t ikq = 1; ikq < nkq; ++ikq) {
     arrays.step_above[ikq] =

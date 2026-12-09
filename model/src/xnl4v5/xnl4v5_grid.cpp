@@ -66,9 +66,8 @@
  * Kept as in the WW3 code (please review, see the code below for details):
  * - Q_LOC_W1W3 computes the angle of the symmetry axis with 180 (degrees)
  *   from directions in radians.
- * - Q_CMPLOCUS uses a straight locus for |q| < 0.001 (EPS_Q), while
- *   Q_MODIFY treats the locus as straight only for |q| < 1e-5.
- * - Q_MODIFY does not check the interpolation errors for |q| < 1e-5.
+ * - Q_MODIFY does not check the interpolation errors for a straight locus
+ *   (|q| < EPS_Q).
  * - With lumping, the entries of the Jacobian and coupling coefficient that
  *   are not set keep the values of earlier loci.
  * - With IQ_LOCUS = 0 (accepted by Q_CHKCONFIG), Q_POLAR2 does not compute
@@ -152,7 +151,7 @@
  * Z_INTP1, Z_POLYAREA, Y_GAULEG), as included in WAVEWATCH III (WW3) for the
  * NL2 source term.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -207,9 +206,6 @@ constexpr double kGaulegEps = 3.0e-14;
 /// Value of pi in Y_GAULEG.
 // NOLINTNEXTLINE(modernize-use-std-numbers): value of the Fortran code
 constexpr double kGaulegPi = 3.141592654;
-
-/// Threshold for a straight locus in Q_MODIFY (Q_EPS, and 1.e-5).
-constexpr float kModifyStraightLimit = 1.0e-5F;
 
 /// Rounding offset of the lumped bin index of a closed locus (Q_MODIFY).
 constexpr float kLumpRounding = 1.49999F;
@@ -1435,10 +1431,6 @@ void locus_coefficients(GridContext &context, const bool straight) noexcept {
  * steps, Jacobian and coupling coefficient along the locus. The angles
  * XANG and SANG and the start and end points, which are computed but not
  * used, are omitted.
- *
- * Kept as in the WW3 code (please review): the locus is computed as a
- * straight line for |q| < EPS_Q = 0.001, while Q_MODIFY treats it as a
- * straight line only for |q| < 1e-5.
  * @param[in,out] context Context with k1 and k3; the locus parameters and
  * the raw locus are set.
  * @return kSuccess, kStartKa, kStartKb or kPolar2.
@@ -1448,7 +1440,7 @@ void locus_coefficients(GridContext &context, const bool straight) noexcept {
  * @author Code Heritage: Translated from Xnl Q_CMPLOCUS by G. Ph. van
  * Vledder.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 GridError q_cmplocus(GridContext &context) noexcept {
   const XnlGridSettings &settings = context.settings;
@@ -1472,7 +1464,6 @@ GridError q_cmplocus(GridContext &context) noexcept {
   const float q = w1 - w3;
   locus.frequency_difference = q;
 
-  // Possible bug: EPS_Q = 0.001 here, while Q_MODIFY uses 1e-5
   const bool straight = std::abs(q) < settings.eps_q;
   if (straight) {
     q_loc_w1w3(context);
@@ -1566,7 +1557,7 @@ struct LocusSpacing {
 /**
  * @brief Length of the locus and new coordinates along the locus (part of
  * Q_MODIFY).
- * @details Closes the raw locus (for |q| > 1e-5), and computes the new
+ * @details Closes the raw locus (for |q| > EPS_Q), and computes the new
  * coordinates and steps along the locus (Gauss-Legendre or equidistant).
  * @param[in,out] context Context with the raw locus; the raw locus is
  * closed, and the steps of the modified locus are set.
@@ -1576,7 +1567,7 @@ struct LocusSpacing {
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl Q_MODIFY by G. Ph. van Vledder.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 void modify_spacing(GridContext &context, LocusSpacing &spacing) noexcept {
   const XnlGridSettings &settings = context.settings;
@@ -1585,7 +1576,7 @@ void modify_spacing(GridContext &context, LocusSpacing &spacing) noexcept {
   const int nold = spacing.nold;
   const int nnew = spacing.nnew;
 
-  if (std::abs(q) < kModifyStraightLimit) {
+  if (std::abs(q) < settings.eps_q) {
     spacing.slen = raw.distance(nold);
     for (int iold = 1; iold <= nold; ++iold) {
       spacing.sold(iold) = raw.distance(iold);
@@ -1611,7 +1602,7 @@ void modify_spacing(GridContext &context, LocusSpacing &spacing) noexcept {
              context.modified.step.first(nnew));
   } else {
     float dsnew = 0.0F;
-    if (std::abs(q) > kModifyStraightLimit) {
+    if (std::abs(q) > settings.eps_q) {
       dsnew = spacing.slen / static_cast<float>(nnew);
       for (int inew = 1; inew <= nnew; ++inew) {
         spacing.snew(inew) = (static_cast<float>(inew) - 1.0F) * dsnew;
@@ -1654,7 +1645,7 @@ int interpolate(GridContext &context, const LocusSpacing &spacing,
 // --- lump_locus -------------------------------------------------------------
 /**
  * @brief Lumping of the coefficients along the locus (part of Q_MODIFY).
- * @details For the straight locus (|q| < 1e-5), the NLOCUS1 points are
+ * @details For the straight locus (|q| < EPS_Q), the NLOCUS1 points are
  * lumped with the index floor((i - 1) diold / dinew) + 1, and for the closed
  * locus the NOLD - 1 points with the index floor((i - 1) diold / dinew +
  * 1.49999), cyclic.
@@ -1713,7 +1704,7 @@ void lump_locus(GridContext &context, const LocusSpacing &spacing,
  * @brief Redistribution of the points along the locus (Q_MODIFY with IQ_MOD
  * = 1).
  * @details Kept as in the WW3 code (please review): for the straight locus
- * (|q| < 1e-5), the interpolation errors are not checked (the original
+ * (|q| < EPS_Q), the interpolation errors are not checked (the original
  * Fortran code wrote them to the error file without an error; this message
  * is not reproduced).
  * @param[in,out] context Context with the raw locus; the modified locus and
@@ -1724,7 +1715,7 @@ void lump_locus(GridContext &context, const LocusSpacing &spacing,
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Translated from Xnl Q_MODIFY by G. Ph. van Vledder.
  * @date Initial: 2026-12-01
- * @date Last update: 2026-12-01
+ * @date Last update: 2026-12-08
  */
 GridError modify_locus(GridContext &context) noexcept {
   const XnlGridSettings &settings = context.settings;
@@ -1733,7 +1724,7 @@ GridError modify_locus(GridContext &context) noexcept {
   LocusPoints &modified = context.modified;
 
   int nold = context.raw_count;
-  if (std::abs(q) > kModifyStraightLimit) {
+  if (std::abs(q) > settings.eps_q) {
     nold = nold + 1;
   }
   int nnew = settings.nlocus0;
@@ -1746,7 +1737,7 @@ GridError modify_locus(GridContext &context) noexcept {
   LocusSpacing spacing(nold, nnew);
   modify_spacing(context, spacing);
 
-  const bool straight = std::abs(q) < kModifyStraightLimit;
+  const bool straight = std::abs(q) < settings.eps_q;
   int jerr = 0;
   jerr += interpolate(context, spacing, raw.k2x, modified.k2x,
                       InterpolationSlot::kX2);
@@ -1769,7 +1760,7 @@ GridError modify_locus(GridContext &context) noexcept {
                         InterpolationSlot::kCoupling);
   }
 
-  // Possible bug: no error check for the straight locus (|q| < 1e-5)
+  // Possible bug: no error check for the straight locus (|q| < EPS_Q)
   if (!straight && jerr > 0) {
     return GridError::kInterpolation;
   }

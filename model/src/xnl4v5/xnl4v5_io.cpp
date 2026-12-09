@@ -13,7 +13,7 @@
  * file id. All NetCDF calls are checked; any failure after a successful open
  * makes the file unreadable (check, read) or gives a write error.
  *
- * File contents (format version 1):
+ * File contents (format version 2):
  * - Global attributes: title, source, format_version, xnl_version, and all
  *   settings that determine the grid: nkq, naq, nlocus0, klocus, mkq, maq,
  *   iq_grid, iq_geom, iq_disp, iq_cple, iq_locus, iq_lump, iq_gauleg, iq_mod,
@@ -68,7 +68,7 @@
  * Q_MAKEGRID of mod_xnl4v5.f90 (Xnl library by G. Ph. van Vledder), as
  * included in WAVEWATCH III (WW3) for the NL2 source term.
  * @date Initial: 2026-12-02
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-08
  */
 
 // Local
@@ -114,7 +114,7 @@ GridFileResult fail(const GridFileStatus status, std::string reason) {
 
 // --- Constants --------------------------------------------------------------
 /// Version of the file format.
-constexpr int kFormatVersion = 1;
+constexpr int kFormatVersion = 2;
 
 /// Relative tolerance of the radian frequencies.
 constexpr float kSigmaTolerance = 1.0e-5F;

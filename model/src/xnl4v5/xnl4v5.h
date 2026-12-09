@@ -310,10 +310,10 @@ private:
   [[nodiscard]] GridSpectrum grid_spectrum() const noexcept;
 
   // --- constants of the former module m_constants ---
-  float pi_;    ///< pi = 4 atan(1) (PI).
-  float dera_;  ///< Degrees to radians (DERA).
-  float rade_;  ///< Radians to degrees (RADE).
-  float sqrtg_; ///< sqrt(9.81), g of m_constants (SQRTG).
+  float pi_;           ///< pi = 4 atan(1) (PI).
+  float dera_;         ///< Degrees to radians (DERA).
+  float rade_;         ///< Radians to degrees (RADE).
+  float sqrtg_ = 0.0F; ///< sqrt(Q_GRAV) (SQRTG), set by init.
 
   // --- settings and state of the former module m_xnldata ---
   XnlConfig config_{};   ///< Settings (XNL_CONFIG), incl. NKQ, NAQ, Q_DEPTH.

@@ -1,0 +1,75 @@
+# Assessment of the C++ conversion of the WAVEWATCH III source terms
+
+Status of the conversion of the WAVEWATCH III (WW3) source term options to
+C++ for WAVEWATCH IV (WW4) on the branch `FT-WW3-C++-conversion-for-WW4`, and
+of the review of the possible bugs found during the conversion. Options are
+those of `model/src/cmake/switches.json`. Bug fixes are submitted to the WW3
+`develop` branch (NOAA-EMC/WW3) as well as to this branch.
+
+Last update: 2026-12-09
+
+## Converted to C++
+
+| Group | Option | C++ unit | Bug review | WW3 develop PR | Conversion branch PR |
+|---|---|---|---|---|---|
+| Linear input | LN1 | `LN1_ww3` | Done: 1 fix (division by zero for USTAR = 0) | #1663 (open) | #49 (merged) |
+| Input and dissipation | ST1 | `ST1_ww3` | Done: clean | – | – |
+| | ST2 | `ST2_ww3` | Done: 3 fixes (beta table edges, FPIMIN in W3SPR2, lower limit of IKHW); FPI units are a manual issue | #1665, #1667, #1669 (open) | #51–#54 (merged) |
+| | ST4 | `ST4_ww3`, `ST4_tables_ww3` | Left to the ST4 developers (12 possible bugs documented in the C++ code) | – | – |
+| | ST6 | `ST6_ww3` | Left to the ST6 developers (4 possible bugs documented in the C++ code) | – | – |
+| Nonlinear interactions | NL1 | `NL1_ww3` | Done: clean (DIA). The GQM sub-option (IQTYPE <= 0) stays Fortran and is not linked to the C++ code | – | – |
+| | NL2 | `NL2_ww3`, `xnl4v5/` | Done: 2 fixes in the Xnl library (one value of g, one straight-locus threshold); SK_MAX is not a bug. Options not used by WW3 (by design), error handling and the host interface are left for WW4 | #1671 (open) | #57 (merged) |
+| | NL3 | `NL3_ww3` | To do: 4 possible bugs, and the NKD = 1300 issue with ST4 | – | – |
+| Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | – |
+| | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
+| Depth-induced breaking | DB1 | `DB1_ww3` | Reviewed: early return leaves S, D and LBREAK unset (decision pending) | – | Not needed (the C++ code writes nothing in that case) |
+| | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
+| Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
+| Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
+
+## Not converted
+
+| Group | Option | Description | Status |
+|---|---|---|---|
+| Stability correction | STAB2 | Stability correction for ST2 | **Next** |
+| | STAB3 | Stability correction for ST3 and ST4 | **Next** |
+| Stress diagnostics | FLD1, FLD2 | Stress from the spectrum (Reichl et al., Donelan) | **Next** |
+| Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
+| Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
+| Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
+| Linear input | SEED | Seeding of the high-frequency spectrum | Not to be converted |
+| Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
+| Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |
+| Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided |
+| Sea ice | IC1–IC5 | Sea-ice dissipation and attenuation | Not decided (which options to convert) |
+| | IS1, IS2 | Sea-ice scattering | Not decided |
+| Other | REF1 | Shoreline and iceberg reflection | Not decided |
+| | IG1 | Infragravity waves | Not decided |
+| | UOST | Unresolved obstacles | Not decided |
+
+## Open items
+
+- **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: the GNU checks fail
+  because `ubuntu-latest` is now Ubuntu 26.04, where the Spack of
+  spack-stack-1.9.3 does not start. A fix (GNU workflows on ubuntu-24.04) is
+  on the branch `BF-CI-pin-ubuntu-24.04`, under discussion with the WW3 code
+  manager.
+- **After the develop PRs are merged**: merge `develop` into this branch,
+  keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
+  NL2 workflows, and remove `.github/reference-fixes/st2/` and
+  `.github/reference-fixes/nl2/`.
+- **Decisions pending**: DB1, DB2 and TR1 (see above), and whether to fix the
+  discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
+  or with WW4.
+- **Reviews to do**: NL3 and BT4.
+
+---
+
+© 2026 National Weather Service, National Oceanic and Atmospheric
+Administration. WAVEWATCH IV (TM) and WW4 (TM) are trademarks of the National
+Weather Service.
+
+The National Weather Service (NWS) often uses Generative SI (GenSI, formerly
+identified as GenAI) for code development and refactoring. Whenever GenSI is
+used, NWS requires a full human review of code before it is added to its
+repositories.

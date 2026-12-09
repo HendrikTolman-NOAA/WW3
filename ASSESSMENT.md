@@ -26,13 +26,13 @@ Last update: 2026-12-09
 | | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
+| Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (open) |
 
 ## Not converted
 
 | Group | Option | Description | Status |
 |---|---|---|---|
-| Stability correction | STAB2 | Stability correction for ST2 | **Next** |
-| | STAB3 | Stability correction for ST3 and ST4 | **Next** |
+| Stability correction | STAB3 | Stability correction for ST3 and ST4 | **Next** |
 | Stress diagnostics | FLD1, FLD2 | Stress from the spectrum (Reichl et al., Donelan) | **Next** |
 | Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |

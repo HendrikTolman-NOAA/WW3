@@ -491,7 +491,7 @@ CONTAINS
     !/                  | WAVEWATCH III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         27-May-2014 |
+    !/                  | Last update :         09-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    03-Dec-1998 : Final FORTRAN 77                    ( version 1.18 )
@@ -504,6 +504,8 @@ CONTAINS
     !/    27-May-2014 : Adding OMPG parallelizations dir.   ( version 5.02 )
     !/    27-Aug-2015 : Rename DT0,DTT by DT0T,DT0N         ( version 5.10 )
     !/    26-Mar-2018 : Sea-point only wind for SMC grid.   ( version 6.07 )
+    !/    09-Dec-2026 : Stability correction (STAB2) in     ( version X.XX )
+    !/                  C++ (W3STAB2, STAB2_ww3.cpp).
     !/
     !  1. Purpose :
     !
@@ -580,9 +582,6 @@ CONTAINS
 #ifdef W3_RWND
     USE W3GDATMD, ONLY:   RWINDC
 #endif
-#ifdef W3_ST2
-    USE W3GDATMD, ONLY: ZWIND, OFSTAB, FFNG, FFPS, CCNG, CCPS, SHSTAB
-#endif
 #ifdef W3_SMC
     USE W3GDATMD, ONLY: NARC, NGLO, ANGARC, ARCTC, FSWND
 #endif
@@ -592,6 +591,7 @@ CONTAINS
     USE W3IDATMD, ONLY: TW0, WX0, WY0, DT0, TWN, WXN, WYN, DTN, FLCUR
 #ifdef W3_STAB2
     USE W3WDATMD, ONLY: ASF
+    USE W3STAB2MD, ONLY: W3STAB2
 #endif
     !/
     IMPLICIT NONE
@@ -614,9 +614,6 @@ CONTAINS
 #endif
 #ifdef W3_WNT2
     REAL                    :: RD2
-#endif
-#ifdef W3_STAB2
-    REAL                    :: STAB0, STAB, THARG1, THARG2, COR1, COR2
 #endif
 #if defined(W3_OMPG) || defined(W3_SMC)
     REAL                    :: UDARC
@@ -787,24 +784,8 @@ CONTAINS
     !     FFPS   =  150.
     !
 #ifdef W3_STAB2
-    STAB0  = ZWIND * GRAV / 273.
-#endif
-    !
-#ifdef W3_STAB2
     DO ISEA=1, NSEA
-      STAB   = STAB0 * AS(ISEA) / MAX(5.,U10(ISEA))**2
-      STAB   = MAX ( -1. , MIN ( 1. , STAB ) )
-#endif
-      !
-#ifdef W3_STAB2
-      THARG1 = MAX ( 0. , FFNG*(STAB-OFSTAB))
-      THARG2 = MAX ( 0. , FFPS*(STAB-OFSTAB))
-      COR1   = CCNG * TANH(THARG1)
-      COR2   = CCPS * TANH(THARG2)
-#endif
-      !
-#ifdef W3_STAB2
-      ASF(ISEA) = SQRT ( (1.+COR1+COR2)/SHSTAB )
+      ASF(ISEA) = W3STAB2 ( AS(ISEA), U10(ISEA) )
       U10(ISEA) = U10(ISEA) / ASF(ISEA)
     END DO
 #endif

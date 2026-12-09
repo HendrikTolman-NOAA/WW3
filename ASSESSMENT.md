@@ -15,7 +15,7 @@ Last update: 2026-12-09
 | Linear input | LN1 | `LN1_ww3` | Done: 1 fix (division by zero for USTAR = 0) | #1663 (open) | #49 (merged) |
 | Input and dissipation | ST1 | `ST1_ww3` | Done: clean | – | – |
 | | ST2 | `ST2_ww3` | Done: 3 fixes (beta table edges, FPIMIN in W3SPR2, lower limit of IKHW); FPI units are a manual issue | #1665, #1667, #1669 (open) | #51–#54 (merged) |
-| | ST4 | `ST4_ww3`, `ST4_tables_ww3` | Left to the ST4 developers (12 possible bugs documented in the C++ code) | – | – |
+| | ST4 with STAB3 | `ST4_ww3`, `ST4_tables_ww3` | Left to the ST4 developers (12 possible bugs documented in the C++ code). STAB3 (gustiness, Abdalla and Cavaleri 2002) is part of W3SIN4 and converted with it (setting `stab3`), with no separate unit; its possible bugs (tail stress and LLWS from the second realization of u*) are among the 12 | – | – |
 | | ST6 | `ST6_ww3` | Left to the ST6 developers (4 possible bugs documented in the C++ code) | – | – |
 | Nonlinear interactions | NL1 | `NL1_ww3` | Done: clean (DIA). The GQM sub-option (IQTYPE <= 0) stays Fortran and is not linked to the C++ code | – | – |
 | | NL2 | `NL2_ww3`, `xnl4v5/` | Done: 2 fixes in the Xnl library (one value of g, one straight-locus threshold); SK_MAX is not a bug. Options not used by WW3 (by design), error handling and the host interface are left for WW4 | #1671 (open) | #57 (merged) |
@@ -26,13 +26,12 @@ Last update: 2026-12-09
 | | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
-| Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (open) |
+| Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (merged) |
 
 ## Not converted
 
 | Group | Option | Description | Status |
 |---|---|---|---|
-| Stability correction | STAB3 | Stability correction for ST3 and ST4 | **Next** |
 | Stress diagnostics | FLD1, FLD2 | Stress from the spectrum (Reichl et al., Donelan) | **Next** |
 | Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |

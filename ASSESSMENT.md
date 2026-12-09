@@ -32,13 +32,13 @@ Last update: 2026-12-09
 | Group | Option | Description | Status |
 |---|---|---|---|
 | Stability correction | STAB2 | Stability correction for ST2 | **Next** |
+| | STAB3 | Stability correction for ST3 and ST4 | **Next** |
 | Stress diagnostics | FLD1, FLD2 | Stress from the spectrum (Reichl et al., Donelan) | **Next** |
 | Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
 | Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
 | Linear input | SEED | Seeding of the high-frequency spectrum | Not to be converted |
 | Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
-| Stability correction | STAB3 | Stability correction for ST3 and ST4 | Not decided |
 | Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |
 | Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided |
 | Sea ice | IC1–IC5 | Sea-ice dissipation and attenuation | Not decided (which options to convert) |
@@ -46,9 +46,6 @@ Last update: 2026-12-09
 | Other | REF1 | Shoreline and iceberg reflection | Not decided |
 | | IG1 | Infragravity waves | Not decided |
 | | UOST | Unresolved obstacles | Not decided |
-
-The options LN0, ST0, NL0, BT0, DB0, TR0, BS0, IC0, IS0, REF0 and FLX0
-switch the source term off and need no conversion.
 
 ## Open items
 

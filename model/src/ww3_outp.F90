@@ -1284,7 +1284,7 @@ CONTAINS
     !/                  |            F. Ardhuin             |
     !/                  |             A. Chawla             |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         06-Feb-2014 |
+    !/                  | Last update :         09-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    08-Jun-1999 : Final FORTRAN 77                    ( version 1.18 )
@@ -1316,6 +1316,8 @@ CONTAINS
     !/    26-Dec-2012 : Modified obsolete declarations.     ( version 4.11 )
     !/    06-Feb-2014 : Fix header format in part. files.   ( version 4.18 )
     !/    19-Jul-2021 : Momentum and air density support    ( version 7.14 )
+    !/    09-Dec-2026 : Stability correction (STAB2) in     ( version X.XX )
+    !/                  C++ (W3STAB2, STAB2_ww3.cpp).
     !/
     !  1. Purpose :
     !
@@ -1514,6 +1516,9 @@ CONTAINS
     USE W3ARRYMD, ONLY: PRT1DS, PRT2DS, PRT1DM
     USE W3DISPMD, ONLY: NAR1D, DFAC, N1MAX, ECG1, EWN1, DSIE
     USE W3BULLMD, ONLY: W3BULL
+#ifdef W3_STAB2
+    USE W3STAB2MD, ONLY: W3STAB2
+#endif
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
@@ -1573,8 +1578,7 @@ CONTAINS
     REAL                    :: D50, PSIC, BEDFORM(3), TAUBBL(2)
 #endif
 #ifdef W3_STAB2
-    REAL                    :: STAB0, STAB,  COR1, COR2, ASFAC,     &
-         THARG1, THARG2
+    REAL                    :: ASFAC
 #endif
     REAL, SAVE              :: HSMIN  = 0.05
     REAL                    :: WN(NK), CG(NK)
@@ -1759,14 +1763,7 @@ CONTAINS
 #endif
         !
 #ifdef W3_STAB2
-        STAB0  = ZWIND * GRAV / 273.
-        STAB   = STAB0 * ASO(J) / MAX(5.,WAO(J))**2
-        STAB   = MAX ( -1. , MIN ( 1. , STAB ) )
-        THARG1 = MAX ( 0. , FFNG*(STAB-OFSTAB))
-        THARG2 = MAX ( 0. , FFPS*(STAB-OFSTAB))
-        COR1   = CCNG * TANH(THARG1)
-        COR2   = CCPS * TANH(THARG2)
-        ASFAC  = SQRT ( (1.+COR1+COR2)/SHSTAB )
+        ASFAC  = W3STAB2 ( ASO(J), WAO(J) )
 #endif
         !
 #ifdef W3_T

@@ -1435,11 +1435,13 @@ CONTAINS
     !/                  |            F. Ardhuin             |
     !/                  |            M. Accensi             |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         14-Mar-2013 |
+    !/                  | Last update :         09-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    01-Apr-2011 : Creation                            ( version 3.14 )
     !/    14-Mar-2013 : Optimization and cleanup            ( version 4.10 )
+    !/    09-Dec-2026 : Stability correction (STAB2) in     ( version X.XX )
+    !/                  C++ (W3STAB2, STAB2_ww3.cpp).
     !/
     !  1. Purpose :
     !
@@ -1591,6 +1593,9 @@ CONTAINS
     USE W3CANOMD, ONLY: W3ADD2NDORDER
 #endif
 
+#ifdef W3_STAB2
+    USE W3STAB2MD, ONLY: W3STAB2
+#endif
     IMPLICIT NONE
 
     !/
@@ -1671,8 +1676,7 @@ CONTAINS
 #endif
     REAL                    :: ICE
 #ifdef W3_STAB2
-    REAL                    :: STAB0, STAB,  COR1, COR2, ASFAC,     &
-         THARG1, THARG2
+    REAL                    :: ASFAC
 #endif
     !
     DOUBLE PRECISION        :: OUTJULDAY
@@ -1919,14 +1923,7 @@ CONTAINS
           ICECON   = MAX (0., ICEO(J))
           !
 #ifdef W3_STAB2
-          STAB0  = ZWIND * GRAV / 273.
-          STAB   = STAB0 * ASO(J) / MAX(5.,WAO(J))**2
-          STAB   = MAX ( -1. , MIN ( 1. , STAB ) )
-          THARG1 = MAX ( 0. , FFNG*(STAB-OFSTAB))
-          THARG2 = MAX ( 0. , FFPS*(STAB-OFSTAB))
-          COR1   = CCNG * TANH(THARG1)
-          COR2   = CCPS * TANH(THARG2)
-          ASFAC  = SQRT ( (1.+COR1+COR2)/SHSTAB )
+          ASFAC  = W3STAB2 ( ASO(J), WAO(J) )
 #endif
           !
 #ifdef W3_T

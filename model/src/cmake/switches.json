@@ -270,6 +270,7 @@
             },
             {
                 "name": "STAB2",
+                "build_files": ["w3stab2md.F90"],
                 "requires": ["ST2"]
 
             },

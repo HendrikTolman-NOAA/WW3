@@ -19,17 +19,20 @@
 !>       No unauthorized use without permission.
 !>
 MODULE W3SNLSMD
+  USE, INTRINSIC :: ISO_C_BINDING, ONLY: C_INT, C_FLOAT
   !/
   !/                  +-----------------------------------+
   !/                  | WAVEWATCH-III           NOAA/NCEP |
   !/                  |           H. L. Tolman            |
   !/                  |                        FORTRAN 90 |
-  !/                  | Last update :         13-Jul-2012 |
+  !/                  | Last update :         10-Dec-2026 |
   !/                  +-----------------------------------+
   !/
   !/    04-Aug-2008 : Origination in research model.      ( version 3.13 )
   !/    27-Sep-2010 : Added to svn repository.            ( version 3.15 )
   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
+  !/    10-Dec-2026 : W3SNLS and INSNLS in C++ (NLS_ww3.cpp)
+  !/                                                      ( version 4.xx )
   !/
   !/    Copyright 2009-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -78,17 +81,25 @@ MODULE W3SNLSMD
   !      Name      Type  Module   Description
   !     ----------------------------------------------------------------
   !      WAVNU1    Subr. W3DISPMD Solve dispersion relation.
-  !      WAVNU2    Subr. W3DISPMD Solve dispersion relation.
+  !      w3snls_cpp, insnls_cpp
+  !                Func. NLS_ww3  C++ code of W3SNLS and INSNLS.
   !      STRACE    Subr. W3SERVMD Subroutine tracing.
   !      EXTCDE    Subr. W3SERVMD Program abort.
   !     ----------------------------------------------------------------
   !
   !  5. Remarks :
   !
+  !     W3SNLS and INSNLS are thin wrappers around the C++ code in
+  !     NLS_ww3.cpp (since 10-Dec-2026). The wavenumbers of the two extra
+  !     frequencies of W3SNLS are computed here with WAVNU1, the error
+  !     message of INSNLS is written here. The changes and the parts kept
+  !     for review are documented in NLS_ww3.cpp.
+  !
   !  6. Switches :
   !
   !     !/S    Enable subroutine tracing.
-  !     !/T    Enable test output.
+  !     (The test output of the T switches is removed with the
+  !     conversion to C++.)
   !
   !  7. Source code :
   !/
@@ -99,6 +110,28 @@ MODULE W3SNLSMD
   REAL, PRIVATE               :: SITMIN, XSIT
   !
   REAL, PARAMETER             :: ABMAX = 0.25
+  !
+  ! Data structures shared with NLS_ww3.h (layout must match)
+  !
+  TYPE, BIND(C) :: NLS_SETUP
+    INTEGER(C_INT) :: NKD
+    REAL(C_FLOAT)  :: A34, XFR, DTH, KDMIN, KDMAX, ABMAX, GRAV
+  END TYPE NLS_SETUP
+  !
+  TYPE, BIND(C) :: NLS_TABLE_INFO
+    REAL(C_FLOAT)  :: SITMIN, XSIT, A34, B3, B4
+  END TYPE NLS_TABLE_INFO
+  !
+  TYPE, BIND(C) :: NLS_GRID
+    INTEGER(C_INT) :: NFR, NTH, NKD
+    REAL(C_FLOAT)  :: XFR, FACHFA, DTH, CNLSC, CNLSFM, CNLSC1, CNLSC2,  &
+         CNLSC3, SITMIN, XSIT, GRAV, TPI, TPI9
+  END TYPE NLS_GRID
+  !
+  TYPE, BIND(C) :: NLS_IN
+    INTEGER(C_INT) :: WANT_SNL, WANT_AA
+    REAL(C_FLOAT)  :: DEPTH, UABS, DT
+  END TYPE NLS_IN
   !
   PUBLIC
   !/
@@ -113,7 +146,8 @@ CONTAINS
   !>  five-point stencil. Furthermore interactions are filtered by
   !>  frequency to allow for high-frequency impact only, and the
   !>  integration schem is embedded, and reduces to a filter technique
-  !>  for large time steps or strong interactions.
+  !>  for large time steps or strong interactions. The computation is
+  !>  done in C++ (NLS_ww3.cpp).
   !>
   !> @param[in]  A      Action spectrum A(ITH,IK) as a function of
   !>                    direction (rad)  and wavenumber.
@@ -126,7 +160,7 @@ CONTAINS
   !> @param[out] AA     Averaged spectrum.
   !>
   !> @author H. L. Tolman
-  !> @date   04-Aug-2008
+  !> @date   10-Dec-2026
   !>
   SUBROUTINE W3SNLS (  A, CG, WN, DEPTH, UABS, DT, SNL, AA )
     !/
@@ -134,10 +168,11 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         04-Aug-2008 |
+    !/                  | Last update :         10-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
+    !/    10-Dec-2026 : Computation in C++                  ( version 4.xx )
     !/
     !  1. Purpose :
     !
@@ -146,12 +181,9 @@ CONTAINS
     !
     !  2. Method :
     !
-    !     Compute interactions for a quadruplet that is not resolved by
-    !     the discrete spectral rsolution, and then reduces to a simple
-    !     five-point stencil. Furthermore interactions are filtered by
-    !     frequency to allow for high-frequency impact only, and the
-    !     integration schem is embedded, and reduces to a filter technique
-    !     for large time steps or strong interactions.
+    !     See NLS_ww3.cpp. This routine computes the wavenumbers and group
+    !     velocities of the two extra frequencies with WAVNU1, sets up the
+    !     data, calls the C++ code and copies the requested results.
     !
     !  3. Parameters :
     !
@@ -174,6 +206,9 @@ CONTAINS
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
     !      WAVNU1    Subr. W3DISPMD Solve dispersion relation.
+    !      w3snls_cpp
+    !                Func. NLS_ww3  C++ code of W3SNLS.
+    !      EXTCDE    Subr. W3SERVMD Program abort.
     !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
@@ -182,44 +217,44 @@ CONTAINS
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
     !      W3SRCE    Subr. W3SRCEMD Source term integration.
-    !      W3EXPO    Subr.   N/A    Point output post-processor.
-    !      GXEXPO    Subr.   N/A    GrADS point output post-processor.
     !     ----------------------------------------------------------------
     !
     !  6. Error messages :
     !
-    !       None.
-    !
-    !  7. Remarks :
-    !
-    !  8. Structure :
-    !
-    !     See source code.
+    !       Memory allocation failed in C++ (abort).
     !
     !  9. Switches :
     !
     !     !/S    Enable subroutine tracing.
-    !     !/T    Enable test output.
-    !     !/T1   Test output frequency filter.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS
+    USE CONSTANTS, ONLY: GRAV, TPI
     USE W3GDATMD, ONLY: NFR => NK, NTH, SIG, XFR, FACHFA, DTH,      &
-         NTHX, NFRX, NSPL, NSPH, SNSST, CNLSC,       &
-         CNLSFM, CNLSC1, CNLSC2, CNLSC3
-    USE W3ODATMD, ONLY: NDST, NDSE
+         SNSST, CNLSC, CNLSFM, CNLSC1, CNLSC2, CNLSC3
+    USE W3ODATMD, ONLY: NDSE
     !
     USE W3DISPMD, ONLY: WAVNU1
+    USE W3SERVMD, ONLY: EXTCDE
 #ifdef W3_S
     USE W3SERVMD, ONLY: STRACE
 #endif
-#ifdef W3_T2
-    USE W3ARRYMD, ONLY: PRT2DS
-#endif
     !/
     IMPLICIT NONE
+    !/
+    INTERFACE
+      FUNCTION W3SNLS_CPP ( A, CG, WN, XWN, XCG, SNSST, SIG, GRID,     &
+           INPUT, SNL, AA ) BIND(C, NAME='w3snls_cpp')
+        IMPORT :: C_INT, C_FLOAT, NLS_GRID, NLS_IN
+        REAL(C_FLOAT), INTENT(IN)      :: A(*), CG(*), WN(*), XWN(*),   &
+             XCG(*), SNSST(*), SIG(*)
+        TYPE(NLS_GRID), INTENT(IN)     :: GRID
+        TYPE(NLS_IN), INTENT(IN)       :: INPUT
+        REAL(C_FLOAT), INTENT(INOUT)   :: SNL(*), AA(*)
+        INTEGER(C_INT)                 :: W3SNLS_CPP
+      END FUNCTION W3SNLS_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Parameter list
@@ -231,23 +266,14 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IFR, IFRMIN, ITH, IFRMN2,            &
-         IKD, JKD(0:NFR+2), ISPX0, ISPX
+    REAL, PARAMETER         :: TPI9 = TPI**9
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
-    REAL                    :: SIGP, CP, CM, XL, XH, EL, EH, DENOM, &
-         SIT, XSITLN, MC, F3A,  F3B, F3C,     &
-         F4A, F4B, F4C, F00, F31, F32, F41,   &
-         F42, AUXB, AUX11, AUX21, AUX12,      &
-         AUX22, FC1, FC2, FC3, FC4
-    REAL                    :: XSI(NFR+2), XWN(NFR+2), XCG(NFR+2),  &
-         UP(NSPL:NSPH), UN(NSPL:NSPH),        &
-         E1(0:NFR+2), FILTFP(NFR+2),          &
-         FPROP(NFR+2), DS1(NSPL:NSPH),        &
-         DS2(NSPL:NSPH), DS3(NSPL:NSPH),      &
-         DA1(NSPL:NSPH), DA2(NSPL:NSPH),      &
-         DA3(NSPL:NSPH)
+    REAL                    :: XSI(2), XWN(2), XCG(2),              &
+         SNLW(NTH,NFR), AAW(NTH,NFR)
+    TYPE(NLS_GRID)          :: GRID
+    TYPE(NLS_IN)            :: INPUT
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -255,400 +281,57 @@ CONTAINS
     CALL STRACE (IENT, 'W3SNLS')
 #endif
     !
-#ifdef W3_T
-    WRITE (NDST,9000) DEPTH, UABS, DT
-#endif
+    ! 1.  Wavenumbers of the two extra frequencies ----------------------- *
     !
-    ! 1.  Initializations ------------------------------------------------ *
-    ! 1.a Expanded frequency range
+    XSI(1) = SIG(NFR) * XFR
+    CALL WAVNU1 ( XSI(1), DEPTH, XWN(1), XCG(1) )
+    XSI(2) = XSI(1) * XFR
+    CALL WAVNU1 ( XSI(2), DEPTH, XWN(2), XCG(2) )
     !
-    XSI(1:NFR) = SIG(1:NFR)
-    XWN(1:NFR) = WN
-    XCG(1:NFR) = CG
+    ! 2.  Settings ------------------------------------------------------- *
     !
-    XSI(NFR+1) = XSI(NFR) * XFR
-    CALL WAVNU1 ( XSI(NFR+1), DEPTH, XWN(NFR+1), XCG(NFR+1) )
-    XSI(NFR+2) = XSI(NFR+1) * XFR
-    CALL WAVNU1 ( XSI(NFR+2), DEPTH, XWN(NFR+2), XCG(NFR+2) )
+    GRID%NFR    = NFR
+    GRID%NTH    = NTH
+    GRID%NKD    = NKD
+    GRID%XFR    = XFR
+    GRID%FACHFA = FACHFA
+    GRID%DTH    = DTH
+    GRID%CNLSC  = CNLSC
+    GRID%CNLSFM = CNLSFM
+    GRID%CNLSC1 = CNLSC1
+    GRID%CNLSC2 = CNLSC2
+    GRID%CNLSC3 = CNLSC3
+    GRID%SITMIN = SITMIN
+    GRID%XSIT   = XSIT
+    GRID%GRAV   = GRAV
+    GRID%TPI    = TPI
+    GRID%TPI9   = TPI9
     !
-    ! 1.b Expanded psuedo spectrum
+    INPUT%WANT_SNL = 0
+    IF ( PRESENT(SNL) ) INPUT%WANT_SNL = 1
+    INPUT%WANT_AA  = 0
+    IF ( PRESENT(AA) ) INPUT%WANT_AA = 1
+    INPUT%DEPTH    = DEPTH
+    INPUT%UABS     = UABS
+    INPUT%DT       = DT
     !
-    CALL EXPAND ( UP, UN )
+    ! 3.  Computation in C++ --------------------------------------------- *
     !
-    ! 1.c Get relevant spectral peak frequency
-    !
-#ifdef W3_T1
-    E1     = -1.
-#endif
-    SIGP   = - TPI
-    XL     = 1./XFR - 1.
-    XH     =  XFR - 1.
-    !
-    ! 1.c.1 Wind too weak
-    !
-    IF ( UABS .LT. XSI(NFR)/XWN(NFR) ) THEN
-      SIGP   = GRAV / MAX ( 0.01 , UABS )
-    ELSE
-      !
-      ! 1.c.2 Compute 1D spectrum
-      !
-      E1(NFR+2) = SUM(A(:,NFR)) * FACHFA**2 * XSI(NFR+2)          &
-           / XCG(NFR+2) * TPI * DTH
-      E1(NFR+1) = SUM(A(:,NFR)) * FACHFA    * XSI(NFR+1)          &
-           / XCG(NFR+1) * TPI * DTH
-      !
-      DO IFR=NFR, 1, -1
-        E1(IFR) = SUM(A(:,IFR)) * XSI(IFR) / XCG(IFR) * TPI * DTH
-        !
-        ! 1.c.3 Reached PM frequency
-        !
-        IF ( UABS .LT. XSI(IFR)/XWN(IFR) ) THEN
-          CP     = XSI(IFR)/XWN(IFR)
-          CM     = XSI(IFR+1)/XWN(IFR+1)
-          SIGP   = XSI( IFR ) * (UABS-CM)/(CP-CM) +             &
-               XSI(IFR+1) * (CP-UABS)/(CP-CM)
-          EXIT
-          !
-        ELSE IF ( E1(IFR) .LT. E1(IFR+1) ) THEN
-          !
-          ! 1.c.4 Reached first peak
-          !
-          EL     = E1(IFR  ) - E1(IFR+1)
-          EH     = E1(IFR+2) - E1(IFR+1)
-          DENOM  = XL*EH - XH*EL
-          SIGP   = XSI(IFR+1) * (1.+0.5*(XL**2*EH-XH**2*EL)     &
-               / SIGN ( MAX(ABS(DENOM),1.E-15) , DENOM ) )
-          EXIT
-        ENDIF
-        !
-        ! ... End loop 1.c.2
-        !
-      END DO
-      !
-      ! 1.c.5 Nothing found
-      !
-      IF ( SIGP .LT. 0. ) THEN
-        !
-        ! 1.c.5.a No energy there
-        !
-        IF ( E1(1) .EQ. 0. ) THEN
-          SIGP   = 2. * SIG(NFR)
-          !
-          ! 1.c.5.b Peak at low boundary
-          !
-        ELSE
-          SIGP   = XSI(1)
-        END IF
-      END IF
-      !
+    IF ( W3SNLS_CPP ( A, CG, WN, XWN, XCG, SNSST, SIG(1:NFR), GRID,    &
+         INPUT, SNLW, AAW ) .NE. 0 ) THEN
+      WRITE (NDSE,1000)
+      CALL EXTCDE ( 1 )
     END IF
     !
-    ! 1.d Set up filter function etc.
+    IF ( PRESENT(SNL) ) SNL = SNLW
+    IF ( PRESENT(AA) ) AA = AAW
     !
-    XSITLN = LOG(XSIT)
-    IFRMIN =  1
-    JKD    =  1
-#ifdef W3_T1
-    FILTFP = -1.
-#endif
-    !
-    DO IFR=NFR+2, 1, -1
-      !
-      FILTFP(IFR) = EXP(-CNLSC1/(XSI(IFR)/(CNLSC2*SIGP))**CNLSC3)
-      FPROP (IFR) = FILTFP(IFR) * CNLSC * XWN(IFR)**8 *             &
-           XSI(IFR)**4 / TPI**9 / XCG(IFR)
-      SIT      = XSI(IFR) * SQRT(DEPTH/GRAV)
-      IKD      = 1 + NINT ( ( LOG(SIT) - LOG(SITMIN) ) / XSITLN )
-      JKD(IFR) = MAX ( 1 , MIN(IKD,NKD) )
-      !
-      IF ( FILTFP(IFR) .LT. 1.E-10 ) THEN
-        IFRMIN = IFR
-        EXIT
-      END IF
-      !
-    END DO
-    !
-    IFRMN2 = MAX ( 1 , IFRMIN - 1 )
-    SIT    = XSI(IFRMN2) * SQRT(DEPTH/GRAV)
-    IKD    = 1 + NINT ( ( LOG(SIT) - LOG(SITMIN) ) / XSITLN )
-    JKD(IFRMN2) = MAX ( 1 , MIN(IKD,NKD) )
-    !
-#ifdef W3_T
-    WRITE (NDST,9010) IFRMIN, SIGP * TPIINV
-#endif
-#ifdef W3_T1
-    WRITE (NDST,9011)
-    DO IFR=1, NFR
-      WRITE (NDST,9012) IFR, XSI(IFR)/TPI, XSI(IFR)/XWN(IFR),   &
-           E1(IFR), FILTFP(IFR)
-    END DO
-#endif
-    !
-    ! 1.e Initialize arrays
-    !
-    !
-    ! 2.  Compute base interactions -------------------------------------- *
-    ! 2.a Loop over frequencies
-    !
-    DO IFR=IFRMIN, NFR+1
-      !
-      ISPX0  = (IFR-1)*NTHX
-      IKD    = JKD(IFR)
-      !
-      MC     = SNSST( 1,IKD)
-      F3A    = SNSST( 2,IKD)
-      F3B    = SNSST( 3,IKD)
-      F3C    = SNSST( 4,IKD)
-      F4A    = SNSST( 5,IKD)
-      F4B    = SNSST( 6,IKD)
-      F4C    = F3C
-      !
-      ! 2.b Loop over directions
-      !
-      DO ITH=1, NTH
-        !
-        ISPX   = ISPX0 + ITH
-        !
-        F00    = UP(ISPX)
-        F31    = UP(ISPX)*F3A + UP(ISPX+1)*F3B + UP(ISPX+NTHX)*F3C
-        F41    = UP(ISPX)*F4A + UP(ISPX-1)*F4B + UP(ISPX-NTHX)*F4C
-        F32    = UP(ISPX)*F3A + UP(ISPX-1)*F3B + UP(ISPX+NTHX)*F3C
-        F42    = UP(ISPX)*F4A + UP(ISPX+1)*F4B + UP(ISPX-NTHX)*F4C
-        !
-        DS1(ISPX) = FPROP(IFR) * (F00**2*(F31+F41)-2.*F00*F31*F41)
-        DS2(ISPX) = FPROP(IFR) * (F00**2*(F32+F42)-2.*F00*F32*F42)
-        !
-        AUX11  = DT * DS1(ISPX)
-        AUX21  = DT * DS2(ISPX)
-        AUXB   = CNLSFM * FILTFP(IFR) * MAX(1.E-10,UN(ISPX)) /   &
-             MAX ( 1.E-10 , ABS(AUX11)+ABS(AUX21) ) / MC
-        AUX12  = AUXB * ABS(AUX11)
-        AUX22  = AUXB * ABS(AUX21)
-        !
-        ! Expensive but more smooth limiter
-        !
-        !         DA1(ISPX) = AUX12 * TANH(AUX11/MAX(1.E-10,AUX12))
-        !         DA2(ISPX) = AUX22 * TANH(AUX21/MAX(1.E-10,AUX22))
-        !
-        ! Crude but cheaper limiter
-        !
-        DA1(ISPX) = MAX ( -AUX12 , MIN ( AUX11 , AUX12 ) )
-        DA2(ISPX) = MAX ( -AUX22 , MIN ( AUX21 , AUX22 ) )
-        !
-      END DO
-      !
-      ! ... End loop 2.b
-      !
-    END DO
-    !
-    ! 2.c Complete expanded arrays
-    !
-    ! ... End loop 2.a
-    !
-    ! 3.  Compute source term if requested ------------------------------- *
-    ! 3.a Check for request
-    !
-    IF ( PRESENT(SNL) ) THEN
-#ifdef W3_T
-      WRITE (NDST,9030) 'YES/--'
-#endif
-      !
-      ! 3.b Initializations
-      !
-      SNL(:,1:IFRMN2-1) = 0.
-      !
-      DS1(NSPL:IFRMN2*NTHX-1) = 0.
-      DS2(NSPL:IFRMN2*NTHX-1) = 0.
-      DS3(NSPL:IFRMN2*NTHX-1) = 0.
-      !
-      ISPX  = IFRMN2*NTHX
-      DS1(ISPX+NTH+1:NSPH:NTHX) = DS1(ISPX+ 1 :NSPH:NTHX)
-      DS1(ISPX      :NSPH:NTHX) = DS1(ISPX+NTH:NSPH:NTHX)
-      DS2(ISPX+NTH+1:NSPH:NTHX) = DS2(ISPX+ 1 :NSPH:NTHX)
-      DS2(ISPX      :NSPH:NTHX) = DS2(ISPX+NTH:NSPH:NTHX)
-      DS3(IFRMN2*NTHX:NSPH)     = DS1(IFRMN2*NTHX:NSPH)  +        &
-           DS2(IFRMN2*NTHX:NSPH)
-      !
-      ! 3.c Loop over frequencies
-      !
-      DO IFR=IFRMN2, NFR
-        !
-        ISPX0  = (IFR-1)*NTHX
-        IKD    = JKD(IFR)
-        !
-        FC1    = - SNSST(1,IKD)
-        FC2    =   SNSST(4,IKD)
-        FC3    =   SNSST(3,IKD)
-        FC4    =   SNSST(6,IKD)
-        !
-        ! 3.d Loop over directions
-        !
-        DO ITH=1, NTH
-          ISPX         = ISPX0 + ITH
-          SNL(ITH,IFR) = FC1 *             DS3(   ISPX  )         &
-               +    FC2 * ( DS3(ISPX-NTHX) + DS3(ISPX+NTHX) )       &
-               +    FC3 * ( DS1(ISPX-  1 ) + DS2(ISPX+  1 ) )       &
-               +    FC4 * ( DS1(ISPX+  1 ) + DS2(ISPX-  1 ) )
-          !
-        END DO
-        !
-        ! ... End loop 3.d
-        !
-      END DO
-      !
-      ! ... End loop 3.c
-      !
-#ifdef W3_T
-    ELSE
-      WRITE (NDST,9030) '---/NO'
-#endif
-    END IF
-    !
-    ! 4.  Compute filtered spectrum if requested ------------------------- *
-    ! 4.a Check for request
-    !
-    IF ( PRESENT(AA) ) THEN
-#ifdef W3_T
-      WRITE (NDST,9040) 'YES/--'
-#endif
-      !
-      ! 4.b Initializations
-      !
-      AA(:,1:IFRMN2-1) = A(:,1:IFRMN2-1)
-      !
-      DA1(NSPL:IFRMN2*NTHX-1) = 0.
-      DA2(NSPL:IFRMN2*NTHX-1) = 0.
-      DA3(NSPL:IFRMN2*NTHX-1) = 0.
-      !
-      ISPX  = IFRMN2*NTHX
-      DA1(ISPX+NTH+1:NSPH:NTHX) = DA1(ISPX+ 1 :NSPH:NTHX)
-      DA1(ISPX      :NSPH:NTHX) = DA1(ISPX+NTH:NSPH:NTHX)
-      DA2(ISPX+NTH+1:NSPH:NTHX) = DA2(ISPX+ 1 :NSPH:NTHX)
-      DA2(ISPX      :NSPH:NTHX) = DA2(ISPX+NTH:NSPH:NTHX)
-      DA3(IFRMN2*NTHX:NSPH)     = DA1(IFRMN2*NTHX:NSPH)  +        &
-           DA2(IFRMN2*NTHX:NSPH)
-      !
-      ! 4.c Loop over frequencies
-      !
-      DO IFR=IFRMN2, NFR
-        !
-        ISPX0  = (IFR-1)*NTHX
-        IKD    = JKD(IFR)
-        !
-        FC1    = - SNSST(1,IKD)
-        FC2    =   SNSST(4,IKD)
-        FC3    =   SNSST(3,IKD)
-        FC4    =   SNSST(6,IKD)
-        !
-        ! 4.d Loop over directions
-        !
-        DO ITH=1, NTH
-          ISPX         = ISPX0 + ITH
-          AA(ITH,IFR) = MAX ( 0. , A(ITH,IFR) +                   &
-               FC1 *   DA3(ISPX)                                  &
-               + FC2 * ( DA3(ISPX-NTHX) + DA3(ISPX+NTHX) )          &
-               + FC3 * ( DA1(ISPX-  1 ) + DA2(ISPX+  1 ) )          &
-               + FC4 * ( DA1(ISPX+  1 ) + DA2(ISPX-  1 ) ) )
-        END DO
-        !
-        ! ... End loop 4.d
-        !
-      END DO
-      !
-      ! ... End loop 4.c
-      !
-#ifdef W3_T
-    ELSE
-      WRITE (NDST,9040) '---/NO'
-#endif
-    END IF
-    !
-#ifdef W3_T
-    stop
-#endif
     RETURN
     !
     ! Formats
     !
-#ifdef W3_T
-9000 FORMAT (/' TEST W3SNLS: DEPTH, UABS, DT :',F9.2,F7.2,F7.2)
-9010 FORMAT ( '              IFRMIN, FP  :',I4,F8.4)
-9030 FORMAT ( ' TEST W3SNLS: SOURCE TERM REQUESTED : ',A)
-9040 FORMAT ( ' TEST W3SNLS: AVERAGING REQUESTED   : ',A)
-#endif
-#ifdef W3_T1
-9011 FORMAT ( ' TEST W3SNLS: IFR, FR, C, E1, FILT :')
-9012 FORMAT (13X,I4,F10.4,2F10.2,F10.4)
-#endif
-    !/
-    !/ Embedded subroutines
-    !/
-  CONTAINS
-    !/ ------------------------------------------------------------------- /
-    !>
-    !> @brief Expand spectrum to simplify indirect addressing.
-    !>
-    !> @param[out] PSPC  Expanded spectrum.
-    !> @param[out] SPEC  Expanded spectrum.
-    !>
-    !> @author H. L. Tolman
-    !> @date   23-Jul-2008
-    !>
-    SUBROUTINE EXPAND ( PSPC, SPEC )
-      !/
-      !/                  +-----------------------------------+
-      !/                  | WAVEWATCH-III           NOAA/NCEP |
-      !/                  |           H. L. Tolman            |
-      !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         23-Jul-2008 |
-      !/                  +-----------------------------------+
-      !/
-      !  1. Purpose :
-      !
-      !     Expand spectrum to simplify indirect addressing.
-      !
-      !  3. Parameters :
-      !
-      !     Parameter list
-      !     ----------------------------------------------------------------
-      !       PSPC    R.A.  O   Expanded spectrum.
-      !       SPEC    R.A.  O   Expanded spectrum.
-      !     ----------------------------------------------------------------
-      !
-      ! 10. Source code :
-      !
-      !/ ------------------------------------------------------------------- /
-      IMPLICIT NONE
-      !/
-      !/ Parameter list
-      !/
-      REAL, INTENT(OUT)       :: PSPC(0:NTH+1,0:NFR+2),               &
-           SPEC(0:NTH+1,0:NFR+2)
-      !/
-      !/ Local parameters
-      !/
-      INTEGER                 :: IFR, ITH
-      !/
-      !/ ------------------------------------------------------------------- /
-      !
-      SPEC(:,0) = 0.
-      !
-      SPEC(1:NTH,1:NFR) = A
-      SPEC(1:NTH,NFR+1) = SPEC(1:NTH,NFR) * FACHFA
-      SPEC(1:NTH,NFR+2) = SPEC(1:NTH,NFR+1) * FACHFA
-      !
-      SPEC(NTH+1,1:NFR+2) = SPEC( 1 ,1:NFR+2)
-      SPEC(  0  ,1:NFR+2) = SPEC(NTH,1:NFR+2)
-      !
-      DO IFR=1, NFR+2
-        PSPC(:,IFR) = SPEC(:,IFR) / XWN(IFR)
-      END DO
-      !
-      RETURN
-      !/
-      !/ End of EXPAND ----------------------------------------------------- /
-      !/
-    END SUBROUTINE EXPAND
+1000 FORMAT (/' *** WAVEWATCH-III ERROR IN W3SNLS :'/                &
+         '     MEMORY ALLOCATION FAILED IN C++ (NLS_ww3.cpp)'/)
     !/
     !/ End of W3SNLS ----------------------------------------------------- /
     !/
@@ -658,10 +341,11 @@ CONTAINS
   !> @brief Initializations for the Snl / filter source term for high
   !>  frequencies.
   !>
-  !> @details Precompute weight functions and store in array.
+  !> @details Precompute weight functions and store in array. The
+  !>  computation is done in C++ (NLS_ww3.cpp).
   !>
   !> @author H. L. Tolman
-  !> @date   04-Aug-2008
+  !> @date   10-Dec-2026
   !>
   SUBROUTINE INSNLS
     !/
@@ -669,11 +353,12 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         04-Aug-2008 |
+    !/                  | Last update :         10-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+    !/    10-Dec-2026 : Computation in C++                  ( version 4.xx )
     !/
     !  1. Purpose :
     !
@@ -682,7 +367,8 @@ CONTAINS
     !
     !  2. Method :
     !
-    !     Precompute weight functions and store in array.
+    !     Precompute weight functions and store in array (C++ code in
+    !     NLS_ww3.cpp, with the dispersion relation WAVNU2).
     !
     !  3. Parameters :
     !
@@ -692,9 +378,10 @@ CONTAINS
     !
     !      Name      Type  Module   Description
     !     ----------------------------------------------------------------
-    !      WAVNU2    Subr. W3DISPMD Solve dispersion relation.
-    !      STRACE    Subr. W3SERVMD Subroutine tracing.
+    !      insnls_cpp
+    !                Func. NLS_ww3  C++ code of INSNLS.
     !      EXTCDE    Subr. W3SERVMD Program abort.
+    !      STRACE    Subr. W3SERVMD Subroutine tracing.
     !     ----------------------------------------------------------------
     !
     !  5. Called by :
@@ -717,23 +404,21 @@ CONTAINS
     !       in a much simpler model initialization than for the general
     !       MDIA.
     !
-    !  8. Structure :
-    !
-    !     See source code.
-    !
     !  9. Switches :
     !
     !     !/S    Enable subroutine tracing.
-    !     !/T    Enable test output.
     !
     ! 10. Source code :
     !
     !/ ------------------------------------------------------------------- /
-    USE CONSTANTS
-    USE W3ODATMD, ONLY: NDST, NDSE
-    USE W3GDATMD,       NFR => NK, A34 => CNLSA
+    USE CONSTANTS, ONLY: GRAV
+    USE W3ODATMD, ONLY: NDSE
+    USE W3GDATMD, ONLY: IGRID, MPARS, NFR => NK, NTH, XFR, DTH,      &
+         A34 => CNLSA, NTHX, NFRX, NSPL, NSPH, SNSST
+#ifdef W3_ST4
+    USE W3GDATMD, ONLY: NKDST4 => NKD
+#endif
     !
-    USE W3DISPMD, ONLY: WAVNU2
     USE W3SERVMD, ONLY: EXTCDE
 #ifdef W3_S
     USE W3SERVMD, ONLY: STRACE
@@ -741,19 +426,26 @@ CONTAINS
     !/
     IMPLICIT NONE
     !/
-    !/ ------------------------------------------------------------------- /
-    !/ Parameter list
+    INTERFACE
+      FUNCTION INSNLS_CPP ( SETUP, SNSST, INFO )                       &
+           BIND(C, NAME='insnls_cpp')
+        IMPORT :: C_INT, C_FLOAT, NLS_SETUP, NLS_TABLE_INFO
+        TYPE(NLS_SETUP), INTENT(IN)       :: SETUP
+        REAL(C_FLOAT), INTENT(OUT)        :: SNSST(*)
+        TYPE(NLS_TABLE_INFO), INTENT(OUT) :: INFO
+        INTEGER(C_INT)                    :: INSNLS_CPP
+      END FUNCTION INSNLS_CPP
+    END INTERFACE
     !/
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IKD, IERR
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
-    REAL                    :: DEPTH, SITMAX, OFF, S0, WN0, CG0,    &
-         S3, WN3, CG3, S4, WN4, CG4, WN12,    &
-         DT3, DT4, B3, B4
+    INTEGER                 :: NKDTAB
+    TYPE(NLS_SETUP)         :: SETUP
+    TYPE(NLS_TABLE_INFO)    :: INFO
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -762,20 +454,21 @@ CONTAINS
 #endif
     !
     ! 1.  Initializations ------------------------------------------------ *
-    ! 1.a Set up relative depths
+    ! 1.a Number of relative depths of the table
     !
-    DEPTH  = 1.
-    SITMIN = SQRT ( KDMIN * TANH(KDMIN) )
-    SITMAX = SQRT ( KDMAX * TANH(KDMAX) )
-    XSIT   = (SITMAX/SITMIN)**(1./REAL(NKD-1))
+    ! Possible bug (documented 10-Dec-2026, kept): with the ST4 switch,
+    ! the former code (USE W3GDATMD without ONLY) used NKD = 1300 of
+    ! W3GDATMD (dimension of the ST4 dissipation tables) instead of
+    ! NKD = 100 of this module, so that the table has 1300 relative
+    ! depths and XSIT is computed for 1300 depths, while W3SNLS limits
+    ! the index of the relative depth to 100 (kd of about 0.3 at most).
+    ! This is kept here to keep the results unchanged, see NLS_ww3.cpp.
     !
-#ifdef W3_T
-    WRITE (NDST,9010) NKD, KDMIN, KDMAX, XSIT
+#ifdef W3_ST4
+    NKDTAB = NKDST4
+#else
+    NKDTAB = NKD
 #endif
-    !
-    ! 1.b Set up quadruplet
-    !
-    OFF    = (XFR-1.) * A34
     !
     ! 1.c Set up storage
     !
@@ -784,63 +477,27 @@ CONTAINS
     NSPL   = - NTHX
     NSPH   = NFRX*NTHX - 1
     !
-    ALLOCATE ( MPARS(IGRID)%SNLPS%SNSST(6,NKD) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%SNSST(6,NKDTAB) )
     SNSST  => MPARS(IGRID)%SNLPS%SNSST
     !
-    ! 2.  Building quadruplet data base ---------------------------------- *
-    !     For quadruplet and interaction strength evaluation
+    ! 2.  Quadruplet data base in C++ ------------------------------------ *
     !
-    S0     = SITMIN * SQRT ( GRAV / DEPTH )  / XSIT
+    SETUP%NKD   = NKDTAB
+    SETUP%A34   = A34
+    SETUP%XFR   = XFR
+    SETUP%DTH   = DTH
+    SETUP%KDMIN = KDMIN
+    SETUP%KDMAX = KDMAX
+    SETUP%ABMAX = ABMAX
+    SETUP%GRAV  = GRAV
     !
-    ! 2.a Loop over relative depths
+    IF ( INSNLS_CPP ( SETUP, SNSST, INFO ) .NE. 0 ) THEN
+      WRITE (NDSE,1001) INFO%A34, INFO%B3, INFO%B4
+      CALL EXTCDE (1001)
+    END IF
     !
-    DO IKD=1, NKD
-      !
-      ! 2.b Base quadruplet set up
-      !
-      S0     = S0 * XSIT
-      S3     = ( 1. + OFF ) * S0
-      S4     = ( 1. - OFF ) * S0
-      !
-      CALL WAVNU2 ( S0, DEPTH, WN0, CG0, 1.E-6, 25, IERR)
-      CALL WAVNU2 ( S3, DEPTH, WN3, CG3, 1.E-6, 25, IERR)
-      CALL WAVNU2 ( S4, DEPTH, WN4, CG4, 1.E-6, 25, IERR)
-      !
-#ifdef W3_T
-      WRITE (NDST,9020) IKD, WN0*DEPTH, S0*TPIINV, DEPTH
-#endif
-      !
-      ! 2.c Offset angles
-      !
-      WN12   = 2. * WN0
-      DT3    = ACOS( (WN3**2+WN12**2-WN4**2) / (2.*WN12*WN3) )
-      DT4    = ACOS( (WN4**2+WN12**2-WN3**2) / (2.*WN12*WN4) )
-      !
-      B3     = DT3 / DTH
-      B4     = DT4 / DTH
-      !
-#ifdef W3_T
-      WRITE (NDST,9021) A34, B3, B4, DT3*RADE, DT4*RADE
-#endif
-      !
-      IF ( A34.GT.ABMAX .OR. B3.GT.ABMAX .OR. B4.GT.ABMAX .OR.     &
-           A34.LT.0. .OR. B3.LT.0. .OR. B4.LT.0. ) THEN
-        WRITE (NDSE,1001) A34, B3, B4
-        CALL EXTCDE (1001)
-      END IF
-      !
-      ! 2.d Store weights
-      !
-      SNSST( 1,IKD) = 2.*A34 + B3 + B4
-      SNSST( 2,IKD) = 1. - A34 - B3
-      SNSST( 3,IKD) = B3
-      SNSST( 4,IKD) = A34
-      SNSST( 5,IKD) = 1. - A34 - B4
-      SNSST( 6,IKD) = B4
-      !
-      ! ... End loop 2.a
-      !
-    END DO
+    SITMIN = INFO%SITMIN
+    XSIT   = INFO%XSIT
     !
     RETURN
     !
@@ -849,12 +506,6 @@ CONTAINS
 1001 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNLS :'/                &
          '     PARAMETER FORCED OUT OF RANGE '/                 &
          '     A34, B3, B4 :', 3F10.4/)
-    !
-#ifdef W3_T
-9010 FORMAT (/' TEST INSNLS: NKD, KDMIN/MAX/X :',I5,3F10.4)
-9020 FORMAT ( '              IKD, KD, F, D    :',I5,3F10.4)
-9021 FORMAT ( '              A34, B3,B4, TH3/4:',3F7.3,2F6.2)
-#endif
     !/
     ! /End of INSNLS ------------------------------------------------------/
     !/

@@ -6,7 +6,7 @@ of the review of the possible bugs found during the conversion. Options are
 those of `model/src/cmake/switches.json`. Bug fixes are submitted to the WW3
 `develop` branch (NOAA-EMC/WW3) as well as to this branch.
 
-Last update: 2026-12-09
+Last update: 2026-12-10
 
 ## Converted to C++
 
@@ -27,13 +27,13 @@ Last update: 2026-12-09
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (merged) |
-| Stress diagnostics | FLD1 | `FLD1_ww3` (W3FLD1 and the helpers APPENDTAIL, SIG2WN, WND2Z0M and WND2SAT, also used by FLD2) | Reviewed: 9 possible bugs documented in the C++ code and kept (decision pending): no iteration limit in SIG2WN; SAT unset for TAILTYPE other than 0 and 1 (the Fortran result then depends on memory); INFLD only at the first call (multi-grid); order of the convergence tests (and an unreachable branch); infinite CHARN after non-convergence; bulk fail-safe keeps CHARN and the viscous stress; CRIT2 precedence and sign; CBETA not set for a NaN wave age; unbounded and unused KB search (removed in C++) | – | #61 (open) |
+| Stress diagnostics | FLD1 | `FLD1_ww3` (W3FLD1 and the helpers APPENDTAIL, SIG2WN, WND2Z0M and WND2SAT, also used by FLD2) | Reviewed: 9 possible bugs documented in the C++ code and kept (decision pending): no iteration limit in SIG2WN; SAT unset for TAILTYPE other than 0 and 1 (the Fortran result then depends on memory); INFLD only at the first call (multi-grid); order of the convergence tests (and an unreachable branch); infinite CHARN after non-convergence; bulk fail-safe keeps CHARN and the viscous stress; CRIT2 precedence and sign; CBETA not set for a NaN wave age; unbounded and unused KB search (removed in C++) | – | #61 (merged) |
+| | FLD2 | `FLD2_ww3` (W3FLD2 and its WND2SAT; uses the FLD1 helpers) | Reviewed: 6 possible bugs documented in the C++ code and kept (decision pending): iteration only set up for 10 m winds (ZWND used only for the first guess and the bulk stress); SAT unset for TAILTYPE other than 0 and 1 (as FLD1); INFLD only at the first call (as FLD1); A1 not set for a NaN projected wind; Z0 from the guess of u* of the last pass; CHARN and the viscous stress of a rejected solution kept with the bulk stress | – | #62 (open) |
 
 ## Not converted
 
 | Group | Option | Description | Status |
 |---|---|---|---|
-| Stress diagnostics | FLD2 | Stress from the spectrum (Donelan et al.), uses the FLD1 helpers | **Next** |
 | Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
 | Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
@@ -58,7 +58,7 @@ Last update: 2026-12-09
   keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
   NL2 workflows, and remove `.github/reference-fixes/st2/` and
   `.github/reference-fixes/nl2/`.
-- **Decisions pending**: DB1, DB2, TR1 and FLD1 (see above), and whether to fix the
+- **Decisions pending**: DB1, DB2, TR1, FLD1 and FLD2 (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **Reviews to do**: NL3 and BT4.

@@ -20,6 +20,7 @@ Last update: 2026-12-10
 | Nonlinear interactions | NL1 | `NL1_ww3` | Done: clean (DIA). The GQM sub-option (IQTYPE <= 0) stays Fortran and is not linked to the C++ code | – | – |
 | | NL2 | `NL2_ww3`, `xnl4v5/` | Done: 2 fixes in the Xnl library (one value of g, one straight-locus threshold); SK_MAX is not a bug. Options not used by WW3 (by design), error handling and the host interface are left for WW4 | #1671 (open) | #57 (merged) |
 | | NL3 | `NL3_ww3` | To do: 4 possible bugs, and the NKD = 1300 issue with ST4 | – | – |
+| | NLS | `NLS_ww3` (W3SNLS and INSNLS) | Reviewed: 3 possible bugs documented in the C++ code and kept (decision pending): with ST4, INSNLS uses NKD = 1300 of W3GDATMD (as NL3), so that only the shallow-water weights (kd up to about 0.3) are used; for a34 below about 0.02 the single-precision angles are NaN and pass the range check, and a34 = 0 (accepted by ww3_grid) gives MC = 0; in both cases the filtered spectrum is set to zero at the affected frequencies; for IFRMIN = 1 the interactions of the first frequency are discarded (and computed from undefined values). No regression test uses NLS (variants with NLS are used in CI) | – | #63 (open) |
 | Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | – |
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
 | Depth-induced breaking | DB1 | `DB1_ww3` | Reviewed: early return leaves S, D and LBREAK unset (decision pending) | – | Not needed (the C++ code writes nothing in that case) |
@@ -28,13 +29,12 @@ Last update: 2026-12-10
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (merged) |
 | Stress diagnostics | FLD1 | `FLD1_ww3` (W3FLD1 and the helpers APPENDTAIL, SIG2WN, WND2Z0M and WND2SAT, also used by FLD2) | Reviewed: 9 possible bugs documented in the C++ code and kept (decision pending): no iteration limit in SIG2WN; SAT unset for TAILTYPE other than 0 and 1 (the Fortran result then depends on memory); INFLD only at the first call (multi-grid); order of the convergence tests (and an unreachable branch); infinite CHARN after non-convergence; bulk fail-safe keeps CHARN and the viscous stress; CRIT2 precedence and sign; CBETA not set for a NaN wave age; unbounded and unused KB search (removed in C++) | – | #61 (merged) |
-| | FLD2 | `FLD2_ww3` (W3FLD2 and its WND2SAT; uses the FLD1 helpers) | Reviewed: 6 possible bugs documented in the C++ code and kept (decision pending): iteration only set up for 10 m winds (ZWND used only for the first guess and the bulk stress); SAT unset for TAILTYPE other than 0 and 1 (as FLD1); INFLD only at the first call (as FLD1); A1 not set for a NaN projected wind; Z0 from the guess of u* of the last pass; CHARN and the viscous stress of a rejected solution kept with the bulk stress | – | #62 (open) |
+| | FLD2 | `FLD2_ww3` (W3FLD2 and its WND2SAT; uses the FLD1 helpers) | Reviewed: 6 possible bugs documented in the C++ code and kept (decision pending): iteration only set up for 10 m winds (ZWND used only for the first guess and the bulk stress); SAT unset for TAILTYPE other than 0 and 1 (as FLD1); INFLD only at the first call (as FLD1); A1 not set for a NaN projected wind; Z0 from the guess of u* of the last pass; CHARN and the viscous stress of a rejected solution kept with the bulk stress | – | #62 (merged) |
 
 ## Not converted
 
 | Group | Option | Description | Status |
 |---|---|---|---|
-| Nonlinear interactions | NLS | High-frequency filter for the nonlinear interactions | **Next** |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
 | Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
 | Linear input | SEED | Seeding of the high-frequency spectrum | Not to be converted |
@@ -58,7 +58,7 @@ Last update: 2026-12-10
   keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
   NL2 workflows, and remove `.github/reference-fixes/st2/` and
   `.github/reference-fixes/nl2/`.
-- **Decisions pending**: DB1, DB2, TR1, FLD1 and FLD2 (see above), and whether to fix the
+- **Decisions pending**: DB1, DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **Reviews to do**: NL3 and BT4.

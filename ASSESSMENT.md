@@ -60,6 +60,10 @@ Last update: 2026-12-11
   keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
   NL2 workflows, and remove `.github/reference-fixes/st2/` and
   `.github/reference-fixes/nl2/`.
+- **ST4 and ST6**: converted; the review of their possible bugs (12 for ST4
+  with STAB3, 4 for ST6, documented in `ST4_ww3.cpp` and `ST6_ww3.cpp`) is
+  left to the ST4 and ST6 developers. Waiting for their feedback; any fixes
+  would go to `develop` and to this branch.
 - **Decisions pending**: DB1, DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.

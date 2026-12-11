@@ -6,7 +6,7 @@ of the review of the possible bugs found during the conversion. Options are
 those of `model/src/cmake/switches.json`. Bug fixes are submitted to the WW3
 `develop` branch (NOAA-EMC/WW3) as well as to this branch.
 
-Last update: 2026-12-10
+Last update: 2026-12-11
 
 ## Converted to C++
 
@@ -49,11 +49,13 @@ Last update: 2026-12-10
 
 ## Open items
 
-- **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: the GNU checks fail
-  because `ubuntu-latest` is now Ubuntu 26.04, where the Spack of
-  spack-stack-1.9.3 does not start. A fix (GNU workflows on ubuntu-24.04) is
-  on the branch `BF-CI-pin-ubuntu-24.04`, under discussion with the WW3 code
-  manager.
+- **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: open, waiting for
+  the WW3 code managers. Their branches and this branch are synced with
+  `develop`, which includes the CI fix below.
+- **GNU CI on develop**: fixed by #1673 (merged 2026-12-10), which runs the
+  GNU workflows on ubuntu-24.04, because the Spack of spack-stack-1.9.3 does
+  not start on the ubuntu-26.04 image of `ubuntu-latest`. This is a stopgap
+  until spack-stack is updated; no action for this branch.
 - **After the develop PRs are merged**: merge `develop` into this branch,
   keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
   NL2 workflows, and remove `.github/reference-fixes/st2/` and

@@ -6,7 +6,7 @@ of the review of the possible bugs found during the conversion. Options are
 those of `model/src/cmake/switches.json`. Bug fixes are submitted to the WW3
 `develop` branch (NOAA-EMC/WW3) as well as to this branch.
 
-Last update: 2026-12-10
+Last update: 2026-12-11
 
 ## Converted to C++
 
@@ -49,15 +49,23 @@ Last update: 2026-12-10
 
 ## Open items
 
-- **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: the GNU checks fail
-  because `ubuntu-latest` is now Ubuntu 26.04, where the Spack of
-  spack-stack-1.9.3 does not start. A fix (GNU workflows on ubuntu-24.04) is
-  on the branch `BF-CI-pin-ubuntu-24.04`, under discussion with the WW3 code
-  manager.
+- **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: open, waiting for
+  the WW3 code managers. Their branches and this branch are synced with
+  `develop`, which includes the CI fix below.
+- **GNU CI on develop**: fixed by #1673 (merged 2026-12-10), which runs the
+  GNU workflows on ubuntu-24.04, because the Spack of spack-stack-1.9.3 does
+  not start on the ubuntu-26.04 image of `ubuntu-latest`. This is a stopgap
+  until spack-stack is updated; no action for this branch.
 - **After the develop PRs are merged**: merge `develop` into this branch,
   keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
   NL2 workflows, and remove `.github/reference-fixes/st2/` and
   `.github/reference-fixes/nl2/`.
+- **ST4 and ST6**: converted; the review of their possible bugs (12 for ST4
+  with STAB3, 4 for ST6, documented in `ST4_ww3.cpp` and `ST6_ww3.cpp`) is
+  left to the ST4 and ST6 developers. Waiting for their feedback. Fixes of
+  the Fortran code go to the WW3 `develop` branch (NOAA-EMC/WW3), with the
+  matching updates of the C++ conversions on this branch, so that the fixed
+  Fortran code is the baseline of the C++ code.
 - **Decisions pending**: DB1, DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.

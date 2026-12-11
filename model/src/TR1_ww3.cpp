@@ -40,6 +40,10 @@
  * constant 0.2 and minimum Ursell number 0.01. Note that the WW3 manual (TR1)
  * gives alpha = 0.05 and a frequency limit of 2.5 f_m01.
  *
+ * To do for WW4: all these parameters (alpha, the frequency limit, the biphase
+ * constant and the minimum Ursell number) are to become adjustable by the
+ * user, instead of fixed in the code (see the constants below).
+ *
  * Input and output spectrum: the input is the wave action density spectrum
  * N(k,theta) = F(k,theta) / sigma used internally by WW3, where F(k,theta) is
  * the variance (energy) density spectrum and sigma the radian (intrinsic)
@@ -49,9 +53,8 @@
  * diagonal term D = S / N (zero where N <= 1e-12). The spectra are stored as
  * 1-D (flattened) arrays in Fortran order, so that the index of direction ith
  * and wavenumber ik (both 0-based) is is = ith + nth * ik, with nth the number
- * of directions. As in WW3, the source term and diagonal term are not set for
- * the highest wavenumber band, and are not set at all if the spectrum is zero.
- * The caller initializes them (to zero in W3SRCE).
+ * of directions. The source term and the diagonal term are zero for a zero
+ * spectrum and for the highest wavenumber band.
  *
  * References:
  * - Eldeberky, Y., 1996: Nonlinear transformation of wave spectra in the
@@ -74,7 +77,7 @@
  * w3str1md.F90 (W3STR1) by A. J. van der Westhuysen, with contributions by A.
  * Roland, based on the SWAN code by M. Zijlema.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-11
  */
 
 // Local
@@ -112,6 +115,9 @@ constexpr float kMinSpectrum = std::numeric_limits<float>::min();
 /// Action density below which the source and diagonal terms are set to zero
 /// (JACEPS in W3STR1).
 constexpr float kMinAction = 1.0e-12F;
+
+// The following parameters of the LTA are fixed in W3STR1 (PTRIAD); they are
+// to become adjustable by the user in WW4 (see the file description).
 
 /// Proportionality constant alpha (PTRIAD(1) in W3STR1).
 constexpr float kAlpha = 1.0F;
@@ -199,16 +205,16 @@ constexpr float positive_part(const float value) noexcept {
  * 4. If Ur >= 0.01: per direction, the energy density spectrum E and the
  *    contributions S+ for the bands up to the highest band, then
  *    S = S+(sigma) - 2 S+(2 sigma) converted to action density for all bands
- *    except the highest. Otherwise S and D are set to zero.
+ *    except the highest. S and D are zero otherwise.
  *
  * All computations are in single precision, and the order of operations
  * matches the Fortran original so results are reproducible. x**n with a
  * run-time exponent n uses the gfortran (libgcc) algorithm, and max(0, x)
  * returns +0 for x = -0 as gfortran at -O3.
  *
- * As in W3STR1, nothing is written to source_term and diagonal_term if the
- * spectrum is zero (all values below TINY(1.)), and if Ur >= 0.01, nothing is
- * written for the highest wavenumber band.
+ * source_term and diagonal_term are first set to zero, so that they are zero
+ * for a zero spectrum (all values below TINY(1.)) and for the highest
+ * wavenumber band.
  *
  * Variables of W3STR1 that are computed but not used are not computed here:
  * the band energies ED, the directional sum EF, the interpolated energy EDM
@@ -235,15 +241,14 @@ constexpr float positive_part(const float value) noexcept {
  * have the same size nk >= 4. action_density, source_term and diagonal_term
  * have size nth * nk with nth = num_directions. The frequency grid is
  * logarithmic with a ratio such that the band at 2 sigma_1 is within the grid.
- * @post If the spectrum is not zero, source_term and diagonal_term are set for
- * all bands except the highest, and for all bands if Ur < 0.01.
+ * @post source_term and diagonal_term are set for all bands.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WW3 W3STR1 by A. J. van der
  * Westhuysen, with contributions by A. Roland, based on the SWAN code by M.
  * Zijlema.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-11
  */
 void compute_w3str1(const std::span<const float> action_density,
                     const std::span<const float> group_velocity,
@@ -258,6 +263,8 @@ void compute_w3str1(const std::span<const float> action_density,
                     const float gravity) noexcept {
   const std::size_t num_wavenumbers = wavenumber.size();
   const auto num_wavenumbers_int = static_cast<int>(num_wavenumbers);
+  std::ranges::fill(source_term, 0.0F);
+  std::ranges::fill(diagonal_term, 0.0F);
 
   // === Section: Zero spectrum, nothing to compute =========================
   if (std::ranges::all_of(action_density, [](const float value) {
@@ -428,15 +435,13 @@ extern "C" {
  * @brief Fortran interface to ww4_tr1::compute_w3str1.
  * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
  * ww4_tr1::compute_w3str1. Bound in w3str1md.F90 as
- * BIND(C, name="w3str1_cpp"). S and D are only partly set (see
- * ww4_tr1::compute_w3str1), so they are INTENT(INOUT) in the Fortran
- * interface.
+ * BIND(C, name="w3str1_cpp").
  * @param[in] A Action density spectrum as 1-D array (size nth * nk).
  * @param[in] CG Group velocities (size nk).
  * @param[in] WN Wavenumbers (size nk).
  * @param[in] depth Mean water depth.
- * @param[in,out] S Triad source term as 1-D array (size nth * nk).
- * @param[in,out] D Diagonal term of the derivative as 1-D array (size
+ * @param[out] S Triad source term as 1-D array (size nth * nk).
+ * @param[out] D Diagonal term of the derivative as 1-D array (size
  * nth * nk).
  * @param[in] nth Number of directions.
  * @param[in] nk Number of wavenumbers.
@@ -450,7 +455,7 @@ extern "C" {
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-11
  */
 void w3str1_cpp(const float *const A, const float *const CG,
                 const float *const WN, const float depth, float *const S,

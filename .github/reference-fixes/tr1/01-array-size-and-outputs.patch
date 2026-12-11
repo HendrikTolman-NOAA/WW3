@@ -1,0 +1,78 @@
+diff --git a/model/src/w3str1md.F90 b/model/src/w3str1md.F90
+index cdcd798f..313d8d62 100644
+--- a/model/src/w3str1md.F90
++++ b/model/src/w3str1md.F90
+@@ -20,10 +20,12 @@ MODULE W3STR1MD
+   !/                  | WAVEWATCH III           NOAA/NCEP |
+   !/                  |     A. J. van der Westhuysen      |
+   !/                  |                        FORTRAN 90 |
+-  !/                  | Last update :         13-Jan-2013 |
++  !/                  | Last update :         11-Dec-2026 |
+   !/                  +-----------------------------------+
+   !/
+   !/    13 Jan-2013 : Origination, based on SWAN v40.91 code ( version 4.08 )
++  !/    11 Dec-2026 : SA sized from the grid; S and D set     ( version 7.14 )
++  !/                  for all bands and for a zero spectrum
+   !/
+   !/    Copyright 2009 National Weather Service (NWS),
+   !/       National Oceanic and Atmospheric Administration.  All rights
+@@ -187,12 +189,14 @@ CONTAINS
+     !/                  |     A. J. van der Westhuysen      |
+     !/                  |     A. Roland                     |
+     !/                  |                        FORTRAN 90 |
+-    !/                  | Last update :         13-Jan-2013 |
++    !/                  | Last update :         11-Dec-2026 |
+     !/                  +-----------------------------------+
+     !/
+     !/    13 Jan-2013 : Origination, based on SWAN v40.91 code ( version 4.08 )
+     !/    05 Oct-2016 : Avoiding divide by zero for EMEAN      ( version 5.15 )
+     !/    28 Feb-2023 : Improvement of efficiency and stability ( version 7.xx)
++    !/    11 Dec-2026 : SA sized from the grid; S and D set     ( version 7.14 )
++    !/                  for all bands and for a zero spectrum
+     !/
+     !  1. Purpose :
+     !
+@@ -286,6 +290,16 @@ CONTAINS
+     !
+     !  7. Remarks :
+     !
++    !     - The work array SA is allocated with NK+ISP1 frequencies (the
++    !       highest index read for the component at 2 sigma). It was
++    !       dimensioned (NTH,100), which is too small for NK+ISP1 > 100
++    !       (for instance NK > 92 with XFR = 1.1). The unused array SA2
++    !       (also (NTH,100)) is removed.
++    !     - S and D are set to zero at the start, so that they are defined
++    !       for a zero spectrum (early return) and for the highest band NK,
++    !       which the loop over the source term does not set. Results are
++    !       unchanged otherwise.
++    !
+     !  8. Structure :
+     !
+     !     Determine resonance condition and the maximum discrete freq.
+@@ -376,7 +390,8 @@ CONTAINS
+     REAL    :: AUX1, AUX2, BIPH, C0, CM, DEP, DEP_2, DEP_3, E0, EM, HS
+     REAL    :: FT, RINT, SIGPICG, SINBPH, STRI, WISM, WISM1, WISP
+     REAL    :: WISP1, W0, WM, WN0, WNM, XIS, XISLN, EDM, ED0, G9DEP, STRI2
+-    REAL    :: E(NK), SA(NTH,100), SA2(NTH,100), A2(NSPEC), A3(NSPEC), HMAX
++    REAL    :: E(NK), A2(NSPEC), A3(NSPEC), HMAX
++    REAL, ALLOCATABLE :: SA(:,:)
+     REAL    :: EB(NK), EBAND, EMEAN, SIGM01, ED(NK)
+ !----- Temp (to be moved) -----
+     REAL    :: EF(NK), JACEPS, DIFFSTR
+@@ -392,6 +407,8 @@ CONTAINS
+ !
+ ! 1.  Integral over directions
+ !
++    S = 0.
++    D = 0.
+     IF (MAXVAL(A) .LT. TINY(1.)) THEN
+       RETURN 
+     ENDIF 
+@@ -464,6 +481,7 @@ CONTAINS
+     WISM   = (XIS**ISM -0.5) / (XIS**ISM - XIS**ISM1)
+     WISM1  = 1. - WISM
+ 
++    ALLOCATE ( SA(NTH,NK+ISP1) )
+     E  = 0.
+     SA = 0.
+ !

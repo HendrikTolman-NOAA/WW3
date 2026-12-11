@@ -43,7 +43,7 @@ The last column lists all merged PRs of the conversion branch for each option. [
 | Linear input | SEED | Seeding of the high-frequency spectrum | Not to be converted |
 | Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
 | Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |
-| Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided |
+| Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided. A conversion was started but not committed: W3SBS1 uses MATMUL of the gfortran runtime library, whose summation order for `MATMUL(TRANSPOSE(V), x)` could not be reproduced bit for bit in C++ (it differs from a sequential loop, with or without FMA), and INSBS1 uses the eigenvalue routine DIAGONALIZE of W3SERVMD |
 | Sea ice | IC1–IC5 | Sea-ice dissipation and attenuation | Not decided (which options to convert) |
 | | IS1, IS2 | Sea-ice scattering | Not decided |
 | Other | REF1 | Shoreline and iceberg reflection | Not decided |

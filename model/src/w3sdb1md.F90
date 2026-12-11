@@ -28,11 +28,12 @@ MODULE W3SDB1MD
   !/                  |           J. H. Alves             |
   !/                  |           H. L. Tolman            |
   !/                  |                        FORTRAN 90 |
-  !/                  | Last update :         29-May-2009 |
+  !/                  | Last update :         11-Dec-2026 |
   !/                  +-----------------------------------+
   !/
   !/    25-Apr-2007 : Origination of module.              ( version 3.11 )
   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
+  !/    11-Dec-2026 : Set S, D and LBREAK for EMEAN = 0.  ( version 7.14 )
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -101,13 +102,14 @@ CONTAINS
     !/                  |           J. H. Alves             |
     !/                  |           H. L. Tolman            |
     !/                  !           A. Roland               |
-    !/                  | Last update :         08-Jun-2018 |
+    !/                  | Last update :         11-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    25-Apr-2007 : Origination of module.              ( version 3.11 )
     !/    08-Jun-2018 : Add DEBUGDB1.                       ( version 6.04 )
     !/    03-Apr-2019 : Rewrite in terms of energy density (A. Roland,version 6.07)
     !/    03-Apr-2019 : Add Thornton & Guza, 1983          (A. Roland,version 6.07)
+    !/    11-Dec-2026 : Set S, D and LBREAK for EMEAN = 0.  ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -175,7 +177,8 @@ CONTAINS
     !       (DB2_ww3.cpp, declared in DB2_ww3.h).
     !     - IX and CG are no longer used, but are kept in the parameter
     !       list so that the calling routines are unchanged.
-    !     - If EMEAN is zero, S, D and LBREAK are not set (as before).
+    !     - For EMEAN < TINY(1.d0) (no energy), S = 0, D = 0 and
+    !       LBREAK = .FALSE.
     !
     !  8. Structure :
     !
@@ -226,13 +229,11 @@ CONTAINS
     !
     ! 1.  Compute source term via C++ ------------------------------------- *
     !
-    ! IBREAK < 0 : EMEAN is zero, S, D and LBREAK are not set.
-    !
     IBREAK = W3SDB1_CPP(A, REAL(DEPTH, C_FLOAT), REAL(EMEAN, C_FLOAT),       &
                         REAL(FMEAN, C_FLOAT), REAL(WNMEAN, C_FLOAT), S, D,  &
                         INT(NSPEC, C_INT), REAL(SDBC1, C_FLOAT),            &
                         REAL(SDBC2, C_FLOAT), MERGE(1_C_INT, 0_C_INT, FDONLY))
-    IF ( IBREAK .GE. 0 ) LBREAK = IBREAK .EQ. 1
+    LBREAK = IBREAK .EQ. 1
     !
     RETURN
     !/

@@ -73,7 +73,7 @@
  * w3sdb1md.F90 (W3SDB1) by J. H. G. M. Alves and Hendrik L. Tolman, with
  * contributions by A. Roland.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-11
  */
 
 // Local
@@ -84,7 +84,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <optional>
 #include <span>
 
 namespace ww4_db1 {
@@ -133,10 +132,8 @@ constexpr double kFullBreakingFraction = static_cast<double>(1.0F - kThreshold);
  * precision before S_db = D_db N is computed. The order of operations matches
  * the Fortran original so results are reproducible.
  *
- * If the mean wave energy is below TINY(1.d0) (in practice zero), W3SDB1
- * returns without setting S, D and LBREAK, and the arrays of the caller keep
- * their values. This routine does the same: it returns an empty optional and
- * does not write to source_term and diagonal_term.
+ * If the mean wave energy is below TINY(1.d0) (in practice zero), the source
+ * term and the diagonal term are zero and there is no breaking.
  * @param[in] action_density Action density spectrum N(k,theta) as 1-D array
  * (size nspec = nth * nk), see file description.
  * @param[in] depth Mean water depth d.
@@ -150,29 +147,29 @@ constexpr double kFullBreakingFraction = static_cast<double>(1.0F - kThreshold);
  * @param[in] proportionality_constant Proportionality constant alpha (SDBC1).
  * @param[in] breaker_index Breaker index gamma, ratio H_max / d (SDBC2).
  * @param[in] depth_only Use the McCowan-type limit H_max = gamma d (FDONLY).
- * @return Empty if the mean wave energy is zero (outputs not changed),
- * otherwise true if waves are breaking (LBREAK).
+ * @return True if waves are breaking (LBREAK).
  * @pre action_density, source_term and diagonal_term have the same size nspec.
  * mean_wavenumber > 0 if depth_only is false.
- * @post If a value is returned, source_term and diagonal_term are fully
- * populated.
+ * @post source_term and diagonal_term are fully populated.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WW3 W3SDB1 by J. H. G. M. Alves and
  * Hendrik L. Tolman, with contributions by A. Roland.
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-20
+ * @date Last update: 2026-12-11
  */
-std::optional<bool>
-compute_w3sdb1(const std::span<const float> action_density, const float depth,
-               const float mean_energy, const float mean_frequency,
-               const float mean_wavenumber, const std::span<float> source_term,
-               const std::span<float> diagonal_term,
-               const float proportionality_constant, const float breaker_index,
-               const bool depth_only) noexcept {
-  // === Section: No energy, nothing to compute =============================
+bool compute_w3sdb1(const std::span<const float> action_density,
+                    const float depth, const float mean_energy,
+                    const float mean_frequency, const float mean_wavenumber,
+                    const std::span<float> source_term,
+                    const std::span<float> diagonal_term,
+                    const float proportionality_constant,
+                    const float breaker_index, const bool depth_only) noexcept {
+  // === Section: No energy, no breaking ====================================
   if (static_cast<double>(mean_energy) < kMinEnergy) {
-    return std::nullopt;
+    std::ranges::fill(source_term, 0.0F);
+    std::ranges::fill(diagonal_term, 0.0F);
+    return false;
   }
 
   // === Section: Maximum wave height =======================================
@@ -250,8 +247,7 @@ extern "C" {
  * @details Wraps the raw Fortran arrays in non-owning spans and forwards to
  * ww4_db1::compute_w3sdb1. Bound in w3sdb1md.F90 as
  * BIND(C, name="w3sdb1_cpp"). The breaking flag is returned as an integer, as
- * the Fortran LBREAK is a default LOGICAL, and is set in Fortran only if the
- * return value is not negative.
+ * the Fortran LBREAK is a default LOGICAL.
  * @param[in] A Action density spectrum as 1-D array (size nspec).
  * @param[in] depth Mean water depth.
  * @param[in] emean Total wave energy.
@@ -264,27 +260,23 @@ extern "C" {
  * @param[in] sdbc2 Breaker index, ratio H_max / d (SDBC2).
  * @param[in] fdonly 1 for the depth-only (McCowan-type) limit, 0 for the
  * Miche-type limit (FDONLY).
- * @return -1 if nothing was computed (S, D and LBREAK not changed), 1 if waves
- * are breaking, 0 otherwise.
+ * @return 1 if waves are breaking, 0 otherwise.
  * @pre nspec > 0 and all arrays are allocated with size nspec.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-19
- * @date Last update: 2026-11-20
+ * @date Last update: 2026-12-11
  */
 int w3sdb1_cpp(const float *const A, const float depth, const float emean,
                const float fmean, const float wnmean, float *const S,
                float *const D, const int nspec, const float sdbc1,
                const float sdbc2, const int fdonly) noexcept {
   const auto nspecz = static_cast<std::size_t>(nspec);
-  const std::optional<bool> is_breaking = ww4_db1::compute_w3sdb1(
+  const bool is_breaking = ww4_db1::compute_w3sdb1(
       std::span<const float>(A, nspecz), depth, emean, fmean, wnmean,
       std::span<float>(S, nspecz), std::span<float>(D, nspecz), sdbc1, sdbc2,
       fdonly != 0);
-  if (!is_breaking.has_value()) {
-    return -1;
-  }
-  return *is_breaking ? 1 : 0;
+  return is_breaking ? 1 : 0;
 }
 
 } // extern "C"

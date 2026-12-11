@@ -1,0 +1,56 @@
+diff --git a/model/src/w3sdb1md.F90 b/model/src/w3sdb1md.F90
+index 1be24a97..fdedcf55 100644
+--- a/model/src/w3sdb1md.F90
++++ b/model/src/w3sdb1md.F90
+@@ -28,11 +28,12 @@ MODULE W3SDB1MD
+   !/                  |           J. H. Alves             |
+   !/                  |           H. L. Tolman            |
+   !/                  |                        FORTRAN 90 |
+-  !/                  | Last update :         29-May-2009 |
++  !/                  | Last update :         11-Dec-2026 |
+   !/                  +-----------------------------------+
+   !/
+   !/    25-Apr-2007 : Origination of module.              ( version 3.11 )
+   !/    29-May-2009 : Preparing distribution version.     ( version 3.14 )
++  !/    11-Dec-2026 : Set S, D and LBREAK for EMEAN = 0.  ( version 7.14 )
+   !/
+   !/    Copyright 2009 National Weather Service (NWS),
+   !/       National Oceanic and Atmospheric Administration.  All rights
+@@ -101,13 +102,14 @@ CONTAINS
+     !/                  |           J. H. Alves             |
+     !/                  |           H. L. Tolman            |
+     !/                  !           A. Roland               |
+-    !/                  | Last update :         08-Jun-2018 |
++    !/                  | Last update :         11-Dec-2026 |
+     !/                  +-----------------------------------+
+     !/
+     !/    25-Apr-2007 : Origination of module.              ( version 3.11 )
+     !/    08-Jun-2018 : Add DEBUGDB1.                       ( version 6.04 )
+     !/    03-Apr-2019 : Rewrite in terms of energy density (A. Roland,version 6.07)
+     !/    03-Apr-2019 : Add Thornton & Guza, 1983          (A. Roland,version 6.07)
++    !/    11-Dec-2026 : Set S, D and LBREAK for EMEAN = 0.  ( version 7.14 )
+     !/
+     !  1. Purpose :
+     !
+@@ -168,6 +170,11 @@ CONTAINS
+     !  7. Remarks :
+     !
+     !     - Note that the Miche criterion con influence wave growth.
++    !     - For EMEAN < TINY(1.d0) (no energy) the routine returns with
++    !       S = 0, D = 0 and LBREAK = .FALSE. These INTENT(OUT) arguments
++    !       were not set before in that case, so that the caller kept
++    !       undefined values (in W3SRCE the values of the previous time
++    !       step). Results are unchanged for any spectrum with energy.
+     !
+     !  8. Structure :
+     !
+@@ -236,6 +243,9 @@ CONTAINS
+     !
+     ! 0.  Initialzations ------------------------------------------------- /
+     IF (EMEAN .LT. TINY(1.d0)) THEN
++      S      = 0.
++      D      = 0.
++      LBREAK = .FALSE.
+       RETURN
+     ENDIF
+ 

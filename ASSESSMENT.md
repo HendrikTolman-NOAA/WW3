@@ -26,7 +26,7 @@ Last update: 2026-12-11
 | Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Issue [#1678](https://github.com/NOAA-EMC/WW3/issues/1678); PR not yet submitted (branch `BF-DB1-early-return-outputs`) | [#16](https://github.com/HendrikTolman-NOAA/WW3/pull/16), [#65](https://github.com/HendrikTolman-NOAA/WW3/pull/65) (merged) |
 | | DB2 | `DB2_ww3` | Done (C++ only, not called in WW3): sign corrected (D_db < 0, LBREAK set), zero outputs for EMEAN = 0 as for DB1; the unused FAK of W3SDB1 (IWB = 2) is kept as a comment with its possible intent (Janssen and Battjes, 2007); the factor 3 of Thornton and Guza (1983) is part of SDBC1 | n/a | [#17](https://github.com/HendrikTolman-NOAA/WW3/pull/17), [#66](https://github.com/HendrikTolman-NOAA/WW3/pull/66) (merged) |
 | | | – (WW3 develop only) | Dead code in WW3 develop: see submitted issue. | Issue [#1679](https://github.com/NOAA-EMC/WW3/issues/1679) | – |
-| Triad interactions | TR1 | `TR1_ww3` | Done: 2 fixes (`SA(NTH,100)` sized from the grid, Fortran only; S and D set to zero for a zero spectrum and for the highest band, also in the C++ code) | Branch `BF-TR1-array-size-and-outputs` (PR not yet submitted) | [#18](https://github.com/HendrikTolman-NOAA/WW3/pull/18), [#68](https://github.com/HendrikTolman-NOAA/WW3/pull/68) (open) |
+| Triad interactions | TR1 | `TR1_ww3` | Done: 2 fixes (`SA(NTH,100)` sized from the grid, Fortran only; S and D set to zero for a zero spectrum and for the highest band, also in the C++ code) | Issue [#1683](https://github.com/NOAA-EMC/WW3/issues/1683); PR not yet submitted (branch `BF-TR1-array-size-and-outputs`) | [#18](https://github.com/HendrikTolman-NOAA/WW3/pull/18), [#68](https://github.com/HendrikTolman-NOAA/WW3/pull/68) (merged) |
 | | | `TR1_ww3` | Hard-wired parameters: all LTA parameters are set in the code (`PTRIAD`), with no namelist, and alpha and the frequency limit differ from the manual | Issue [#1682](https://github.com/NOAA-EMC/WW3/issues/1682) | – |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | [#45](https://github.com/HendrikTolman-NOAA/WW3/pull/45), [#46](https://github.com/HendrikTolman-NOAA/WW3/pull/46), [#55](https://github.com/HendrikTolman-NOAA/WW3/pull/55) (merged) |
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | [#59](https://github.com/HendrikTolman-NOAA/WW3/pull/59) (merged) |
@@ -55,7 +55,7 @@ The last column lists all merged PRs of the conversion branch for each option. [
 
 - **WW3 develop PRs** [#1663](https://github.com/NOAA-EMC/WW3/pull/1663), [#1665](https://github.com/NOAA-EMC/WW3/pull/1665), [#1667](https://github.com/NOAA-EMC/WW3/pull/1667), [#1669](https://github.com/NOAA-EMC/WW3/pull/1669) and [#1671](https://github.com/NOAA-EMC/WW3/pull/1671): open, waiting for
   the WW3 code managers. The DB1 fix (issue [#1678](https://github.com/NOAA-EMC/WW3/issues/1678), branch
-  `BF-DB1-early-return-outputs`) and the TR1 fix (branch
+  `BF-DB1-early-return-outputs`) and the TR1 fix (issue [#1683](https://github.com/NOAA-EMC/WW3/issues/1683), branch
   `BF-TR1-array-size-and-outputs`) will be submitted as PRs when fewer fix
   PRs are waiting. Their branches and this branch are synced with
   `develop`, which includes the CI fix below.

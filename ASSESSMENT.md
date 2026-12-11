@@ -25,7 +25,7 @@ Last update: 2026-12-11
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
 | Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Issue #1678; PR not yet submitted (branch `BF-DB1-early-return-outputs`) | #65 (merged) |
 | | DB2 | `DB2_ww3` | Done (C++ only, not called in WW3): sign corrected (D_db < 0, LBREAK set), zero outputs for EMEAN = 0 as for DB1; the unused FAK of W3SDB1 (IWB = 2) is kept as a comment with its possible intent (Janssen and Battjes, 2007); the factor 3 of Thornton and Guza (1983) is part of SDBC1 | n/a | #66 (merged) |
-| | | – (WW3 develop only) | Dead code in WW3 develop: `w3profsmd_pdlib.F90` (CALCARRAY_JACOBI_SOURCE_1 and _2) has `#ifdef W3_DB2` blocks with `USE W3SDB2MD` and `CALL W3SDB2`, but there is no `w3sdb2md.F90` and no DB2 option in `switches.json`, so this code can never be compiled. To be removed in develop | Issue to be submitted | – |
+| | | – (WW3 develop only) | Dead code in WW3 develop: `w3profsmd_pdlib.F90` (CALCARRAY_JACOBI_SOURCE_1 and _2) has `#ifdef W3_DB2` blocks with `USE W3SDB2MD` and `CALL W3SDB2`, but there is no `w3sdb2md.F90` and no DB2 option in `switches.json`, so this code can never be compiled | Issue #1679 | – |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (merged) |

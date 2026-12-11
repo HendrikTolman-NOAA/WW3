@@ -23,7 +23,7 @@ Last update: 2026-12-11
 | | NLS | `NLS_ww3` (W3SNLS and INSNLS) | Reviewed: 3 possible bugs documented in the C++ code and kept (decision pending): with ST4, INSNLS uses NKD = 1300 of W3GDATMD (as NL3), so that only the shallow-water weights (kd up to about 0.3) are used; for a34 below about 0.02 the single-precision angles are NaN and pass the range check, and a34 = 0 (accepted by ww3_grid) gives MC = 0; in both cases the filtered spectrum is set to zero at the affected frequencies; for IFRMIN = 1 the interactions of the first frequency are discarded (and computed from undefined values). No regression test uses NLS (variants with NLS are used in CI) | – | #63 (merged) |
 | Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | – |
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
-| Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Branch `BF-DB1-early-return-outputs` (PR to be opened) | #65 (open) |
+| Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Issue #1678; PR not yet submitted (branch `BF-DB1-early-return-outputs`) | #65 (open) |
 | | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
@@ -50,8 +50,9 @@ Last update: 2026-12-11
 ## Open items
 
 - **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: open, waiting for
-  the WW3 code managers. The DB1 fix (branch `BF-DB1-early-return-outputs`)
-  is still to be submitted. Their branches and this branch are synced with
+  the WW3 code managers. The DB1 fix (issue #1678, branch
+  `BF-DB1-early-return-outputs`) will be submitted as a PR when fewer fix
+  PRs are waiting. Their branches and this branch are synced with
   `develop`, which includes the CI fix below.
 - **GNU CI on develop**: fixed by #1673 (merged 2026-12-10), which runs the
   GNU workflows on ubuntu-24.04, because the Spack of spack-stack-1.9.3 does

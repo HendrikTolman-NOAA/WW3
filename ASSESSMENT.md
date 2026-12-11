@@ -24,7 +24,7 @@ Last update: 2026-12-11
 | Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | – |
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
 | Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Issue #1678; PR not yet submitted (branch `BF-DB1-early-return-outputs`) | #65 (merged) |
-| | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
+| | DB2 | `DB2_ww3` | Done (C++ only, not called in WW3): sign corrected (D_db < 0, LBREAK set), zero outputs for EMEAN = 0 as for DB1; the unused FAK of W3SDB1 (IWB = 2) is kept as a comment with its possible intent (Janssen and Battjes, 2007); the factor 3 of Thornton and Guza (1983) is part of SDBC1 | n/a | #66 (open) |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | #59 (merged) |
@@ -69,7 +69,7 @@ Last update: 2026-12-11
   the Fortran code go to the WW3 `develop` branch (NOAA-EMC/WW3), with the
   matching updates of the C++ conversions on this branch, so that the fixed
   Fortran code is the baseline of the C++ code.
-- **Decisions pending**: DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
+- **Decisions pending**: TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **Reviews to do**: NL3 and BT4.

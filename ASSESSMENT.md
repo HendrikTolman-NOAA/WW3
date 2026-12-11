@@ -23,7 +23,7 @@ Last update: 2026-12-11
 | | NLS | `NLS_ww3` (W3SNLS and INSNLS) | Reviewed: 3 possible bugs documented in the C++ code and kept (decision pending): with ST4, INSNLS uses NKD = 1300 of W3GDATMD (as NL3), so that only the shallow-water weights (kd up to about 0.3) are used; for a34 below about 0.02 the single-precision angles are NaN and pass the range check, and a34 = 0 (accepted by ww3_grid) gives MC = 0; in both cases the filtered spectrum is set to zero at the affected frequencies; for IFRMIN = 1 the interactions of the first frequency are discarded (and computed from undefined values). No regression test uses NLS (variants with NLS are used in CI) | – | #63 (merged) |
 | Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | – |
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | – |
-| Depth-induced breaking | DB1 | `DB1_ww3` | Reviewed: early return leaves S, D and LBREAK unset (decision pending) | – | Not needed (the C++ code writes nothing in that case) |
+| Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Branch `BF-DB1-early-return-outputs` (PR to be opened) | #65 (open) |
 | | DB2 | `DB2_ww3` | Reviewed: positive sign (adds energy), unused FAK; C++ only, not called (decision pending: fix or remove) | n/a | – |
 | Triad interactions | TR1 | `TR1_ww3` | Reviewed: `SA(NTH,100)` out of bounds for large NK (Fortran only), early return; alpha and frequency limit differ from the manual (decision pending) | – | Early return only |
 | Stresses | FLX1–FLX5 | `FLX1_ww3` – `FLX5_ww3` | Done: clean | – | #55 (merged) |
@@ -50,23 +50,25 @@ Last update: 2026-12-11
 ## Open items
 
 - **WW3 develop PRs** #1663, #1665, #1667, #1669 and #1671: open, waiting for
-  the WW3 code managers. Their branches and this branch are synced with
+  the WW3 code managers. The DB1 fix (branch `BF-DB1-early-return-outputs`)
+  is still to be submitted. Their branches and this branch are synced with
   `develop`, which includes the CI fix below.
 - **GNU CI on develop**: fixed by #1673 (merged 2026-12-10), which runs the
   GNU workflows on ubuntu-24.04, because the Spack of spack-stack-1.9.3 does
   not start on the ubuntu-26.04 image of `ubuntu-latest`. This is a stopgap
   until spack-stack is updated; no action for this branch.
 - **After the develop PRs are merged**: merge `develop` into this branch,
-  keep the C++ wrapper in `w3sln1md.F90`, move `FORTRAN_REF` in the ST2 and
-  NL2 workflows, and remove `.github/reference-fixes/st2/` and
-  `.github/reference-fixes/nl2/`.
+  keep the C++ wrappers in `w3sln1md.F90` and `w3sdb1md.F90`, move
+  `FORTRAN_REF` in the ST2, NL2 and DB1 workflows, and remove
+  `.github/reference-fixes/st2/`, `.github/reference-fixes/nl2/` and
+  `.github/reference-fixes/db1/`.
 - **ST4 and ST6**: converted; the review of their possible bugs (12 for ST4
   with STAB3, 4 for ST6, documented in `ST4_ww3.cpp` and `ST6_ww3.cpp`) is
   left to the ST4 and ST6 developers. Waiting for their feedback. Fixes of
   the Fortran code go to the WW3 `develop` branch (NOAA-EMC/WW3), with the
   matching updates of the C++ conversions on this branch, so that the fixed
   Fortran code is the baseline of the C++ code.
-- **Decisions pending**: DB1, DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
+- **Decisions pending**: DB2, TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **Reviews to do**: NL3 and BT4.

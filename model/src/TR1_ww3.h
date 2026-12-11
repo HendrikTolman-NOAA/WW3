@@ -29,7 +29,7 @@
  * w3str1md.F90 (W3STR1) by A. J. van der Westhuysen, with contributions by A.
  * Roland, based on the SWAN code by M. Zijlema.
  * @date Initial: 2026-11-24
- * @date Last update: 2026-12-08
+ * @date Last update: 2026-12-11
  */
 
 #pragma once
@@ -44,9 +44,8 @@ namespace ww4_tr1 {
 /**
  * @brief Computes the TR1 Lumped Triad Approximation source term (W3STR1).
  * @details Self-sum triad interactions of Eldeberky (1996) per direction, see
- * file description. If the spectrum is zero, nothing is computed and the
- * output arrays are not changed. The highest wavenumber band of the outputs is
- * never set.
+ * file description. The outputs are zero for a zero spectrum and for the
+ * highest wavenumber band.
  * @param[in] action_density Action density spectrum N(k,theta) as 1-D array
  * (size nspec = nth * nk), see TR1_ww3.cpp.
  * @param[in] group_velocity Group velocity c_g of each frequency band (size
@@ -68,7 +67,7 @@ namespace ww4_tr1 {
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-11
  */
 void compute_w3str1(std::span<const float> action_density,
                     std::span<const float> group_velocity,
@@ -95,8 +94,8 @@ extern "C" {
  * @param[in] CG Group velocities (size nk).
  * @param[in] WN Wavenumbers (size nk).
  * @param[in] depth Mean water depth.
- * @param[in,out] S Triad source term as 1-D array (size nth * nk).
- * @param[in,out] D Diagonal term of the derivative as 1-D array (size
+ * @param[out] S Triad source term as 1-D array (size nth * nk).
+ * @param[out] D Diagonal term of the derivative as 1-D array (size
  * nth * nk).
  * @param[in] nth Number of directions.
  * @param[in] nk Number of wavenumbers.
@@ -108,7 +107,7 @@ extern "C" {
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-11-24
- * @date Last update: 2026-11-24
+ * @date Last update: 2026-12-11
  */
 void w3str1_cpp(const float *A, const float *CG, const float *WN, float depth,
                 float *S, float *D, int nth, int nk, const float *sig,

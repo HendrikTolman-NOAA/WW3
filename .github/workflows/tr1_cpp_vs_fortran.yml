@@ -6,6 +6,11 @@ name: tr1_cpp_vs_fortran
 #   work_<sw>      : current code (W3STR1 calls the C++ routine)
 #   work_<sw>_ftn  : same code, but with w3str1md.F90 restored to the all-Fortran version
 # The native outputs of both runs are then compared with regtests/bin/test.comp (cmp).
+# Bug fixes of w3str1md.F90 that are submitted to the WW3 develop branch are
+# applied to the reference with the patches in .github/reference-fixes/tr1/
+# (in the order of their names), as the C++ code includes them. When a fix is
+# in develop and merged into this branch, FORTRAN_REF can be moved and the
+# patch removed.
 on:
   workflow_dispatch:
   pull_request:
@@ -15,6 +20,7 @@ on:
       - 'model/src/TR1_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/tr1_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/tr1/**'
   push:
     paths:
       - 'model/src/w3str1md.F90'
@@ -22,6 +28,7 @@ on:
       - 'model/src/TR1_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/tr1_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/tr1/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -124,6 +131,12 @@ jobs:
           if grep -q "_CPP" model/src/w3str1md.F90; then
             echo "Reference w3str1md.F90 still calls C++ routines"; exit 1
           fi
+          # Bug fixes submitted to develop (see the header)
+          for p in ${GITHUB_WORKSPACE}/ww3/.github/reference-fixes/tr1/*.patch; do
+            [ -e "$p" ] || continue
+            echo "Applying $(basename $p)"
+            git apply "$p"
+          done
           git diff --stat
 
       - name: run-cpp-and-fortran

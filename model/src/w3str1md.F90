@@ -20,10 +20,12 @@ MODULE W3STR1MD
   !/                  | WAVEWATCH III           NOAA/NCEP |
   !/                  |     A. J. van der Westhuysen      |
   !/                  |                        FORTRAN 90 |
-  !/                  | Last update :         13-Jan-2013 |
+  !/                  | Last update :         11-Dec-2026 |
   !/                  +-----------------------------------+
   !/
   !/    13 Jan-2013 : Origination, based on SWAN v40.91 code ( version 4.08 )
+  !/    11 Dec-2026 : SA sized from the grid; S and D set     ( version 7.14 )
+  !/                  for all bands and for a zero spectrum
   !/
   !/    Copyright 2009 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -184,12 +186,14 @@ CONTAINS
     !/                  |     A. J. van der Westhuysen      |
     !/                  |     A. Roland                     |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         13-Jan-2013 |
+    !/                  | Last update :         11-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    13 Jan-2013 : Origination, based on SWAN v40.91 code ( version 4.08 )
     !/    05 Oct-2016 : Avoiding divide by zero for EMEAN      ( version 5.15 )
     !/    28 Feb-2023 : Improvement of efficiency and stability ( version 7.xx)
+    !/    11 Dec-2026 : SA sized from the grid; S and D set     ( version 7.14 )
+    !/                  for all bands and for a zero spectrum
     !/
     !  1. Purpose :
     !
@@ -284,9 +288,8 @@ CONTAINS
     !       (TR1_ww3.cpp, declared in TR1_ww3.h).
     !     - IX is no longer used, but is kept in the parameter list so
     !       that the calling routines are unchanged.
-    !     - As before, S and D are not set if the spectrum is zero, and
-    !       are not set for the highest frequency band if the
-    !       interactions are computed. W3SRCE sets them to zero first.
+    !     - S and D are zero for a zero spectrum and for the highest
+    !       frequency band.
     !
     !  8. Structure :
     !
@@ -321,7 +324,7 @@ CONTAINS
         INTEGER(C_INT), VALUE, INTENT(IN) :: NTH, NK
         REAL(C_FLOAT), VALUE, INTENT(IN) :: DEPTH, FTE, FTF, GRAV
         REAL(C_FLOAT), INTENT(IN) :: A(NTH*NK), CG(NK), WN(NK), SIG(NK), DDEN(NK)
-        REAL(C_FLOAT), INTENT(INOUT) :: S(NTH*NK), D(NTH*NK)
+        REAL(C_FLOAT), INTENT(OUT) :: S(NTH*NK), D(NTH*NK)
       END SUBROUTINE W3STR1_CPP
     END INTERFACE
     !/

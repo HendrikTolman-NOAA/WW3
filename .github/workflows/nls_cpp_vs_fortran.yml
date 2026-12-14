@@ -121,6 +121,9 @@ jobs:
           - { test: ww3_ts1, name: ST4_NLS, switch: ST4_NLS }
           - { test: ww3_ts1, name: ST6_NLS, switch: ST6_NLS }
           - { test: ww3_ts3, name: ST4_PR1_NLS, switch: ST4_PR1_NLS }
+          # A005: ST6_NLS with a34 = 0.005 (namelist SNLS), a small offset of
+          # the quadruplet for the computation of the offset angles in INSNLS.
+          - { test: ww3_ts1, name: A005, switch: ST6_NLS, input: input_A005 }
 
     steps:
       - name: checkout-ww3
@@ -169,6 +172,10 @@ jobs:
             sed 's/ NL1 / NL1 NLS /' $r/ww3_ts3/input/switch_ST4_PR1 > $r/ww3_ts3/input/switch_ST4_PR1_NLS
             grep -q " NL1 NLS " $r/ww3_ts3/input/switch_ST4_PR1_NLS || \
               { echo "NLS not added to switch_ST4_PR1"; exit 1; }
+            cp -r $r/ww3_ts1/input $r/ww3_ts1/input_A005
+            sed -i 's/^END OF NAMELISTS/  \&SNLS A34 = 0.005 \/\nEND OF NAMELISTS/' $r/ww3_ts1/input_A005/ww3_grid.inp
+            grep -q "SNLS A34 = 0.005" $r/ww3_ts1/input_A005/ww3_grid.inp || \
+              { echo "A34 not set in input_A005"; exit 1; }
           done
 
       - name: run-cpp-and-fortran

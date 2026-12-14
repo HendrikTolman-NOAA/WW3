@@ -39,10 +39,8 @@
  *   function (as in NL3_ww3.cpp; only the wavenumber, for EPS = 1E-6 and
  *   NMAX = 25; the convergence flag is not used by INSNLS).
  * - The work arrays are zero at the start, instead of undefined. The
- *   undefined values of the Fortran code (the expanded spectrum divided by
- *   the wavenumber below the first frequency, and the interactions of the
- *   frequency NFR+2) only enter results that are set to zero or not used,
- *   so this does not change the results.
+ *   undefined values of the Fortran code (the interactions of the frequency
+ *   NFR+2) are not used, so this does not change the results.
  * - The interactions of the frequencies at or below IFRMN2 are not computed,
  *   as the Fortran code sets them to zero before they are used.
  * - The filtered spectrum is computed from the copy of A in the expanded
@@ -54,27 +52,21 @@
  *   is removed.
  * - If the work arrays cannot be allocated, the C interface returns an error
  *   code; the Fortran wrapper writes a message and stops.
- * - INSNLS: the error message for a34, b3 or b4 out of range is written by
- *   the Fortran wrapper with the original format, from the values returned.
+ * - INSNLS: the error messages for a34 too small and for a34, b3 or b4 out
+ *   of range are written by the Fortran wrapper with the original formats,
+ *   from the values returned.
  *
- * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug (tested): the angles of components 3 and 4 are computed
- *   with the law of cosines in single precision, which loses its accuracy
- *   for small offsets. For a34 below about 0.02, the argument of ACOS
- *   exceeds 1 for some relative depths, so that b3, b4 and the weights are
- *   NaN; NaN passes the range check of INSNLS. a34 = 0 is accepted by
- *   ww3_grid (A34 is limited to 0 to ABMAX) and gives MC = 2 a34 + b3 + b4 =
- *   0, by which the limiter of the time integration divides. In both cases
- *   the interactions are NaN, and the filtered spectrum is set to zero by
- *   MAX(0., ...) at the affected frequencies (in the unit test, most of the
- *   active part of the spectrum for a34 = 0). The default a34 = 0.05 is not
- *   affected.
- * - Possible bug: if the filter is not below 1E-10 down to the first
- *   frequency (IFRMIN = 1), the interactions of the quadruplets of the first
- *   frequency are computed (from the undefined expanded spectrum below the
- *   first frequency) and then set to zero, so that the first frequency only
- *   receives the contributions of the quadruplets of the second frequency.
- *   For IFRMIN > 1, the frequencies from IFRMIN up are active.
+ * Remarks:
+ * - The offset angles of components 3 and 4 are computed with the
+ *   half-angle form of the law of cosines, sin^2(dt3 / 2) =
+ *   (k3 + k4 - k12) (k4 + k12 - k3) / (4 k12 k3), which is stable for small
+ *   offsets. a34 must be positive (INSNLS stops otherwise), as the weight
+ *   MC = 2 a34 + b3 + b4 divides the limiter of the time integration.
+ * - The spectrum below the first frequency is zero. If the filter is not
+ *   below 1E-10 down to the first frequency (IFRMIN = 1), the interactions
+ *   of the quadruplets of the first frequency are set to zero, so that the
+ *   first frequency receives the contributions of the quadruplets of the
+ *   second frequency.
  * - The source term SNL is not requested anywhere in WW3 (W3SRCE only uses
  *   the filtered spectrum AA); it is converted and tested in a unit test.
  *
@@ -401,7 +393,7 @@ Spectra expand(const std::span<const float> a, const Frequencies &x,
     spec(spec.index(nth + 1, ifr)) = spec(spec.index(1, ifr));
     spec(spec.index(0, ifr)) = spec(spec.index(nth, ifr));
   }
-  // Row 0 of PSPC is not set in the Fortran code; it is zero here
+  // Row 0 of PSPC is zero, as the spectrum below the first frequency
   for (int ifr = 1; ifr <= nfr + 2; ++ifr) {
     for (int ith = 0; ith <= nth + 1; ++ith) {
       const int i = spec.index(ith, ifr);
@@ -829,20 +821,22 @@ void filtered_spectrum(const Interactions &q, const Spectra &s, const Filter &f,
  * @details For NKD nondimensional radian frequencies sigma (d / g)^(1/2) from
  * SITMIN to SITMAX (relative depths KDMIN to KDMAX), at a depth of 1 m: the
  * wavenumbers of sigma and (1 +/- a34 (XFR - 1)) sigma (WAVNU2), the angles of
- * components 3 and 4 with the sum vector 2 k, and their ratios b3 and b4 to
- * the directional increment. The weights are SNSST = (2 a34 + b3 + b4,
- * 1 - a34 - b3, b3, a34, 1 - a34 - b4, b4).
+ * components 3 and 4 with the sum vector 2 k (half-angle form of the law of
+ * cosines), and their ratios b3 and b4 to the directional increment. The
+ * weights are SNSST = (2 a34 + b3 + b4, 1 - a34 - b3, b3, a34, 1 - a34 - b4,
+ * b4).
  * @param setup Settings of the table.
  * @param[out] snsst The table SNSST(6, NKD).
  * @param[out] info SITMIN and XSIT, and the values of the error message.
- * @return 0, or kParameterOutOfRange (with the values of the relative depth
- * in info; the table is complete up to the previous relative depth).
+ * @return 0, kOffsetTooSmall (a34 of zero or less, with a34 in info), or
+ * kParameterOutOfRange (with the values of the relative depth in info; the
+ * table is complete up to the previous relative depth).
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @author Code Heritage: Converted from WW3 INSNLS (w3snlsmd.F90) by H. L.
  * Tolman.
  * @date Initial: 2026-12-10
- * @date Last update: 2026-12-10
+ * @date Last update: 2026-12-14
  */
 int compute_insnls(const NlsSetup &setup, const std::span<float> snsst,
                    NlsTableInfo &info) noexcept {
@@ -862,6 +856,10 @@ int compute_insnls(const NlsSetup &setup, const std::span<float> snsst,
   // 1.b Quadruplet
   const float a34 = setup.a34;
   const float off = (setup.xfr - 1.0F) * a34;
+  if (a34 <= 0.0F) {
+    info.a34 = a34;
+    return kOffsetTooSmall;
+  }
   // 2. Data base of the quadruplets
   float s0 = (sitmin * std::sqrt(setup.grav / depth)) / xsit;
   for (int ikd = 1; ikd <= setup.nkd; ++ikd) {
@@ -873,10 +871,15 @@ int compute_insnls(const NlsSetup &setup, const std::span<float> snsst,
     const float wn4 = wavnu2(s4, depth, setup.grav);
     // 2.c Offset angles
     const float wn12 = 2.0F * wn0;
-    const float dt3 = std::acos((((wn3 * wn3) + (wn12 * wn12)) - (wn4 * wn4)) /
-                                ((2.0F * wn12) * wn3));
-    const float dt4 = std::acos((((wn4 * wn4) + (wn12 * wn12)) - (wn3 * wn3)) /
-                                ((2.0F * wn12) * wn4));
+    const float aux = (wn3 + wn4) - wn12;
+    const float dt3 =
+        2.0F * std::asin(std::min(
+                   1.0F, std::sqrt(std::max(0.0F, (aux * ((wn4 + wn12) - wn3)) /
+                                                      ((4.0F * wn12) * wn3)))));
+    const float dt4 =
+        2.0F * std::asin(std::min(
+                   1.0F, std::sqrt(std::max(0.0F, (aux * ((wn3 + wn12) - wn4)) /
+                                                      ((4.0F * wn12) * wn4)))));
     const float b3 = dt3 / setup.dth;
     const float b4 = dt4 / setup.dth;
     if (a34 > setup.abmax || b3 > setup.abmax || b4 > setup.abmax ||
@@ -974,11 +977,12 @@ extern "C" {
  * @param SETUP Settings of the table (NLS_SETUP).
  * @param[out] SNSST The table SNSST(6, NKD).
  * @param[out] INFO SITMIN, XSIT and the values of the error message.
- * @return 0, or 1001 if a34, b3 or b4 is out of range.
+ * @return 0, 1002 if a34 is too small, or 1001 if a34, b3 or b4 is out of
+ * range.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-10
- * @date Last update: 2026-12-10
+ * @date Last update: 2026-12-14
  */
 int insnls_cpp(const NlsSetup *const SETUP, float *const SNSST,
                NlsTableInfo *const INFO) noexcept {

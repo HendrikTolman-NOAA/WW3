@@ -1,0 +1,117 @@
+diff --git a/model/src/w3snl3md.F90 b/model/src/w3snl3md.F90
+index 517a802b..d4f93b53 100644
+--- a/model/src/w3snl3md.F90
++++ b/model/src/w3snl3md.F90
+@@ -184,12 +184,14 @@ CONTAINS
+     !/                  | WAVEWATCH-III           NOAA/NCEP |
+     !/                  |           H. L. Tolman            |
+     !/                  |                        FORTRAN 90 |
+-    !/                  | Last update :         01-Dec-2009 |
++    !/                  | Last update :         14-Dec-2026 |
+     !/                  +-----------------------------------+
+     !/
+     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
+     !/    25-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
+     !/    01-Dec-2009 : Bug fix frequency filtering.        ( version 3.13 )
++    !/    14-Dec-2026 : Conversion to action for all freq.,    ( version 7.14 )
++    !/                  EXPND2 without aliased arguments.
+     !/
+     !  1. Purpose :
+     !
+@@ -314,8 +316,16 @@ CONTAINS
+     !     - 1D representation is used of 2D spectral space for optimization
+     !       purposes.
+     !     - Contributions are first computed in the convetional spectral
+-    !       space and are then expancded "in place" into the expanded
+-    !       spectral space in EXPND2.
++    !       space and are then expanded into the expanded spectral space
++    !       in EXPND2, from a copy of the contributions (DTMP), so that
++    !       the input and output arguments of EXPND2 are different arrays.
++    !     - The source term is converted back to wave action for all
++    !       frequencies (S is zero where there are no contributions). The
++    !       conversion used the frequency range IF2MIN to IF2MAX of the
++    !       last quadruplet only, so that contributions of earlier
++    !       quadruplets at lower frequencies were not converted (for
++    !       instance with a quadruplet with deep water scaling only after
++    !       one with shallow water scaling).
+     !
+     !  8. Structure :
+     !
+@@ -367,7 +377,8 @@ CONTAINS
+          LQST5(16), LQST6(16)
+     REAL               :: UE(NSPMIN:NSPMAX), DSB(NSPMIN:NSPMX2),    &
+          DD1(NSPMIN:NSPMX2), DD2(NSPMIN:NSPMX2),   &
+-         DD3(NSPMIN:NSPMX2), DD4(NSPMIN:NSPMX2)
++         DD3(NSPMIN:NSPMX2), DD4(NSPMIN:NSPMX2),   &
++         DTMP(NTH*NFRCUT)
+     !/
+     !/ ------------------------------------------------------------------- /
+     !/
+@@ -545,11 +556,16 @@ CONTAINS
+       !
+       ! 3.e Expand arrays
+       !
+-      CALL EXPND2 ( DSB(1:NTH*NFRCUT), DSB )
+-      CALL EXPND2 ( DD1(1:NTH*NFRCUT), DD1 )
+-      CALL EXPND2 ( DD2(1:NTH*NFRCUT), DD2 )
+-      CALL EXPND2 ( DD3(1:NTH*NFRCUT), DD3 )
+-      CALL EXPND2 ( DD4(1:NTH*NFRCUT), DD4 )
++      DTMP = DSB(1:NTH*NFRCUT)
++      CALL EXPND2 ( DTMP, DSB )
++      DTMP = DD1(1:NTH*NFRCUT)
++      CALL EXPND2 ( DTMP, DD1 )
++      DTMP = DD2(1:NTH*NFRCUT)
++      CALL EXPND2 ( DTMP, DD2 )
++      DTMP = DD3(1:NTH*NFRCUT)
++      CALL EXPND2 ( DTMP, DD3 )
++      DTMP = DD4(1:NTH*NFRCUT)
++      CALL EXPND2 ( DTMP, DD4 )
+       !
+       ! 4.  Put it all together -------------------------------------------- *
+       ! 4.a Loop over frequencies
+@@ -622,7 +638,7 @@ CONTAINS
+     !
+     ! 5.  Convert back to wave action ------------------------------------ *
+     !
+-    DO IFR=IF2MIN, IF2MAX
++    DO IFR=1, NFR
+       S(:,IFR) = S(:,IFR) / XSI(IFR) * XCG(IFR) * TPIINV
+     END DO
+     !
+@@ -720,15 +736,17 @@ CONTAINS
+       !/                  | WAVEWATCH-III           NOAA/NCEP |
+       !/                  |           H. L. Tolman            |
+       !/                  |                        FORTRAN 90 |
+-      !/                  | Last update :         16-Jul-2008 |
++      !/                  | Last update :         14-Dec-2026 |
+       !/                  +-----------------------------------+
+       !/
+       !/    16-Jul-2008 : Origination.                        ( version 3.13 )
++      !/    14-Dec-2026 : ARIN and AROUT are different arrays.   ( version 7.14 )
+       !/
+       !  1. Purpose :
+       !
+       !     Expand spectrum to simplify indirect addressing.
+-      !     Done 'in place' with temporary array ( ARIN = AROUT )
++      !     ARIN and AROUT must be different arrays (the caller passes a
++      !     copy of the input).
+       !
+       !  3. Parameters :
+       !
+@@ -751,15 +769,12 @@ CONTAINS
+       !/ Local parameters
+       !/
+       INTEGER               :: IFR, ITH
+-      REAL                  :: TEMP(NTH,NFRCUT)
+       !/
+       !/ ------------------------------------------------------------------- /
+       !
+-      TEMP   = ARIN
+-      !
+       AROUT(:,NFRMIN:0) = 0.
+       !
+-      AROUT(1:NTH,1:NFRCUT) = TEMP
++      AROUT(1:NTH,1:NFRCUT) = ARIN
+       !
+       DO ITH=1, NTHMAX
+         AROUT(NTH+ITH,1:NFRCUT) = AROUT(   ITH   ,1:NFRCUT)

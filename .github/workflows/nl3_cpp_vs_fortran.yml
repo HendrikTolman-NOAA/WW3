@@ -116,7 +116,10 @@ jobs:
           # depth, GMDM four quadruplets (traditional, with mu > 0 and shallow
           # water scaling only, extended layout with Delta theta = 20 degrees,
           # and deep water scaling only) in deep water, and GMDS the same at
-          # 15 m depth. A run with deliberately perturbed C++ NL3 code (the
+          # 15 m depth, and GMDK as GMDS with KDFD = 1 (so that the quadruplet
+          # with deep water scaling only, the last one, has a lower frequency
+          # limit within the grid, which tests the conversion to wave action
+          # for all frequencies). A run with deliberately perturbed C++ NL3 code (the
           # interaction contributions times 1.001) changed out_grd.ww3,
           # out_pnt.ww3 and tab49.ww3 in each test. ST1_GMD is ST1 with NL3
           # instead of NL1 (default NL3 settings), the only test without the
@@ -126,6 +129,7 @@ jobs:
           - { test: ww3_ts1, name: GMD15, switch: ST4_GMD, input: input_GMD15 }
           - { test: ww3_ts1, name: GMDM, switch: ST4_GMD, input: input_GMDM }
           - { test: ww3_ts1, name: GMDS, switch: ST4_GMD, input: input_GMDS }
+          - { test: ww3_ts1, name: GMDK, switch: ST4_GMD, input: input_GMDK }
           - { test: ww3_ts1, name: ST1_GMD, switch: ST1_GMD }
 
     steps:
@@ -178,6 +182,9 @@ jobs:
             sed -i 's/^END OF NAMELISTS/  \&SNL3 NQDEF = 4, MSC = 0.00, NSC = -3.50 \/\n  \&ANL3 QPARMS = 0.25, 0.00, -1.0, 1.0E7, 1.0E6,\n                 0.10, 0.05, -1.0, 0.0, 3.0E6,\n                 0.30, 0.20, 20.0, 3.0E6, 1.0E6,\n                 0.12, 0.00, -1.0, 2.0E7, 0.0 \/\nEND OF NAMELISTS/' $r/input_GMDM/ww3_grid.inp
             cp -r $r/input_GMDM $r/input_GMDS
             sed -i 's/-5\. 5\.75  10  -2500\. 3 1/-5. 5.75  10  -15. 3 1/' $r/input_GMDS/ww3_grid.inp
+            cp -r $r/input_GMDS $r/input_GMDK
+            sed -i 's/&SNL3 NQDEF = 4, MSC = 0.00, NSC = -3.50 \//\&SNL3 NQDEF = 4, MSC = 0.00, NSC = -3.50, KDFD = 1.0 \//' $r/input_GMDK/ww3_grid.inp
+            grep -q "KDFD = 1.0" $r/input_GMDK/ww3_grid.inp || { echo "KDFD not set in input_GMDK"; exit 1; }
             grep -n "SNL3\|ANL3\|-15\." $r/input_GMD*/ww3_grid.inp
             sed 's/\bNL1\b/NL3/' $r/input/switch_ST1 > $r/input/switch_ST1_GMD
             grep -qw NL3 $r/input/switch_ST1_GMD || { echo "switch_ST1_GMD without NL3"; exit 1; }

@@ -93,18 +93,6 @@
  * - The check of LAMMAX and DELTHM (error 1000) tests two parameters of
  *   the module, so it can never fail; the traditional layout is checked
  *   against 0.5 instead of LAMMAX.
- * - Possible bug: the conversion of the source term back to action density
- *   (section 5) uses the frequency range IF2MIN to IF2MAX of the last
- *   quadruplet realization only. With several quadruplets with different
- *   ranges (for example a quadruplet with deep water scaling only, C_s = 0,
- *   after one with shallow water scaling), the contributions of the other
- *   quadruplets at lower frequencies are not converted. For the default
- *   single quadruplet (and in the regression tests) this has no effect,
- *   since the other frequencies have no contributions.
- * - Possible bug: EXPND2 is called with the same array as input and output
- *   (EXPND2(DSB(1:NTH*NFRCUT), DSB)), which the Fortran standard does not
- *   allow; it works because EXPND2 first copies the input. The C++ code
- *   copies the input explicitly.
  * - The results depend on the PDLIB switch, which selects WAVNU3 instead of
  *   WAVNU1 for the extended frequencies.
  * - Possible bug (reproducibility, tested): the results of the Fortran code
@@ -373,10 +361,8 @@ void expand_spectrum(const std::span<const float> action_density,
  * @brief Expansion of contributions "in place" (EXPND2).
  * @details The contributions in the model spectral space (1-D indices 1 to
  * NTH*NFRCUT) are copied into the expanded spectral space of the same array,
- * which is zero below the lowest frequency, with the directions wrapped.
- * Possible bug (kept): the Fortran code passes the same array as input and
- * output (EXPND2(DSB(1:NTH*NFRCUT), DSB)); EXPND2 copies the input first
- * (TEMP), as done here.
+ * which is zero below the lowest frequency, with the directions wrapped. The
+ * input is copied first (DTMP of the Fortran code).
  * @param grid Dimensions.
  * @param[in,out] values The array (NSPMIN to NSPMX2).
  */
@@ -384,7 +370,7 @@ void expand_contributions(const Nl3Grid &grid, ExpandedArray &values) {
   const int nth = grid.nth;
   const int nthexp = grid.nthexp;
   const int nfrcut = grid.nfrcut;
-  // TEMP = ARIN
+  // DTMP = ARIN
   std::vector<float> temp(static_cast<std::size_t>(nth) *
                           static_cast<std::size_t>(nfrcut));
   for (std::size_t is = 0; is < temp.size(); ++is) {
@@ -396,7 +382,7 @@ void expand_contributions(const Nl3Grid &grid, ExpandedArray &values) {
       values[expanded_index(ith, ifr, nthexp)] = 0.0F;
     }
   }
-  // AROUT(1:NTH,1:NFRCUT) = TEMP
+  // AROUT(1:NTH,1:NFRCUT) = DTMP
   for (int ifr = 1; ifr <= nfrcut; ++ifr) {
     for (int ith = 1; ith <= nth; ++ith) {
       values[expanded_index(ith, ifr, nthexp)] =
@@ -743,7 +729,7 @@ void combine_contributions(const Contributions &c, const Nl3Grid &grid,
  * @author Code Heritage: Converted from WW3 W3SNL3 (w3snl3md.F90) by Hendrik
  * L. Tolman.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-14
  */
 void compute_w3snl3(const std::span<const float> action_density,
                     const std::span<const float> wavenumber,
@@ -767,18 +753,9 @@ void compute_w3snl3(const std::span<const float> action_density,
       .dd3 = ExpandedArray(grid.nspmin, grid.nspmx2),
       .dd4 = ExpandedArray(grid.nspmin, grid.nspmx2),
   };
-  FrequencyRanges last{
-      .skip = false,
-      .if1min = 1,
-      .if1max = grid.nfrcut,
-      .if2min = 1,
-      .if2max = grid.nfr,
-  };
   for (int iqa = 1; iqa <= grid.nqa; ++iqa) {
     // 3. Contributions for all spectral bins of the frequency range
     const FrequencyRanges r = frequency_ranges(grid, tables, iqa, depth, c);
-    // IF2MIN and IF2MAX are set before a CYCLE of the Fortran code
-    last = r;
     if (r.skip) {
       continue;
     }
@@ -789,9 +766,8 @@ void compute_w3snl3(const std::span<const float> action_density,
                           diagonal_term);
   }
 
-  // 5. Convert back to wave action. Possible bug (kept): only the frequency
-  // range of the last realization is converted (see the file description)
-  for (int ifr = last.if2min; ifr <= last.if2max; ++ifr) {
+  // 5. Convert back to wave action, for all frequencies
+  for (int ifr = 1; ifr <= grid.nfr; ++ifr) {
     const auto k = static_cast<std::size_t>(ifr - 1);
     for (int ith = 1; ith <= grid.nth; ++ith) {
       const auto is = static_cast<std::size_t>(ith - 1) +

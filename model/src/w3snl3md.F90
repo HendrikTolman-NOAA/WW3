@@ -227,13 +227,15 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         01-Dec-2009 |
+    !/                  | Last update :         14-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
     !/    25-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
     !/    01-Dec-2009 : Bug fix frequency filtering.        ( version 3.13 )
     !/    03-Dec-2026 : Computation in C++ (NL3_ww3.cpp)    ( version X.XX )
+    !/    14-Dec-2026 : Conversion to action for all freq.,    ( version 7.14 )
+    !/                  EXPND2 without aliased arguments.
     !/
     !  1. Purpose :
     !
@@ -369,15 +371,8 @@ CONTAINS
     !       velocities of the extended frequencies are computed here with
     !       WAVNU1 (WAVNU3 with the PDLIB switch), as before. The S switch
     !       code is removed, as for the other converted source terms.
-    !     - Possible bug (kept, see NL3_ww3.cpp): the conversion of the
-    !       source term back to wave action (section 5) uses the frequency
-    !       range IF2MIN to IF2MAX of the last quadruplet realization only,
-    !       so that with several quadruplets with different frequency
-    !       ranges part of the source term is not converted. No effect for
-    !       the default single quadruplet.
-    !     - Possible bug (kept): EXPND2 was called with the same array as
-    !       input and output (not allowed by the Fortran standard); it
-    !       worked because EXPND2 copied the input first.
+    !     - The source term is converted back to wave action for all
+    !       frequencies, and EXPND2 expands a copy of the contributions.
     !     - Possible bug (reproducibility): the results of the former
     !       Fortran code depended on the vectorization by gfortran, which
     !       used the vector powf of glibc (libmvec) for blocks of

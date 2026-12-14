@@ -88,18 +88,6 @@
  *   previous depth. This does not change the results.
  *
  * Kept as in the WW3 code (please review, not tested unless stated):
- * - Possible bug (tested): with the ST4 switch, INSNL3 used NKD = 1300 of
- *   W3GDATMD (the dimension of the ST4 dissipation tables, use associated
- *   through USE W3GDATMD without ONLY, which hides NKD = 275 of
- *   W3SNL3MD) instead of NKD = 275. The tables then have 1300 relative
- *   depths and XSIT is computed for 1300 depths, while W3SNL3 limits the
- *   index of the relative depth to NKD = 275. With the default KDMIN and
- *   KDMAX, entry 275 corresponds to kd = 0.075, so that for nearly all
- *   wave components the quadruplet layout of very shallow water is used,
- *   and the deep water layout is never used. Without the ST4 switch both
- *   routines use NKD = 275. The Fortran code passes the same NKD as before
- *   (setup.nkd), so that the results do not change; all regression tests
- *   with NL3 use ST4.
  * - The convergence of WAVNU2 is not checked by INSNL3 (IERR is not used).
  *   With 25 Newton iterations this has no effect in practice.
  * - The check of LAMMAX and DELTHM (error 1000) tests two parameters of
@@ -198,7 +186,7 @@
  * (W3SNL3, EXPAND, EXPND2, INSNL3, MINLAM, MAXLAM) and w3dispmd.F90 (WAVNU2)
  * by Hendrik L. Tolman.
  * @date Initial: 2026-12-03
- * @date Last update: 2026-12-03
+ * @date Last update: 2026-12-14
  */
 
 // Local
@@ -1348,8 +1336,7 @@ FirstTables first_tables(const Nl3Setup &setup, const Nl3Quadruplets &q,
     set_error(error, kErrorParameters, {setup.lammax, setup.delthm});
     return t;
   }
-  // 1.b Set up relative depths. Possible bug (kept): with the ST4 switch,
-  // NKD is 1300 instead of 275 (see the file description)
+  // 1.b Set up relative depths
   const auto nq = static_cast<std::size_t>(setup.snlnq);
   const auto nkd = static_cast<std::size_t>(setup.nkd);
   const std::size_t nstore = nq * kNumComponents;

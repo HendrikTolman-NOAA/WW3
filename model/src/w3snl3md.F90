@@ -42,6 +42,7 @@ MODULE W3SNL3MD
   !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
   !/    03-Dec-2026 : W3SNL3 computed in C++ (NL3_ww3.cpp) ( version X.XX )
   !/    03-Dec-2026 : INSNL3 computed in C++ (NL3_ww3.cpp) ( version X.XX )
+  !/    14-Dec-2026 : NKD of this module in INSNL3 with ST4. ( version 7.14 )
   !/
   !/    Copyright 2008-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -513,7 +514,7 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         03-Dec-2026 |
+    !/                  | Last update :         14-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
@@ -521,6 +522,7 @@ CONTAINS
     !/    21-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
     !/    13-Nov-2009 : Harden DELTH computation.           ( version 3.13 )
     !/    03-Dec-2026 : Computation in C++ (NL3_ww3.cpp).   ( version X.XX )
+    !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -603,9 +605,6 @@ CONTAINS
          NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP,    &
          NSPMIN, NSPMAX, NSPMX2, NQA, FRQ, XSI,     &
          QST1, QST2, QST3, QST4, QST5, QST6
-#ifdef W3_ST4
-    USE W3GDATMD, ONLY: NKDST4 => NKD
-#endif
     USE W3SERVMD, ONLY: EXTCDE
     !/
     IMPLICIT NONE
@@ -641,7 +640,7 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     !/ Local parameters
     !/
-    INTEGER                 :: IERR, NKDTAB
+    INTEGER                 :: IERR
     TYPE(NL3_SETUP)         :: SETUP
     TYPE(NL3_SIZES)         :: SIZES
     TYPE(NL3_ERROR)         :: ERR
@@ -651,24 +650,10 @@ CONTAINS
     ! 1.  Initialization ------------------------------------------------- *
     ! 1.a Settings and constants
     !
-    ! Possible bug (documented 03-Dec-2026, kept): with the ST4 switch,
-    ! the former code (USE W3GDATMD without ONLY) used NKD = 1300 of
-    ! W3GDATMD (dimension of the ST4 dissipation tables) instead of
-    ! NKD = 275 of this module, so that the tables have 1300 relative
-    ! depths and XSIT is computed for 1300 depths, while W3SNL3 limits
-    ! the index of the relative depth to 275 (kd of about 0.075 at most).
-    ! This is kept here to keep the results unchanged, see NL3_ww3.cpp.
-    !
-#ifdef W3_ST4
-    NKDTAB = NKDST4
-#else
-    NKDTAB = NKD
-#endif
-    !
     SETUP%NFR    = NFR
     SETUP%NTH    = NTH
     SETUP%SNLNQ  = SNLNQ
-    SETUP%NKD    = NKDTAB
+    SETUP%NKD    = NKD
     SETUP%DTH    = DTH
     SETUP%XFR    = XFR
     SETUP%KDMIN  = KDMIN
@@ -705,16 +690,16 @@ CONTAINS
     FRQ     => MPARS(IGRID)%SNLPS%FRQ
     XSI     => MPARS(IGRID)%SNLPS%XSI
     !
-    ALLOCATE ( MPARS(IGRID)%SNLPS%QST1(16,NQA,NKDTAB),              &
-         MPARS(IGRID)%SNLPS%QST3(6,NQA,NKDTAB),               &
-         MPARS(IGRID)%SNLPS%QST2(16,NQA,NKDTAB) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%QST1(16,NQA,NKD),              &
+         MPARS(IGRID)%SNLPS%QST3(6,NQA,NKD),               &
+         MPARS(IGRID)%SNLPS%QST2(16,NQA,NKD) )
     QST1   => MPARS(IGRID)%SNLPS%QST1
     QST2   => MPARS(IGRID)%SNLPS%QST2
     QST3   => MPARS(IGRID)%SNLPS%QST3
     !
-    ALLOCATE ( MPARS(IGRID)%SNLPS%QST4(16,NQA,NKDTAB),              &
-         MPARS(IGRID)%SNLPS%QST5(16,NQA,NKDTAB),              &
-         MPARS(IGRID)%SNLPS%QST6(16,NQA,NKDTAB) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%QST4(16,NQA,NKD),              &
+         MPARS(IGRID)%SNLPS%QST5(16,NQA,NKD),              &
+         MPARS(IGRID)%SNLPS%QST6(16,NQA,NKD) )
     QST4   => MPARS(IGRID)%SNLPS%QST4
     QST5   => MPARS(IGRID)%SNLPS%QST5
     QST6   => MPARS(IGRID)%SNLPS%QST6

@@ -16,6 +16,11 @@ name: nl3_cpp_vs_fortran
 # bit, so that the Fortran result depends on the vectorization (compiler
 # version and flags). The C++ code uses the scalar powf for all frequencies,
 # as the Fortran code without vectorization (see NL3_ww3.cpp).
+# Bug fixes of w3snl3md.F90 that are submitted to the WW3 develop branch are
+# applied to the reference with the patches in .github/reference-fixes/nl3/
+# (in the order of their names), as the C++ code includes them. When a fix is
+# in develop and merged into this branch, FORTRAN_REF can be moved and the
+# patch removed.
 on:
   workflow_dispatch:
   pull_request:
@@ -25,6 +30,7 @@ on:
       - 'model/src/NL3_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl3_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/nl3/**'
   push:
     paths:
       - 'model/src/w3snl3md.F90'
@@ -32,6 +38,7 @@ on:
       - 'model/src/NL3_ww3.h'
       - 'model/src/CMakeLists.txt'
       - '.github/workflows/nl3_cpp_vs_fortran.yml'
+      - '.github/reference-fixes/nl3/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -113,8 +120,7 @@ jobs:
           # interaction contributions times 1.001) changed out_grd.ww3,
           # out_pnt.ww3 and tab49.ww3 in each test. ST1_GMD is ST1 with NL3
           # instead of NL1 (default NL3 settings), the only test without the
-          # ST4 switch, with which INSNL3 uses NKD = 275 instead of the NKD =
-          # 1300 of W3GDATMD (possible bug documented in NL3_ww3.cpp).
+          # ST4 switch.
           # name : work directory suffix, switch : -s option, input : -i option.
           - { test: ww3_ts1, name: ST4_GMD, switch: ST4_GMD }
           - { test: ww3_ts1, name: GMD15, switch: ST4_GMD, input: input_GMD15 }
@@ -147,6 +153,12 @@ jobs:
           if grep -q "_CPP" model/src/w3snl3md.F90; then
             echo "Reference w3snl3md.F90 still calls C++ routines"; exit 1
           fi
+          # Bug fixes submitted to develop (see the header)
+          for p in ${GITHUB_WORKSPACE}/ww3/.github/reference-fixes/nl3/*.patch; do
+            [ -e "$p" ] || continue
+            echo "Applying $(basename $p)"
+            git apply "$p"
+          done
           # No vectorization of the reference w3snl3md.F90 (see the header)
           sed -i 's/^add_library(WW3::WW3 ALIAS ww3_lib)$/&\nset_source_files_properties(w3snl3md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize)/' model/src/CMakeLists.txt
           grep -q "w3snl3md.F90 PROPERTIES COMPILE_OPTIONS -fno-tree-vectorize" model/src/CMakeLists.txt || \

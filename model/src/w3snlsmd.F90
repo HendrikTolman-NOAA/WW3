@@ -24,12 +24,13 @@ MODULE W3SNLSMD
   !/                  | WAVEWATCH-III           NOAA/NCEP |
   !/                  |           H. L. Tolman            |
   !/                  |                        FORTRAN 90 |
-  !/                  | Last update :         13-Jul-2012 |
+  !/                  | Last update :         14-Dec-2026 |
   !/                  +-----------------------------------+
   !/
   !/    04-Aug-2008 : Origination in research model.      ( version 3.13 )
   !/    27-Sep-2010 : Added to svn repository.            ( version 3.15 )
   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
+  !/    14-Dec-2026 : NKD of this module in INSNLS with ST4. ( version 7.14 )
   !/
   !/    Copyright 2009-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -669,11 +670,12 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         04-Aug-2008 |
+    !/                  | Last update :         14-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
+    !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -716,6 +718,11 @@ CONTAINS
     !       so that distribution of results is purely local. This results
     !       in a much simpler model initialization than for the general
     !       MDIA.
+    !     - W3GDATMD is used with an ONLY list. Without it, the ST4 table
+    !       dimension NKD = 1300 of W3GDATMD hid NKD of this module with
+    !       the ST4 switch, so that the table had 1300 relative depths
+    !       while W3SNLS uses the first NKD = 100 of them only (kd up to
+    !       about 0.3).
     !
     !  8. Structure :
     !
@@ -731,7 +738,8 @@ CONTAINS
     !/ ------------------------------------------------------------------- /
     USE CONSTANTS
     USE W3ODATMD, ONLY: NDST, NDSE
-    USE W3GDATMD,       NFR => NK, A34 => CNLSA
+    USE W3GDATMD, ONLY: IGRID, MPARS, NFR => NK, NTH, XFR, DTH,      &
+         A34 => CNLSA, NTHX, NFRX, NSPL, NSPH, SNSST
     !
     USE W3DISPMD, ONLY: WAVNU2
     USE W3SERVMD, ONLY: EXTCDE

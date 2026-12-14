@@ -135,10 +135,11 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         04-Aug-2008 |
+    !/                  | Last update :         14-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
+    !/    14-Dec-2026 : PSPC(:,0) set in EXPAND.               ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -601,7 +602,7 @@ CONTAINS
       !/                  | WAVEWATCH-III           NOAA/NCEP |
       !/                  |           H. L. Tolman            |
       !/                  |                        FORTRAN 90 |
-      !/                  | Last update :         23-Jul-2008 |
+      !/                  | Last update :         14-Dec-2026 |
       !/                  +-----------------------------------+
       !/
       !  1. Purpose :
@@ -633,6 +634,7 @@ CONTAINS
       !/ ------------------------------------------------------------------- /
       !
       SPEC(:,0) = 0.
+      PSPC(:,0) = 0.
       !
       SPEC(1:NTH,1:NFR) = A
       SPEC(1:NTH,NFR+1) = SPEC(1:NTH,NFR) * FACHFA
@@ -676,6 +678,7 @@ CONTAINS
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
     !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
+    !/    14-Dec-2026 : Stable angles, error for A34 = 0.    ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -711,6 +714,9 @@ CONTAINS
     !     - Check a34, b4 and b5 against MAXAB to assure that the values
     !       are consistent with a reduced 5-point stencil for unresolved
     !       quadruplets. a34 is checked in ww3_grid, b3 and b4 are not.
+    !     - a34 of zero (accepted by ww3_grid) is too small: the quadruplet
+    !       then has no offset, and the weight 2 a34 + b3 + b4 by which
+    !       W3SNLS divides is zero.
     !
     !  7. Remarks :
     !
@@ -718,6 +724,12 @@ CONTAINS
     !       so that distribution of results is purely local. This results
     !       in a much simpler model initialization than for the general
     !       MDIA.
+    !     - The offset angles of components 3 and 4 are computed with the
+    !       half-angle form of the law of cosines,
+    !       sin^2(dt3/2) = (k3+k4-k12) (k4+k12-k3) / (4 k12 k3), which is
+    !       stable for small offsets. With ACOS of the law of cosines the
+    !       argument could exceed 1 by rounding for small a34 (below about
+    !       0.02), so that the angles were NaN.
     !     - W3GDATMD is used with an ONLY list. Without it, the ST4 table
     !       dimension NKD = 1300 of W3GDATMD hid NKD of this module with
     !       the ST4 switch, so that the table had 1300 relative depths
@@ -761,7 +773,7 @@ CONTAINS
 #endif
     REAL                    :: DEPTH, SITMAX, OFF, S0, WN0, CG0,    &
          S3, WN3, CG3, S4, WN4, CG4, WN12,    &
-         DT3, DT4, B3, B4
+         DT3, DT4, B3, B4, AUX
     !/
     !/ ------------------------------------------------------------------- /
     !/
@@ -784,6 +796,11 @@ CONTAINS
     ! 1.b Set up quadruplet
     !
     OFF    = (XFR-1.) * A34
+    !
+    IF ( A34 .LE. 0. ) THEN
+      WRITE (NDSE,1002) A34
+      CALL EXTCDE (1002)
+    END IF
     !
     ! 1.c Set up storage
     !
@@ -821,8 +838,11 @@ CONTAINS
       ! 2.c Offset angles
       !
       WN12   = 2. * WN0
-      DT3    = ACOS( (WN3**2+WN12**2-WN4**2) / (2.*WN12*WN3) )
-      DT4    = ACOS( (WN4**2+WN12**2-WN3**2) / (2.*WN12*WN4) )
+      AUX    = WN3 + WN4 - WN12
+      DT3    = 2. * ASIN ( MIN ( 1. , SQRT ( MAX ( 0. ,                  &
+               AUX * (WN4+WN12-WN3) / (4.*WN12*WN3) ) ) ) )
+      DT4    = 2. * ASIN ( MIN ( 1. , SQRT ( MAX ( 0. ,                  &
+               AUX * (WN3+WN12-WN4) / (4.*WN12*WN4) ) ) ) )
       !
       B3     = DT3 / DTH
       B4     = DT4 / DTH
@@ -857,6 +877,9 @@ CONTAINS
 1001 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNLS :'/                &
          '     PARAMETER FORCED OUT OF RANGE '/                 &
          '     A34, B3, B4 :', 3F10.4/)
+1002 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNLS :'/                &
+         '     QUADRUPLET OFFSET FACTOR A34 TOO SMALL '/         &
+         '     A34 :', F10.4/)
     !
 #ifdef W3_T
 9010 FORMAT (/' TEST INSNLS: NKD, KDMIN/MAX/X :',I5,3F10.4)

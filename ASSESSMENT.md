@@ -19,8 +19,8 @@ Last update: 2026-12-11
 | | ST6 | `ST6_ww3` | Left to the ST6 developers (4 possible bugs documented in the C++ code); e-mail with the list sent to the developers on 2026-12-11, requesting their initial input | – | [#47](https://github.com/HendrikTolman-NOAA/WW3/pull/47), [#48](https://github.com/HendrikTolman-NOAA/WW3/pull/48) (merged) |
 | Nonlinear interactions | NL1 | `NL1_ww3` | Done: clean (DIA). The GQM sub-option (IQTYPE <= 0) stays Fortran and is not linked to the C++ code | – | [#4](https://github.com/HendrikTolman-NOAA/WW3/pull/4), [#12](https://github.com/HendrikTolman-NOAA/WW3/pull/12), [#13](https://github.com/HendrikTolman-NOAA/WW3/pull/13), [#14](https://github.com/HendrikTolman-NOAA/WW3/pull/14) (merged) |
 | | NL2 | `NL2_ww3`, `xnl4v5/` | Done: 2 fixes in the Xnl library (one value of g, one straight-locus threshold); SK_MAX is not a bug. Options not used by WW3 (by design), error handling and the host interface are left for WW4 | [#1671](https://github.com/NOAA-EMC/WW3/pull/1671) (open) | [#21](https://github.com/HendrikTolman-NOAA/WW3/pull/21), [#22](https://github.com/HendrikTolman-NOAA/WW3/pull/22), [#23](https://github.com/HendrikTolman-NOAA/WW3/pull/23), [#24](https://github.com/HendrikTolman-NOAA/WW3/pull/24), [#25](https://github.com/HendrikTolman-NOAA/WW3/pull/25), [#26](https://github.com/HendrikTolman-NOAA/WW3/pull/26), [#27](https://github.com/HendrikTolman-NOAA/WW3/pull/27), [#28](https://github.com/HendrikTolman-NOAA/WW3/pull/28), [#29](https://github.com/HendrikTolman-NOAA/WW3/pull/29), [#30](https://github.com/HendrikTolman-NOAA/WW3/pull/30), [#31](https://github.com/HendrikTolman-NOAA/WW3/pull/31), [#32](https://github.com/HendrikTolman-NOAA/WW3/pull/32), [#33](https://github.com/HendrikTolman-NOAA/WW3/pull/33), [#34](https://github.com/HendrikTolman-NOAA/WW3/pull/34), [#35](https://github.com/HendrikTolman-NOAA/WW3/pull/35), [#57](https://github.com/HendrikTolman-NOAA/WW3/pull/57) (merged) |
-| | NL3 | `NL3_ww3` | To do: 4 possible bugs, and the NKD = 1300 issue with ST4 | – | [#36](https://github.com/HendrikTolman-NOAA/WW3/pull/36), [#38](https://github.com/HendrikTolman-NOAA/WW3/pull/38) (merged) |
-| | NLS | `NLS_ww3` (W3SNLS and INSNLS) | Reviewed: 3 possible bugs documented in the C++ code and kept (decision pending): with ST4, INSNLS uses NKD = 1300 of W3GDATMD (as NL3), so that only the shallow-water weights (kd up to about 0.3) are used; for a34 below about 0.02 the single-precision angles are NaN and pass the range check, and a34 = 0 (accepted by ww3_grid) gives MC = 0; in both cases the filtered spectrum is set to zero at the affected frequencies; for IFRMIN = 1 the interactions of the first frequency are discarded (and computed from undefined values). No regression test uses NLS (variants with NLS are used in CI) | – | [#63](https://github.com/HendrikTolman-NOAA/WW3/pull/63) (merged) |
+| | NL3 | `NL3_ww3` | Reviewed: 1 fix (NKD = 1300 of W3GDATMD used by INSNL3 with ST4, fixed together with NLS; changes the results of ww3_ts1 ST4_GMD); to do: conversion of the source term over the frequency range of the last quadruplet only, and EXPND2 called with the same array as input and output. The dependence of the results on the vectorization by the compiler is documented | Branch `BF-NL3-NLS-ST4-NKD` (issue and PR not yet submitted) | [#36](https://github.com/HendrikTolman-NOAA/WW3/pull/36), [#38](https://github.com/HendrikTolman-NOAA/WW3/pull/38) (merged), [#69](https://github.com/HendrikTolman-NOAA/WW3/pull/69) (open) |
+| | NLS | `NLS_ww3` (W3SNLS and INSNLS) | Reviewed: 1 fix (NKD = 1300 of W3GDATMD used by INSNLS with ST4, fixed together with NL3); to do: for a34 below about 0.02 the single-precision angles are NaN and pass the range check, and a34 = 0 (accepted by ww3_grid) gives MC = 0; in both cases the filtered spectrum is set to zero at the affected frequencies; for IFRMIN = 1 the interactions of the first frequency are discarded (and computed from undefined values). No regression test uses NLS (variants with NLS are used in CI) | Branch `BF-NL3-NLS-ST4-NKD` (issue and PR not yet submitted) | [#63](https://github.com/HendrikTolman-NOAA/WW3/pull/63) (merged), [#69](https://github.com/HendrikTolman-NOAA/WW3/pull/69) (open) |
 | Bottom friction | BT1 | `BT1_ww3` | Done: clean | – | [#15](https://github.com/HendrikTolman-NOAA/WW3/pull/15) (merged) |
 | | BT4 | `BT4_ww3` | To do: 5 possible bugs | – | [#19](https://github.com/HendrikTolman-NOAA/WW3/pull/19), [#20](https://github.com/HendrikTolman-NOAA/WW3/pull/20) (merged) |
 | Depth-induced breaking | DB1 | `DB1_ww3` | Done: 1 fix (S, D and LBREAK set to 0, 0 and false for EMEAN = 0, where the early return left them unset) | Issue [#1678](https://github.com/NOAA-EMC/WW3/issues/1678); PR not yet submitted (branch `BF-DB1-early-return-outputs`) | [#16](https://github.com/HendrikTolman-NOAA/WW3/pull/16), [#65](https://github.com/HendrikTolman-NOAA/WW3/pull/65) (merged) |
@@ -64,11 +64,11 @@ The last column lists all merged PRs of the conversion branch for each option. [
   not start on the ubuntu-26.04 image of `ubuntu-latest`. This is a stopgap
   until spack-stack is updated; no action for this branch.
 - **After the develop PRs are merged**: merge `develop` into this branch,
-  keep the C++ wrappers in `w3sln1md.F90`, `w3sdb1md.F90` and
-  `w3str1md.F90`, move `FORTRAN_REF` in the ST2, NL2, DB1 and TR1
-  workflows, and remove `.github/reference-fixes/st2/`,
-  `.github/reference-fixes/nl2/`, `.github/reference-fixes/db1/` and
-  `.github/reference-fixes/tr1/`.
+  keep the C++ wrappers in `w3sln1md.F90`, `w3sdb1md.F90`, `w3str1md.F90`,
+  `w3snl3md.F90` and `w3snlsmd.F90`, move `FORTRAN_REF` in the ST2, NL2,
+  DB1, TR1, NL3 and NLS workflows, and remove the corresponding
+  directories in `.github/reference-fixes/` (`st2/`, `nl2/`, `db1/`,
+  `tr1/`, `nl3/` and `nls/`).
 - **ST4 and ST6**: converted; the review of their possible bugs (12 for ST4
   with STAB3, 4 for ST6, documented in `ST4_ww3.cpp` and `ST6_ww3.cpp`) is
   left to the ST4 and ST6 developers. Waiting for their feedback. Fixes of
@@ -78,7 +78,7 @@ The last column lists all merged PRs of the conversion branch for each option. [
 - **Decisions pending**: TR1, FLD1, FLD2 and NLS (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
-- **Reviews to do**: NL3 and BT4.
+- **Reviews to do**: BT4.
 
 ---
 

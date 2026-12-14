@@ -75,13 +75,6 @@
  *   first frequency) and then set to zero, so that the first frequency only
  *   receives the contributions of the quadruplets of the second frequency.
  *   For IFRMIN > 1, the frequencies from IFRMIN up are active.
- * - Possible bug (Fortran wrapper, tested): with the ST4 switch, INSNLS
- *   used NKD = 1300 of W3GDATMD (the dimension of the ST4 dissipation
- *   tables, through USE W3GDATMD without ONLY) instead of NKD = 100 of
- *   W3SNLSMD, as INSNL3 of NL3. The table then has 1300 relative depths from
- *   kd = 0.25 to 10, but W3SNLS limits the index to 100, so that kd is at
- *   most about 0.3 and the weights of shallow water are used for all
- *   depths. The wrapper keeps this to keep the results unchanged.
  * - The source term SNL is not requested anywhere in WW3 (W3SRCE only uses
  *   the filtered spectrum AA); it is converted and tested in a unit test.
  *
@@ -119,7 +112,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snlsmd.F90
  * (W3SNLS, EXPAND, INSNLS) by H. L. Tolman, and WAVNU2 of w3dispmd.F90.
  * @date Initial: 2026-12-10
- * @date Last update: 2026-12-10
+ * @date Last update: 2026-12-14
  */
 
 // Local

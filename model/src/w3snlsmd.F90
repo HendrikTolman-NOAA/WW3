@@ -25,7 +25,7 @@ MODULE W3SNLSMD
   !/                  | WAVEWATCH-III           NOAA/NCEP |
   !/                  |           H. L. Tolman            |
   !/                  |                        FORTRAN 90 |
-  !/                  | Last update :         10-Dec-2026 |
+  !/                  | Last update :         14-Dec-2026 |
   !/                  +-----------------------------------+
   !/
   !/    04-Aug-2008 : Origination in research model.      ( version 3.13 )
@@ -33,6 +33,7 @@ MODULE W3SNLSMD
   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
   !/    10-Dec-2026 : W3SNLS and INSNLS in C++ (NLS_ww3.cpp)
   !/                                                      ( version 4.xx )
+  !/    14-Dec-2026 : NKD of this module in INSNLS with ST4. ( version 7.14 )
   !/
   !/    Copyright 2009-2012 National Weather Service (NWS),
   !/       National Oceanic and Atmospheric Administration.  All rights
@@ -353,12 +354,13 @@ CONTAINS
     !/                  | WAVEWATCH-III           NOAA/NCEP |
     !/                  |           H. L. Tolman            |
     !/                  |                        FORTRAN 90 |
-    !/                  | Last update :         10-Dec-2026 |
+    !/                  | Last update :         14-Dec-2026 |
     !/                  +-----------------------------------+
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
     !/    10-Dec-2026 : Computation in C++                  ( version 4.xx )
+    !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -415,9 +417,6 @@ CONTAINS
     USE W3ODATMD, ONLY: NDSE
     USE W3GDATMD, ONLY: IGRID, MPARS, NFR => NK, NTH, XFR, DTH,      &
          A34 => CNLSA, NTHX, NFRX, NSPL, NSPH, SNSST
-#ifdef W3_ST4
-    USE W3GDATMD, ONLY: NKDST4 => NKD
-#endif
     !
     USE W3SERVMD, ONLY: EXTCDE
 #ifdef W3_S
@@ -443,7 +442,6 @@ CONTAINS
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
-    INTEGER                 :: NKDTAB
     TYPE(NLS_SETUP)         :: SETUP
     TYPE(NLS_TABLE_INFO)    :: INFO
     !/
@@ -454,22 +452,6 @@ CONTAINS
 #endif
     !
     ! 1.  Initializations ------------------------------------------------ *
-    ! 1.a Number of relative depths of the table
-    !
-    ! Possible bug (documented 10-Dec-2026, kept): with the ST4 switch,
-    ! the former code (USE W3GDATMD without ONLY) used NKD = 1300 of
-    ! W3GDATMD (dimension of the ST4 dissipation tables) instead of
-    ! NKD = 100 of this module, so that the table has 1300 relative
-    ! depths and XSIT is computed for 1300 depths, while W3SNLS limits
-    ! the index of the relative depth to 100 (kd of about 0.3 at most).
-    ! This is kept here to keep the results unchanged, see NLS_ww3.cpp.
-    !
-#ifdef W3_ST4
-    NKDTAB = NKDST4
-#else
-    NKDTAB = NKD
-#endif
-    !
     ! 1.c Set up storage
     !
     NTHX   = NTH + 2
@@ -477,12 +459,12 @@ CONTAINS
     NSPL   = - NTHX
     NSPH   = NFRX*NTHX - 1
     !
-    ALLOCATE ( MPARS(IGRID)%SNLPS%SNSST(6,NKDTAB) )
+    ALLOCATE ( MPARS(IGRID)%SNLPS%SNSST(6,NKD) )
     SNSST  => MPARS(IGRID)%SNLPS%SNSST
     !
     ! 2.  Quadruplet data base in C++ ------------------------------------ *
     !
-    SETUP%NKD   = NKDTAB
+    SETUP%NKD   = NKD
     SETUP%A34   = A34
     SETUP%XFR   = XFR
     SETUP%DTH   = DTH

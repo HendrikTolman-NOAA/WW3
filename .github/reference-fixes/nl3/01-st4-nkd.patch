@@ -1,0 +1,62 @@
+diff --git a/model/src/w3snl3md.F90 b/model/src/w3snl3md.F90
+index 517a802b..9e0740c1 100644
+--- a/model/src/w3snl3md.F90
++++ b/model/src/w3snl3md.F90
+@@ -27,7 +27,7 @@ MODULE W3SNL3MD
+   !/                  | WAVEWATCH-III           NOAA/NCEP |
+   !/                  |           H. L. Tolman            |
+   !/                  |                        FORTRAN 90 |
+-  !/                  | Last update :         13-Jul-2012 |
++  !/                  | Last update :         14-Dec-2026 |
+   !/                  +-----------------------------------+
+   !/
+   !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
+@@ -39,6 +39,7 @@ MODULE W3SNL3MD
+   !/    13-Aug-2010 : Move to NL3.                        ( version 3.15 )
+   !/    13-Jul-2012 : Moved from version 3.15 to 4.08.    ( version 4.08 )
+   !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
++  !/    14-Dec-2026 : NKD of this module in INSNL3 with ST4. ( version 7.14 )
+   !/
+   !/    Copyright 2008-2012 National Weather Service (NWS),
+   !/       National Oceanic and Atmospheric Administration.  All rights
+@@ -791,13 +792,14 @@ CONTAINS
+     !/                  | WAVEWATCH-III           NOAA/NCEP |
+     !/                  |           H. L. Tolman            |
+     !/                  |                        FORTRAN 90 |
+-    !/                  | Last update :         13-Nov-2009 |
++    !/                  | Last update :         14-Dec-2026 |
+     !/                  +-----------------------------------+
+     !/
+     !/    21-Jul-2008 : Origination as NLX option.          ( version 3.13 )
+     !/    03-Jan-2009 : Bug fixes NTHMAX and NTHMX2.        ( version 3.13 )
+     !/    21-Aug-2009 : Conversion to F(f,theta) form.      ( version 3.13 )
+     !/    13-Nov-2009 : Harden DELTH computation.           ( version 3.13 )
++    !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
+     !/
+     !  1. Purpose :
+     !
+@@ -850,6 +852,11 @@ CONTAINS
+     !       NTHMAX is increased by 1 to assure that NTHMX2 .LE. NTHMAX
+     !       for any lambda and mu. With this, the label 810 test is
+     !       changed from equality testing to .LE. testing.
++    !     - W3GDATMD is used with an ONLY list. Without it, the ST4 table
++    !       dimension NKD = 1300 of W3GDATMD hid NKD of this module with
++    !       the ST4 switch, so that the tables had 1300 relative depths
++    !       while W3SNL3 uses the first NKD = 275 of them only (kd up to
++    !       about 0.075, so that the deep water layout was never used).
+     !
+     !  8. Structure :
+     !
+@@ -869,7 +876,11 @@ CONTAINS
+     !/ ------------------------------------------------------------------- /
+     USE CONSTANTS
+     USE W3ODATMD, ONLY: NDSE, NDST
+-    USE W3GDATMD,       NFR => NK
++    USE W3GDATMD, ONLY: IGRID, MPARS, NFR => NK, NTH, DTH, XFR, SIG, &
++         SNLNQ, SNLL, SNLM, SNLT, SNLCD, SNLCS,     &
++         NFRMIN, NFRMAX, NFRCUT, NTHMAX, NTHEXP,    &
++         NSPMIN, NSPMAX, NSPMX2, NQA, FRQ, XSI,     &
++         QST1, QST2, QST3, QST4, QST5, QST6
+     !
+     USE W3DISPMD, ONLY: WAVNU2
+     USE W3SERVMD, ONLY: EXTCDE

@@ -27,7 +27,7 @@
  * @author Code Heritage: Converted from WAVEWATCH III (WW3) w3snlsmd.F90
  * (W3SNLS, EXPAND, INSNLS) by H. L. Tolman.
  * @date Initial: 2026-12-10
- * @date Last update: 2026-12-10
+ * @date Last update: 2026-12-14
  */
 
 #pragma once
@@ -110,6 +110,8 @@ namespace ww4_nls {
 
 /// Status of compute_insnls: a34, b3 or b4 out of range (label 1001).
 inline constexpr int kParameterOutOfRange = 1001;
+/// Status of compute_insnls: a34 too small (zero or less, label 1002).
+inline constexpr int kOffsetTooSmall = 1002;
 
 // --- compute_insnls ---------------------------------------------------------
 /**
@@ -119,11 +121,11 @@ inline constexpr int kParameterOutOfRange = 1001;
  * @param setup Settings of the table.
  * @param[out] snsst The table SNSST.
  * @param[out] info SITMIN and XSIT, and the values of the error message.
- * @return 0, or kParameterOutOfRange.
+ * @return 0, kOffsetTooSmall or kParameterOutOfRange.
  * @author Main Author(s): Aldgisl (AI Persona), Hendrik L. Tolman
  * @author Contributors: Kiro (Agentic AI/SI)
  * @date Initial: 2026-12-10
- * @date Last update: 2026-12-10
+ * @date Last update: 2026-12-14
  */
 [[nodiscard]] int compute_insnls(const NlsSetup &setup, std::span<float> snsst,
                                  NlsTableInfo &info) noexcept;
@@ -170,7 +172,8 @@ extern "C" {
  * @param SETUP Settings of the table (NLS_SETUP).
  * @param[out] SNSST The table SNSST(6, NKD).
  * @param[out] INFO SITMIN, XSIT and the values of the error message.
- * @return 0, or 1001 if a34, b3 or b4 is out of range.
+ * @return 0, 1002 if a34 is too small, or 1001 if a34, b3 or b4 is out of
+ * range.
  */
 int insnls_cpp(const NlsSetup *SETUP, float *SNSST,
                NlsTableInfo *INFO) noexcept;

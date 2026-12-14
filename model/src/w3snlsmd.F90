@@ -174,6 +174,7 @@ CONTAINS
     !/
     !/    04-Aug-2008 : Origination.                        ( version 3.13 )
     !/    10-Dec-2026 : Computation in C++                  ( version 4.xx )
+    !/    14-Dec-2026 : PSPC(:,0) set in EXPAND.               ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -361,6 +362,7 @@ CONTAINS
     !/    04-Jul-2025 : Remove labelled statements          ( version X.XX )
     !/    10-Dec-2026 : Computation in C++                  ( version 4.xx )
     !/    14-Dec-2026 : NKD of this module with ST4.           ( version 7.14 )
+    !/    14-Dec-2026 : Stable angles, error for A34 = 0.    ( version 7.14 )
     !/
     !  1. Purpose :
     !
@@ -398,6 +400,9 @@ CONTAINS
     !     - Check a34, b4 and b5 against MAXAB to assure that the values
     !       are consistent with a reduced 5-point stencil for unresolved
     !       quadruplets. a34 is checked in ww3_grid, b3 and b4 are not.
+    !     - a34 of zero (accepted by ww3_grid) is too small: the quadruplet
+    !       then has no offset, and the weight 2 a34 + b3 + b4 by which
+    !       W3SNLS divides is zero.
     !
     !  7. Remarks :
     !
@@ -442,6 +447,7 @@ CONTAINS
 #ifdef W3_S
     INTEGER, SAVE           :: IENT = 0
 #endif
+    INTEGER                 :: IERR
     TYPE(NLS_SETUP)         :: SETUP
     TYPE(NLS_TABLE_INFO)    :: INFO
     !/
@@ -473,7 +479,11 @@ CONTAINS
     SETUP%ABMAX = ABMAX
     SETUP%GRAV  = GRAV
     !
-    IF ( INSNLS_CPP ( SETUP, SNSST, INFO ) .NE. 0 ) THEN
+    IERR   = INSNLS_CPP ( SETUP, SNSST, INFO )
+    IF ( IERR .EQ. 1002 ) THEN
+      WRITE (NDSE,1002) INFO%A34
+      CALL EXTCDE (1002)
+    ELSE IF ( IERR .NE. 0 ) THEN
       WRITE (NDSE,1001) INFO%A34, INFO%B3, INFO%B4
       CALL EXTCDE (1001)
     END IF
@@ -488,6 +498,9 @@ CONTAINS
 1001 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNLS :'/                &
          '     PARAMETER FORCED OUT OF RANGE '/                 &
          '     A34, B3, B4 :', 3F10.4/)
+1002 FORMAT (/' *** WAVEWATCH-III ERROR IN INSNLS :'/                &
+         '     QUADRUPLET OFFSET FACTOR A34 TOO SMALL '/         &
+         '     A34 :', F10.4/)
     !/
     ! /End of INSNLS ------------------------------------------------------/
     !/

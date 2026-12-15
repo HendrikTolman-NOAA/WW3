@@ -78,7 +78,8 @@ The last column lists all merged PRs of the conversion branch for each option. [
   the Fortran code go to the WW3 `develop` branch (NOAA-EMC/WW3), with the
   matching updates of the C++ conversions on this branch, so that the fixed
   Fortran code is the baseline of the C++ code.
-- **Decisions pending**: TR1, FLD1 and FLD2 (see above), and whether to fix the
+- **Decisions pending**: TR1 (LTA parameters, issue
+  [#1682](https://github.com/NOAA-EMC/WW3/issues/1682)), FLD1 and FLD2 (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **BT4**: 4 possible bugs sent to the developers as questions; waiting

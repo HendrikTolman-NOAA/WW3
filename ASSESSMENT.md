@@ -45,8 +45,9 @@ The last column lists all merged PRs of the conversion branch for each option. [
 | Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
 | Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |
 | Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided. A conversion was started but not committed: W3SBS1 uses MATMUL of the gfortran runtime library, whose summation order for `MATMUL(TRANSPOSE(V), x)` could not be reproduced bit for bit in C++ (it differs from a sequential loop, with or without FMA), and INSBS1 uses the eigenvalue routine DIAGONALIZE of W3SERVMD |
-| Sea ice | IC1–IC5 | Sea-ice dissipation and attenuation | Not decided: e-mail sent to the main developer of the sea-ice options on 2026-12-15, asking which options to convert first |
-| | IS1, IS2 | Sea-ice scattering | Not decided: included in the e-mail of 2026-12-15 on the sea-ice options |
+| Sea ice | IC4 | Empirical/parametric damping by sea ice (Collins and Rogers) | **Next**: to be converted, as agreed with the sea-ice developers on 2026-12-15 |
+| | IC1, IC2, IC3, IC5 | Sea-ice dissipation and attenuation | Not to be converted (for now), as agreed with the sea-ice developers on 2026-12-15 |
+| | IS1, IS2 | Sea-ice scattering | Not decided: the sea-ice developers referred to the developers of the ice scattering options |
 | Other | REF1 | Shoreline and iceberg reflection | Not decided |
 | | IG1 | Infragravity waves | Not decided |
 | | UOST | Unresolved obstacles | Not decided |

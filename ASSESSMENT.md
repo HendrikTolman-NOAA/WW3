@@ -39,9 +39,9 @@ The last column lists all merged PRs of the conversion branch for each option. [
 
 | Group | Option | Description | Status |
 |---|---|---|---|
-| Sea ice | IC1, IC2, IC3, IC5 | Sea-ice dissipation and attenuation | Not to be converted |
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
 | Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
+| Sea ice | IC1, IC2, IC3, IC5 | Sea-ice dissipation and attenuation | Not to be converted |
 | Linear input | SEED | Seeding of the high-frequency spectrum | Not to be converted |
 | Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
 | Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |

@@ -6,7 +6,7 @@ of the review of the possible bugs found during the conversion. Options are
 those of `model/src/cmake/switches.json`. Bug fixes are submitted to the WW3
 `develop` branch (NOAA-EMC/WW3) as well as to this branch.
 
-Last update: 2026-12-14
+Last update: 2026-12-15
 
 ## Converted to C++
 

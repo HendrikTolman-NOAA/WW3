@@ -32,6 +32,7 @@ Last update: 2026-12-15
 | Stability correction | STAB2 | `STAB2_ww3` (wrapper `w3stab2md.F90`) | Done: clean | – | [#59](https://github.com/HendrikTolman-NOAA/WW3/pull/59) (merged) |
 | Stress diagnostics | FLD1 | `FLD1_ww3` (W3FLD1 and the helpers APPENDTAIL, SIG2WN, WND2Z0M and WND2SAT, also used by FLD2) | Reviewed: 9 possible bugs documented in the C++ code and kept (decision pending): no iteration limit in SIG2WN; SAT unset for TAILTYPE other than 0 and 1 (the Fortran result then depends on memory); INFLD only at the first call (multi-grid); order of the convergence tests (and an unreachable branch); infinite CHARN after non-convergence; bulk fail-safe keeps CHARN and the viscous stress; CRIT2 precedence and sign; CBETA not set for a NaN wave age; unbounded and unused KB search (removed in C++) | – | [#61](https://github.com/HendrikTolman-NOAA/WW3/pull/61) (merged) |
 | | FLD2 | `FLD2_ww3` (W3FLD2 and its WND2SAT; uses the FLD1 helpers) | Reviewed: 6 possible bugs documented in the C++ code and kept (decision pending): iteration only set up for 10 m winds (ZWND used only for the first guess and the bulk stress); SAT unset for TAILTYPE other than 0 and 1 (as FLD1); INFLD only at the first call (as FLD1); A1 not set for a NaN projected wind; Z0 from the guess of u* of the last pass; CHARN and the viscous stress of a rejected solution kept with the bulk stress | – | [#62](https://github.com/HendrikTolman-NOAA/WW3/pull/62) (merged) |
+| Sea ice | IC4 | `IC4_ww3` (all 10 methods and the default) | Reviewed: 5 possible bugs documented in the C++ code and kept (decision pending): method 9 gives infinite or NaN k_i for zero ice thickness with n < 2, and dissipation for zero thickness with n = 2; method 6 gives k_i = 0 at and above the last nonzero IC4FC (the large last value is documented but not checked), and IC4KI(3) is required but not used if IC4FC(3) = 0; method 10 is discontinuous at T = 20 s; an unknown IC4METHOD silently gives k_i = ICEP1 (as IC1), and ww3_grid does not check it; the documentation says that nothing is computed for a zero ice parameter 1 (not true) and gives up to 10 steps for method 6 (the code allows 16). The dependence of the results on the vectorization by the compiler is documented | – | [#77](https://github.com/HendrikTolman-NOAA/WW3/pull/77) (open) |
 
 The last column lists all merged PRs of the conversion branch for each option. [#1](https://github.com/HendrikTolman-NOAA/WW3/pull/1) also set up the hybrid Fortran and C++ build, and [#14](https://github.com/HendrikTolman-NOAA/WW3/pull/14) (documentation in the .cpp) covers LN1, ST1 and NL1. PRs that apply to all options: [#2](https://github.com/HendrikTolman-NOAA/WW3/pull/2) and [#3](https://github.com/HendrikTolman-NOAA/WW3/pull/3) (C++ compiler and ABI in the GNU and Intel workflows), [#37](https://github.com/HendrikTolman-NOAA/WW3/pull/37) (documentation pattern: light .h, detailed .cpp), [#50](https://github.com/HendrikTolman-NOAA/WW3/pull/50) (`#pragma once` in the C++ headers), and [#58](https://github.com/HendrikTolman-NOAA/WW3/pull/58), [#64](https://github.com/HendrikTolman-NOAA/WW3/pull/64) and [#67](https://github.com/HendrikTolman-NOAA/WW3/pull/67) (`ASSESSMENT.md`).
 
@@ -43,7 +44,6 @@ The last column lists all merged PRs of the conversion branch for each option. [
 | Input and dissipation | ST3 | WAM cycle 4 (Bidlot et al.) | Not to be converted |
 | Nonlinear interactions | NL4 | Two-scale approximation | Not to be converted |
 | Sea ice | IC1, IC2, IC3, IC5 | Sea-ice dissipation and attenuation | Not to be converted |
-| | IC4 | Empirical/parametric damping by sea ice (Collins and Rogers) | **Next**: to be converted, as agreed with the sea-ice developers on 2026-12-15 |
 | Nonlinear interactions | NL5 | Generalized kinetic equation (GKE) | Not decided |
 | Bottom | BT8, BT9 | Mud-induced dissipation (Dalrymple and Liu, Ng) | Not decided |
 | Bottom scattering | BS1 | Bottom scattering (Ardhuin and Magne) | Not decided. A conversion was started but not committed: W3SBS1 uses MATMUL of the gfortran runtime library, whose summation order for `MATMUL(TRANSPOSE(V), x)` could not be reproduced bit for bit in C++ (it differs from a sequential loop, with or without FMA), and INSBS1 uses the eigenvalue routine DIAGONALIZE of W3SERVMD |
@@ -79,7 +79,7 @@ The last column lists all merged PRs of the conversion branch for each option. [
   the Fortran code go to the WW3 `develop` branch (NOAA-EMC/WW3), with the
   matching updates of the C++ conversions on this branch, so that the fixed
   Fortran code is the baseline of the C++ code.
-- **Decisions pending**: TR1, FLD1 and FLD2 (see above), and whether to fix the
+- **Decisions pending**: TR1, FLD1, FLD2 and IC4 (see above), and whether to fix the
   discarded depths of namelist ANL2 in `w3gridmd.F90` (READNL) in develop now
   or with WW4.
 - **BT4**: 4 possible bugs sent to the developers as questions; waiting
